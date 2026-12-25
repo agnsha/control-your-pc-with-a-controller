@@ -19,6 +19,9 @@ pub enum Method {
     TouchpadSwipe,
     /// Each stick picks keys on its own half.
     TwoSticks,
+    /// The D-pad or left stick hops from key to key, as Windows' own
+    /// controller keyboard does. The yardstick for the other ways.
+    KeyByKey,
 }
 
 /// What one reading led to.
@@ -28,6 +31,8 @@ pub struct Output {
     pub actions: Vec<Action>,
     /// A question for the word guesser. Replaces any unanswered one.
     pub ask: Option<Request>,
+    /// When `ask` is about a swipe: the time that swipe began.
+    pub swipe_began_us: Option<u64>,
 }
 
 /// Everything the screen needs to draw the keyboard.
@@ -55,7 +60,10 @@ pub struct View {
 enum Step {
     Aiming,
     /// A letter is held down. It may still become a swipe.
-    Pressing { key: Key, from: Vec2 },
+    Pressing {
+        key: Key,
+        from: Vec2,
+    },
     Swiping,
     /// The press or touch has done its work; waiting for it to end.
     Spent,
@@ -77,6 +85,8 @@ pub struct Typist {
     frozen: bool,
     before: Option<Before>,
     repeat_at_us: Option<u64>,
+    began_us: u64,
+    hop: Hop,
 }
 
 /// How the pad looked in the last reading.
@@ -110,6 +120,8 @@ impl Typist {
             frozen: false,
             before: None,
             repeat_at_us: None,
+            began_us: 0,
+            hop: Hop::default(),
         }
     }
 
@@ -175,7 +187,7 @@ impl Typist {
                 self.frozen = before.left.is_down();
                 let calm = before.right.steadies(record.time_us);
                 self.aim_by_tilt(moved, calm, pressed);
-                self.press_or_swipe(press, &mut out);
+                self.press_or_swipe(press, record.time_us, &mut out);
             }
             Method::TouchpadSwipe => {
                 self.aim_by_finger(record, pressed, press, &mut out);
@@ -191,6 +203,14 @@ impl Typist {
                     self.type_key(right_key, right_key.center(), &mut out);
                 }
             }
+            Method::KeyByKey => {
+                if let Some(by) = self.hop.step(record) {
+                    self.hover = self.hover.beside(by.0, by.1);
+                }
+                if press == Edge::Down {
+                    self.type_key(self.hover, self.hover.center(), &mut out);
+                }
+            }
         }
         before.buttons = record.buttons;
         self.before = Some(before);
@@ -201,7 +221,9 @@ impl Typist {
     pub fn answer(&mut self, guess: Guess) -> Output {
         let mut out = Output::default();
         self.text.answer(guess, &mut out);
-        self.find_hover();
+        if self.method != Method::KeyByKey {
+            self.find_hover();
+        }
         out
     }
 
@@ -213,13 +235,18 @@ impl Typist {
             Method::TouchpadSwipe if self.finger_down => (Some(self.pointer), vec![self.hover]),
             Method::TouchpadSwipe => (None, Vec::new()),
             Method::TwoSticks => (None, self.thumbs.to_vec()),
+            Method::KeyByKey => (None, vec![self.hover]),
         };
         View {
             layer: self.layer(),
             pointer,
             lit,
             trail: if self.step == Step::Swiping { self.trail.clone() } else { Vec::new() },
-            offers: self.text.offers().clone(),
+            offers: if self.method == Method::KeyByKey {
+                Offers::default()
+            } else {
+                self.text.offers().clone()
+            },
             shift: self.text.shift(),
             frozen: self.frozen,
             missed: self.text.missed(),
@@ -251,7 +278,8 @@ impl Typist {
         if pressed.has(Button::R1) {
             self.text.cycle_shift();
         }
-        if self.symbols {
+        // Key by key, the D-pad moves instead of picking.
+        if self.symbols || self.method == Method::KeyByKey {
             return;
         }
         for (button, slot) in
@@ -282,7 +310,7 @@ impl Typist {
         self.hover = aim::hovered(self.pointer, Some(self.hover), next);
     }
 
-    fn press_or_swipe(&mut self, press: Edge, out: &mut Output) {
+    fn press_or_swipe(&mut self, press: Edge, now_us: u64, out: &mut Output) {
         match (&self.step, press) {
             (Step::Aiming, Edge::Down) if self.method == Method::GyroPress || self.symbols => {
                 self.type_key(self.hover, self.pointer, out);
@@ -291,6 +319,7 @@ impl Typist {
             (Step::Aiming, Edge::Down) => {
                 self.trail.clear();
                 self.trail.push(self.pointer);
+                self.began_us = now_us;
                 self.step = Step::Pressing { key: self.hover, from: self.pointer };
             }
             (Step::Pressing { key, from }, Edge::Up) => {
@@ -318,7 +347,10 @@ impl Typist {
     fn aim_by_finger(&mut self, record: &PadRecord, pressed: ButtonSet, press: Edge, out: &mut Output) {
         let finger = record.touches.iter().flatten().next().map(|t| aim::touched(t.at));
         let Some(at) = finger else {
-            if self.finger_down && self.step == Step::Swiping && self.trail_length() >= tune::TOUCH_SWIPE_LEAST {
+            if self.finger_down
+                && self.step == Step::Swiping
+                && self.trail_length() >= tune::TOUCH_SWIPE_LEAST
+            {
                 self.finish_swipe(true, out);
             }
             self.finger_down = false;
@@ -330,6 +362,7 @@ impl Typist {
         self.find_hover();
         if !self.finger_down {
             self.finger_down = true;
+            self.began_us = record.time_us;
             self.trail.clear();
             self.trail.push(at);
             self.step = Step::Swiping;
@@ -378,6 +411,54 @@ impl Typist {
     fn finish_swipe(&mut self, blind: bool, out: &mut Output) {
         let path = std::mem::take(&mut self.trail);
         self.text.swiped(path, blind, out);
+        out.swipe_began_us = Some(self.began_us);
+    }
+}
+
+/// Hopping from key to key, repeating while held.
+#[derive(Clone, Copy, Debug, Default)]
+struct Hop {
+    held: Option<(i8, i8)>,
+    again_at_us: u64,
+}
+
+impl Hop {
+    /// Columns and rows to move now, if any.
+    fn step(&mut self, record: &PadRecord) -> Option<(i8, i8)> {
+        let by = Self::direction(record);
+        if by.is_none() {
+            self.held = None;
+        } else if self.held != by {
+            self.held = by;
+            self.again_at_us = record.time_us + tune::HOP_AFTER_US;
+            return by;
+        } else if record.time_us >= self.again_at_us {
+            self.again_at_us = record.time_us + tune::HOP_EVERY_US;
+            return by;
+        }
+        None
+    }
+
+    fn direction(record: &PadRecord) -> Option<(i8, i8)> {
+        for (button, by) in [
+            (Button::DpadLeft, (-1, 0)),
+            (Button::DpadRight, (1, 0)),
+            (Button::Up, (0, -1)),
+            (Button::Down, (0, 1)),
+        ] {
+            if record.buttons.has(button) {
+                return Some(by);
+            }
+        }
+        let stick = record.left_stick;
+        if !stick.is_finite() || stick.length() < tune::HOP_STICK {
+            return None;
+        }
+        Some(if stick.x.abs() >= stick.y.abs() {
+            (if stick.x < 0.0 { -1 } else { 1 }, 0)
+        } else {
+            (0, if stick.y < 0.0 { -1 } else { 1 })
+        })
     }
 }
 

@@ -9,7 +9,7 @@ mod vector;
 
 pub use action::Action;
 pub use pad::{
-    Button, ButtonSet, Link, MotionSample, PadAbilities, PadEvent, PadFamily, PadId, PadInfo,
-    PadRecord, Touch,
+    Button, ButtonSet, Link, MotionSample, PadAbilities, PadEvent, PadFamily, PadId, PadInfo, PadRecord,
+    Touch,
 };
 pub use vector::{Vec2, Vec3};

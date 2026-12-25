@@ -159,6 +159,13 @@ pub mod typing {
     /// Microseconds between repeats.
     pub const REPEAT_EVERY_US: u64 = 70_000;
 
+    /// Microseconds before a held D-pad starts hopping on.
+    pub const HOP_AFTER_US: u64 = 350_000;
+    /// Microseconds between hops.
+    pub const HOP_EVERY_US: u64 = 90_000;
+    /// Stick travel, 0 to 1, that counts as a hop.
+    pub const HOP_STICK: f32 = 0.6;
+
     /// Characters of typed text kept in memory, to know the word before.
     pub const REMEMBERED_TEXT: usize = 200;
 }
@@ -204,6 +211,16 @@ pub mod trial {
     pub const PASS_SPEED: f32 = 20.0;
     /// Letters in 100 that may be left wrong.
     pub const PASS_WRONG: f32 = 2.0;
-    /// Times as fast as Windows' own controller keyboard.
-    pub const PASS_AGAINST_WINDOWS: f32 = 1.5;
+    /// Times as fast as hopping key by key, which is how Windows' own
+    /// controller keyboard works.
+    pub const PASS_AGAINST_HOPPING: f32 = 1.5;
+}
+
+/// Showing pictures.
+pub mod showing {
+    /// Microseconds between pictures at least. Faster than most screens, and
+    /// it leaves the processor alone in between.
+    pub const PICTURE_EVERY_US: u64 = 7_000;
+    /// Steps of the progress bar. Smaller changes are not worth a picture.
+    pub const PROGRESS_STEPS: f32 = 500.0;
 }

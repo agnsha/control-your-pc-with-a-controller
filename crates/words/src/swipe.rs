@@ -44,9 +44,8 @@ pub(crate) fn guess(list: &WordList, previous: Option<&str>, path: &[Vec2], blin
         let shift = path.likely_shift(stops);
         let moved: Vec<Vec2> = path.points.iter().map(|p| *p + shift).collect();
         let far = shift.length() / tune::BLIND_OFFSET_SPREAD;
-        let known = path.length_cost(stops)
-            + tune::LANGUAGE_WEIGHT * list.cost(before, *word)
-            + far * far / 2.0;
+        let known =
+            path.length_cost(stops) + tune::LANGUAGE_WEIGHT * list.cost(before, *word) + far * far / 2.0;
         placed.offer(known + Costs::new(&moved).along(stops, NEVER), *word);
     }
     placed.spellings(list)
@@ -64,7 +63,7 @@ impl Path {
     fn even_out(raw: &[Vec2]) -> Option<Self> {
         let clean: Vec<Vec2> = raw.iter().copied().filter(|p| p.is_finite()).collect();
         let (start, end) = (*clean.first()?, *clean.last()?);
-        let length: f32 = clean.windows(2).map(|w| gap(w)).sum();
+        let length: f32 = clean.windows(2).map(gap).sum();
         if length < tune::SWIPE_SPACING {
             return None;
         }

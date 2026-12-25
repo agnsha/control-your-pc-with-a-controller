@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/*"]
+members = ["crates/*", "apps/*"]
 exclude = ["tools/build-words"]
 
 [workspace.package]
@@ -30,6 +30,19 @@ sdl3-sys = { version = "=0.7.4", default-features = false, features = [
     "build-from-source-static", "no-default-subsystems", "sdl-joystick", "sdl-hidapi",
     "sdl-haptic", "sdl-power", "sdl-unix-console-build",
 ] }
+
+# Draws shapes in memory (BSD-3-Clause), so the same picture can go to a
+# window, to the later overlay and into a test.
+tiny-skia = "=0.12.0"
+# Turns letters into pixels (MIT/Apache-2.0/Zlib). Small and has no other needs.
+fontdue = "=0.9.5"
+
+# Opens the window and reports resizing (Apache-2.0). The most used in Rust.
+winit = { version = "=0.30.13", default-features = false, features = ["rwh_06", "x11"] }
+# Puts a finished picture into the window (MIT/Apache-2.0).
+softbuffer = { version = "=0.4.8", default-features = false, features = ["x11", "x11-dlopen"] }
+# Today's date in the PC's own time zone (MIT/Apache-2.0).
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
 
 # Random button sequences for the brain (MIT/Apache-2.0, tests only).
 proptest = "=1.12.0"

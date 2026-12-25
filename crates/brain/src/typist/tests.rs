@@ -288,3 +288,42 @@ fn a_swipe_held_for_minutes_does_not_grow_without_end() {
     }
     assert!(bench.typist.trail.len() <= tune::TRAIL_MOST);
 }
+
+#[test]
+fn key_by_key_hops_with_the_d_pad_and_repeats_while_held() {
+    let mut bench = Bench::new(Method::KeyByKey);
+    // Starts on the middle key, G or H.
+    let start = bench.typist.hover;
+    bench.play(|s| s.tap(Button::DpadRight).tap(Button::Up).tap(Button::Bottom));
+    assert_eq!(bench.typist.hover, start.beside(1, -1));
+    assert_eq!(bench.text, start.beside(1, -1).types(Layer::Letters).to_string());
+    bench.play(|s| s.down(Button::DpadLeft).wait_ms(700).up(Button::DpadLeft));
+    let hops = start.beside(1, -1).on_grid().x - bench.typist.hover.on_grid().x;
+    assert!((4.0..=6.0).contains(&hops), "{hops}");
+}
+
+#[test]
+fn key_by_key_shows_no_guesses_because_the_d_pad_is_busy() {
+    let mut bench = Bench::new(Method::KeyByKey);
+    bench.play(|s| s.tap(Button::Bottom));
+    let id = bench.asks.last().unwrap().id;
+    let words = vec!["good".to_owned()];
+    bench.typist.answer(Guess { id, words, next: None });
+    assert_eq!(bench.typist.view().offers.at(Slot::Middle), None);
+}
+
+#[test]
+fn a_swipe_tells_when_it_began() {
+    let mut bench = Bench::new(Method::GyroSwipe);
+    bench.aim_at('t');
+    let mut began = None;
+    let mut script = PadScript::new();
+    script.pull_right().wait_ms(100).aim_by(Vec2::new(10.0, 0.0), 300).release_right();
+    for mut record in script.take() {
+        record.time_us += 50_000_000;
+        let moved = record.motion.map_or(Vec2::ZERO, |m| bench.motion.step(&m, record.time_us));
+        began = began.or(bench.typist.step(&record, moved).swipe_began_us);
+    }
+    let pressed_after = began.unwrap() - 51_000_000;
+    assert!((20_000..60_000).contains(&pressed_after), "{pressed_after}");
+}

@@ -140,6 +140,8 @@ fn choose_spellings(words: &str, names: &str) -> HashMap<String, String> {
             *entry = word.to_owned();
         }
     }
+    // Also listed as a letter of the alphabet, but nobody means that.
+    chosen.insert("i".to_owned(), "I".to_owned());
     chosen
 }
 

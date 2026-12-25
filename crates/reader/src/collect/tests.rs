@@ -12,7 +12,7 @@ fn connected(gyro: bool) -> Collector {
         abilities: PadAbilities { gyro, ..PadAbilities::default() },
         link: Link::Wireless,
     };
-    collector.connect(info, 0, &mut Vec::new());
+    collector.connect(&info, 0, &mut Vec::new());
     collector
 }
 
@@ -147,7 +147,8 @@ fn unplugging_reports_the_loss_once() {
 fn fingers_come_and_go() {
     let mut pads = connected(true);
     let at = Vec2::new(0.2, 0.8);
-    let events = feed(&mut pads, 1, &[Change::Finger(1, Some(at)), Change::Finger(7, Some(at)), Change::Finished]);
+    let events =
+        feed(&mut pads, 1, &[Change::Finger(1, Some(at)), Change::Finger(7, Some(at)), Change::Finished]);
     assert_eq!(records(&events)[0].touches, [None, Some(Touch { at })]);
     let events = feed(&mut pads, 2, &[Change::Finger(1, None), Change::Finished]);
     assert_eq!(records(&events)[0].touches, [None, None]);

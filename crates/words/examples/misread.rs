@@ -21,7 +21,8 @@ fn main() -> Result<(), words::BadWordList> {
         for word in phrase.split(' ') {
             if pretend::stops(word).len() > 1 {
                 let path = pretend::swipe(word, hand, &mut chance);
-                let request = Request { id: 0, previous: previous.clone(), made: Made::Swipe { path, blind } };
+                let request =
+                    Request { id: 0, previous: previous.clone(), made: Made::Swipe { path, blind } };
                 let words = guesser.answer(&request).words;
                 total += 1;
                 offered += u32::from(words.iter().any(|w| w.eq_ignore_ascii_case(word)));

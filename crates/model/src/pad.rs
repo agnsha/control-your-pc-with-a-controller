@@ -47,9 +47,23 @@ pub enum Button {
 impl Button {
     /// Every button, in a fixed order.
     pub const ALL: [Self; 17] = [
-        Self::Bottom, Self::Right, Self::Left, Self::Top, Self::LeftStick, Self::RightStick,
-        Self::L1, Self::R1, Self::Share, Self::Options, Self::Home, Self::Up, Self::Down,
-        Self::DpadLeft, Self::DpadRight, Self::Touchpad, Self::Mute,
+        Self::Bottom,
+        Self::Right,
+        Self::Left,
+        Self::Top,
+        Self::LeftStick,
+        Self::RightStick,
+        Self::L1,
+        Self::R1,
+        Self::Share,
+        Self::Options,
+        Self::Home,
+        Self::Up,
+        Self::Down,
+        Self::DpadLeft,
+        Self::DpadRight,
+        Self::Touchpad,
+        Self::Mute,
     ];
 }
 

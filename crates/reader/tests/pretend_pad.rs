@@ -14,25 +14,24 @@ struct Virtual {
 
 impl Virtual {
     fn plug_in(vendor: u16, product: u16, with_motion: bool) -> Self {
-        let mut fingers = SDL_VirtualJoystickTouchpadDesc::default();
-        fingers.nfingers = 2;
-        let mut sensors = [SDL_VirtualJoystickSensorDesc::default(); 2];
-        sensors[0].r#type = SDL_SENSOR_GYRO;
-        sensors[1].r#type = SDL_SENSOR_ACCEL;
-        let mut desc = SDL_VirtualJoystickDesc::default();
-        desc.version = size_of::<SDL_VirtualJoystickDesc>() as u32;
-        desc.r#type = SDL_JOYSTICK_TYPE_GAMEPAD.0 as u16;
-        desc.vendor_id = vendor;
-        desc.product_id = product;
-        desc.naxes = SDL_GAMEPAD_AXIS_COUNT.0 as u16;
-        desc.nbuttons = SDL_GAMEPAD_BUTTON_COUNT.0 as u16;
-        desc.name = c"Pretend pad".as_ptr();
-        if with_motion {
-            desc.ntouchpads = 1;
-            desc.touchpads = &raw const fingers;
-            desc.nsensors = 2;
-            desc.sensors = sensors.as_ptr();
-        }
+        let fingers = SDL_VirtualJoystickTouchpadDesc { nfingers: 2, ..Default::default() };
+        let sensors = [SDL_SENSOR_GYRO, SDL_SENSOR_ACCEL]
+            .map(|r#type| SDL_VirtualJoystickSensorDesc { r#type, ..Default::default() });
+        let extras = u16::from(with_motion);
+        let desc = SDL_VirtualJoystickDesc {
+            version: size_of::<SDL_VirtualJoystickDesc>() as u32,
+            r#type: SDL_JOYSTICK_TYPE_GAMEPAD.0 as u16,
+            vendor_id: vendor,
+            product_id: product,
+            naxes: SDL_GAMEPAD_AXIS_COUNT.0 as u16,
+            nbuttons: SDL_GAMEPAD_BUTTON_COUNT.0 as u16,
+            name: c"Pretend pad".as_ptr(),
+            ntouchpads: extras,
+            touchpads: if with_motion { &raw const fingers } else { ptr::null() },
+            nsensors: extras * 2,
+            sensors: if with_motion { sensors.as_ptr() } else { ptr::null() },
+            ..Default::default()
+        };
         // SAFETY: the description lives until the call returns; SDL copies it.
         let id = unsafe { SDL_AttachVirtualJoystick(&raw const desc) };
         assert_ne!(id.0, 0, "the pretend pad was refused");
@@ -69,8 +68,8 @@ fn listen(reader: &mut Reader, rounds: u32) -> Vec<PadEvent> {
     events
 }
 
-fn last_record(events: &[PadEvent]) -> PadRecord {
-    events.iter().rev().find_map(|e| if let PadEvent::Record(r) = e { Some(*r) } else { None }).unwrap()
+fn last_record(events: &[PadEvent]) -> Option<PadRecord> {
+    events.iter().rev().find_map(|e| if let PadEvent::Record(r) = e { Some(*r) } else { None })
 }
 
 /// One test, because the controller library is shared by the whole process.
@@ -94,9 +93,21 @@ fn pads_are_found_read_and_lost() {
     unsafe {
         assert!(SDL_SetJoystickVirtualTouchpad(sony.pad, 0, 0, true, 0.25, 0.75, 1.0));
         let quarter_turn = [0.0_f32, -std::f32::consts::FRAC_PI_2, 0.0];
-        assert!(SDL_SendJoystickVirtualSensorData(sony.pad, SDL_SENSOR_GYRO, 5_000_000, quarter_turn.as_ptr(), 3));
+        assert!(SDL_SendJoystickVirtualSensorData(
+            sony.pad,
+            SDL_SENSOR_GYRO,
+            5_000_000,
+            quarter_turn.as_ptr(),
+            3
+        ));
         let lying_flat = [0.0_f32, 9.806_65, 0.0];
-        assert!(SDL_SendJoystickVirtualSensorData(sony.pad, SDL_SENSOR_ACCEL, 5_000_000, lying_flat.as_ptr(), 3));
+        assert!(SDL_SendJoystickVirtualSensorData(
+            sony.pad,
+            SDL_SENSOR_ACCEL,
+            5_000_000,
+            lying_flat.as_ptr(),
+            3
+        ));
     }
     let events = listen(&mut reader, 5);
     let motion = events
@@ -106,7 +117,7 @@ fn pads_are_found_read_and_lost() {
     assert!((motion.gyro.y + 90.0).abs() < 0.01, "{motion:?}");
     assert!((motion.accel.unwrap().y - 1.0).abs() < 0.001, "{motion:?}");
     assert_eq!(motion.sensor_time_us, 5_000);
-    let now = last_record(&events);
+    let now = last_record(&events).unwrap();
     assert_eq!(now.left_stick, Vec2::new(1.0, 0.0));
     assert_eq!(now.right_stick, Vec2::new(0.0, -1.0));
     assert_eq!(now.right_trigger, 1.0);
@@ -115,7 +126,8 @@ fn pads_are_found_read_and_lost() {
 
     let xbox = Virtual::plug_in(0x045e, 0x0b13, false);
     let events = listen(&mut reader, 5);
-    let found = events.iter().find_map(|e| if let PadEvent::Connected(i) = e { Some(i) } else { None }).unwrap();
+    let found =
+        events.iter().find_map(|e| if let PadEvent::Connected(i) = e { Some(i) } else { None }).unwrap();
     assert_eq!(found.family, PadFamily::Xbox);
     assert!(!found.abilities.gyro && !found.abilities.touchpad);
 

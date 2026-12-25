@@ -13,11 +13,8 @@ fn swiped(previous: Option<&str>, path: Vec<Vec2>, blind: bool) -> Vec<String> {
 }
 
 fn pressed(previous: Option<&str>, typed: &str) -> Guess {
-    let presses = typed
-        .chars()
-        .map(|c| Key::for_char(c).unwrap())
-        .map(|key| Press { at: key.center(), key })
-        .collect();
+    let presses =
+        typed.chars().map(|c| Key::for_char(c).unwrap()).map(|key| Press { at: key.center(), key }).collect();
     english().answer(&Request { id: 9, previous: previous.map(str::to_owned), made: Made::Presses(presses) })
 }
 
@@ -186,8 +183,7 @@ fn a_damaged_list_is_refused() {
 
 #[test]
 fn the_test_phrases_use_known_words() {
-    let unknown: Vec<&str> =
-        PHRASES.split_whitespace().filter(|w| !english().knows(w)).collect();
+    let unknown: Vec<&str> = PHRASES.split_whitespace().filter(|w| !english().knows(w)).collect();
     assert_eq!(unknown, Vec::<&str>::new());
 }
 

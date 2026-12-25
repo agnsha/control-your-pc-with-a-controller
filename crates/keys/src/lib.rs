@@ -86,6 +86,15 @@ impl Key {
         Vec2::new(self.column() as f32, self.row() as f32)
     }
 
+    /// The key some columns and rows away, stopping at the edges.
+    #[must_use]
+    pub fn beside(self, columns: i8, rows: i8) -> Self {
+        let move_by = |from: usize, by: i8, last: usize| from.saturating_add_signed(by.into()).min(last);
+        let row = move_by(self.row(), rows, COUNT / COLUMNS - 1);
+        let column = move_by(self.column(), columns, COLUMNS - 1);
+        Self((row * COLUMNS + column) as u8)
+    }
+
     /// Which thumb covers it.
     #[must_use]
     pub const fn half(self) -> Half {
@@ -185,6 +194,14 @@ mod tests {
     fn a_half_only_ever_picks_its_own_keys() {
         let far_right = Vec2::new(9.0, 0.0);
         assert_eq!(nearest_on_grid(Half::Left, far_right).types(Layer::Letters), 't');
+    }
+
+    #[test]
+    fn hopping_stops_at_the_edges() {
+        let q = Key::for_char('q').unwrap();
+        assert_eq!(q.beside(-1, -1), q);
+        assert_eq!(q.beside(1, 1).types(Layer::Letters), 's');
+        assert_eq!(q.beside(100, 100).types(Layer::Letters), '?');
     }
 
     #[test]

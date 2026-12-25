@@ -21,11 +21,7 @@ impl PadScript {
     /// A pad held flat and still, with nothing pressed.
     #[must_use]
     pub fn new() -> Self {
-        Self {
-            now: PadRecord::at_rest(PadId(1), 1_000_000),
-            turning: Vec3::ZERO,
-            readings: Vec::new(),
-        }
+        Self { now: PadRecord::at_rest(PadId(1), 1_000_000), turning: Vec3::ZERO, readings: Vec::new() }
     }
 
     /// Everything written so far.

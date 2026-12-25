@@ -21,8 +21,13 @@ pub(crate) enum Change {
     StickY(Side, f32),
     Trigger(Side, f32),
     Finger(usize, Option<Vec2>),
-    Gyro { rate: Vec3, sensor_us: u64 },
-    Accel { pull: Vec3 },
+    Gyro {
+        rate: Vec3,
+        sensor_us: u64,
+    },
+    Accel {
+        pull: Vec3,
+    },
     /// The controller has said all it had to say for now.
     Finished,
 }
@@ -47,7 +52,7 @@ pub(crate) struct Collector {
 }
 
 impl Collector {
-    pub(crate) fn connect(&mut self, info: PadInfo, now_us: u64, out: &mut Vec<PadEvent>) {
+    pub(crate) fn connect(&mut self, info: &PadInfo, now_us: u64, out: &mut Vec<PadEvent>) {
         out.push(PadEvent::Connected(info.clone()));
         let pad = Pad {
             now: PadRecord::at_rest(info.id, now_us),

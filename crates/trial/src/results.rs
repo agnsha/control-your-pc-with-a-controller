@@ -2,11 +2,15 @@
 //!
 //! It holds numbers only, never what was typed.
 
-use crate::{Tally, Way};
+use crate::Tally;
+use crate::order::{WAYS, code, from_code};
+use brain::Method;
 use model::tuning::trial as tune;
 
-const FIRST_LINE: &str =
-    "date,person,day,way,words a minute,wrong in 100,fixed in 100,phrases,seconds,tiredness 1 to 5,controller";
+const FIRST_LINE: &str = "date,person,day,way,words a minute,wrong in 100,fixed in 100,phrases,seconds,tiredness 1 to 5,controller";
+
+/// The way every other way is measured against.
+const YARDSTICK: Method = Method::KeyByKey;
 
 /// One finished round.
 #[derive(Clone, Debug, PartialEq)]
@@ -18,7 +22,7 @@ pub struct Row {
     /// The how-manieth day of this person, from 1.
     pub day: u32,
     /// How they typed.
-    pub way: Way,
+    pub way: Method,
     /// Speed.
     pub words_per_minute: f32,
     /// Letters in 100 left wrong.
@@ -38,7 +42,7 @@ pub struct Row {
 impl Row {
     /// Fills in the numbers of a round.
     #[must_use]
-    pub fn new(date: &str, person: u32, day: u32, way: Way, round: &Tally, controller: &str) -> Self {
+    pub fn new(date: &str, person: u32, day: u32, way: Method, round: &Tally, controller: &str) -> Self {
         Self {
             date: date.to_owned(),
             person,
@@ -73,15 +77,18 @@ impl std::error::Error for BadResults {}
 #[must_use]
 pub fn write_row(row: &Row, file_is_new: bool) -> String {
     // A comma or quote in a controller's name would break the columns.
-    let controller: String =
-        row.controller.chars().map(|c| if c == ',' || c == '"' || c.is_control() { ' ' } else { c }).collect();
+    let controller: String = row
+        .controller
+        .chars()
+        .map(|c| if c == ',' || c == '"' || c.is_control() { ' ' } else { c })
+        .collect();
     let heading = if file_is_new { format!("{FIRST_LINE}\r\n") } else { String::new() };
     format!(
         "{heading}{},{},{},{},{:.1},{:.1},{:.1},{},{:.0},{},{controller}\r\n",
         row.date,
         row.person,
         row.day,
-        row.way.code(),
+        code(row.way),
         row.words_per_minute,
         row.left_wrong,
         row.fixed,
@@ -110,7 +117,7 @@ fn read_row(line: &str) -> Option<Row> {
         date: cells.next()?.to_owned(),
         person: cells.next()?.parse().ok()?,
         day: cells.next()?.parse().ok()?,
-        way: Way::from_code(cells.next()?)?,
+        way: from_code(cells.next()?)?,
         words_per_minute: cells.next()?.parse().ok()?,
         left_wrong: cells.next()?.parse().ok()?,
         fixed: cells.next()?.parse().ok()?,
@@ -138,7 +145,7 @@ pub fn day_for(rows: &[Row], person: u32, today: &str) -> u32 {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Standing {
     /// How they typed.
-    pub way: Way,
+    pub way: Method,
     /// The day the numbers are from.
     pub day: u32,
     /// Speed that day, over all rounds.
@@ -152,7 +159,7 @@ pub struct Standing {
 /// Each way this person has tried, fastest first.
 #[must_use]
 pub fn standings(rows: &[Row], person: u32) -> Vec<Standing> {
-    let mut found: Vec<Standing> = Way::ALL
+    let mut found: Vec<Standing> = WAYS
         .into_iter()
         .filter_map(|way| {
             let mine: Vec<&Row> = rows.iter().filter(|r| r.person == person && r.way == way).collect();
@@ -179,35 +186,35 @@ pub fn standings(rows: &[Row], person: u32) -> Vec<Standing> {
 /// What the numbers say against the plan's pass mark.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Verdict {
-    /// Not enough days or no Windows round yet.
+    /// Not enough days, or no round with the yardstick yet.
     TooEarly {
         /// Days still to go.
         days_left: u32,
         /// The yardstick has not been measured.
-        needs_windows: bool,
+        needs_yardstick: bool,
     },
     /// This way is good enough to build the app on.
-    Passed(Way),
+    Passed(Method),
     /// Nothing was good enough; this came closest.
-    Failed(Way),
+    Failed(Method),
 }
 
 /// Judges one person's results.
 #[must_use]
 pub fn verdict(standings: &[Standing]) -> Verdict {
-    let windows = standings.iter().find(|s| s.way == Way::Windows);
+    let yardstick = standings.iter().find(|s| s.way == YARDSTICK);
     let last_day = standings.iter().map(|s| s.day).max().unwrap_or(0);
-    let ours = || standings.iter().filter(|s| s.way != Way::Windows);
-    let (Some(windows), Some(best), true) = (windows, ours().next(), last_day >= tune::DAYS) else {
+    let ours = || standings.iter().filter(|s| s.way != YARDSTICK);
+    let (Some(yardstick), Some(best), true) = (yardstick, ours().next(), last_day >= tune::DAYS) else {
         return Verdict::TooEarly {
             days_left: tune::DAYS.saturating_sub(last_day),
-            needs_windows: windows.is_none(),
+            needs_yardstick: yardstick.is_none(),
         };
     };
     let passes = |s: &&Standing| {
         s.words_per_minute >= tune::PASS_SPEED
             && s.left_wrong <= tune::PASS_WRONG
-            && s.words_per_minute >= tune::PASS_AGAINST_WINDOWS * windows.words_per_minute
+            && s.words_per_minute >= tune::PASS_AGAINST_HOPPING * yardstick.words_per_minute
     };
     ours().find(passes).map_or(Verdict::Failed(best.way), |s| Verdict::Passed(s.way))
 }
@@ -215,12 +222,10 @@ pub fn verdict(standings: &[Standing]) -> Verdict {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use brain::Method;
+    const SWIPE: Method = Method::GyroSwipe;
+    const STICKS: Method = Method::TwoSticks;
 
-    const SWIPE: Way = Way::Ours(Method::GyroSwipe);
-    const STICKS: Way = Way::Ours(Method::TwoSticks);
-
-    fn row(day: u32, way: Way, speed: f32, wrong: f32) -> Row {
+    fn row(day: u32, way: Method, speed: f32, wrong: f32) -> Row {
         Row {
             date: format!("2026-12-{:02}", 24 + day),
             person: 1,
@@ -278,8 +283,8 @@ mod tests {
         assert!(standings(&rows, 9).is_empty());
     }
 
-    fn judged(swipe: (f32, f32), windows: f32, day: u32) -> Verdict {
-        let rows = [row(day, SWIPE, swipe.0, swipe.1), row(day, Way::Windows, windows, 0.0)];
+    fn judged(swipe: (f32, f32), hopping: f32, day: u32) -> Verdict {
+        let rows = [row(day, SWIPE, swipe.0, swipe.1), row(day, YARDSTICK, hopping, 0.0)];
         verdict(&standings(&rows, 1))
     }
 
@@ -288,14 +293,14 @@ mod tests {
         assert_eq!(judged((20.0, 2.0), 13.0, 5), Verdict::Passed(SWIPE));
         assert_eq!(judged((19.9, 0.0), 5.0, 5), Verdict::Failed(SWIPE), "too slow");
         assert_eq!(judged((30.0, 2.1), 5.0, 5), Verdict::Failed(SWIPE), "too many mistakes");
-        assert_eq!(judged((21.0, 0.0), 14.1, 5), Verdict::Failed(SWIPE), "hardly beats Windows");
+        assert_eq!(judged((21.0, 0.0), 14.1, 5), Verdict::Failed(SWIPE), "hardly beats hopping");
     }
 
     #[test]
-    fn a_verdict_waits_for_five_days_and_the_windows_keyboard() {
-        assert_eq!(judged((40.0, 0.0), 5.0, 3), Verdict::TooEarly { days_left: 2, needs_windows: false });
+    fn a_verdict_waits_for_five_days_and_the_yardstick() {
+        assert_eq!(judged((40.0, 0.0), 5.0, 3), Verdict::TooEarly { days_left: 2, needs_yardstick: false });
         let alone = [row(5, SWIPE, 40.0, 0.0)];
-        assert_eq!(verdict(&standings(&alone, 1)), Verdict::TooEarly { days_left: 0, needs_windows: true });
-        assert_eq!(verdict(&[]), Verdict::TooEarly { days_left: 5, needs_windows: true });
+        assert_eq!(verdict(&standings(&alone, 1)), Verdict::TooEarly { days_left: 0, needs_yardstick: true });
+        assert_eq!(verdict(&[]), Verdict::TooEarly { days_left: 5, needs_yardstick: true });
     }
 }

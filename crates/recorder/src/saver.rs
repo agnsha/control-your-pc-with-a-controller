@@ -41,7 +41,8 @@ impl Recorder {
     pub fn start(path: &Path) -> io::Result<Self> {
         let file = File::create_new(path)?;
         let (queue, waiting) = sync_channel(tune::QUEUE);
-        let writer = thread::Builder::new().name("recorder".into()).spawn(move || write_all(file, &waiting))?;
+        let writer =
+            thread::Builder::new().name("recorder".into()).spawn(move || write_all(file, &waiting))?;
         Ok(Self { queue, writer })
     }
 

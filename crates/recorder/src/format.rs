@@ -44,9 +44,9 @@ pub(crate) fn write_line(entry: &Entry, into: &mut String) {
 
 fn write_reading(r: &PadRecord, into: &mut String) -> std::fmt::Result {
     write!(into, "{} {:x}", r.time_us, r.buttons.bits())?;
-    for value in [
-        r.left_stick.x, r.left_stick.y, r.right_stick.x, r.right_stick.y, r.left_trigger, r.right_trigger,
-    ] {
+    for value in
+        [r.left_stick.x, r.left_stick.y, r.right_stick.x, r.right_stick.y, r.left_trigger, r.right_trigger]
+    {
         write!(into, " {value}")?;
     }
     match r.motion {
@@ -66,6 +66,16 @@ fn write_reading(r: &PadRecord, into: &mut String) -> std::fmt::Result {
         }
     }
     writeln!(into)
+}
+
+/// Writes a whole recording at once.
+#[must_use]
+pub fn write(entries: &[Entry]) -> String {
+    let mut text = format!("{FIRST_LINE}\n");
+    for entry in entries {
+        write_line(entry, &mut text);
+    }
+    text
 }
 
 /// Reads a whole recording.
@@ -169,11 +179,7 @@ mod tests {
             Entry::Reading(no_accel),
             Entry::Reading(PadRecord::at_rest(PadId(0), 9)),
         ];
-        let mut text = format!("{FIRST_LINE}\n");
-        for entry in &entries {
-            write_line(entry, &mut text);
-        }
-        assert_eq!(read(&text).unwrap(), entries);
+        assert_eq!(read(&write(&entries)).unwrap(), entries);
     }
 
     #[test]

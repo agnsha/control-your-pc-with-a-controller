@@ -15,9 +15,7 @@ impl Gravity {
             let radians = gyro * (dt.to_radians());
             (up - radians.cross(up)).unit()
         });
-        let felt = accel
-            .filter(|a| (a.length() - 1.0).abs() <= tune::GRAVITY_TOLERANCE)
-            .and_then(Vec3::unit);
+        let felt = accel.filter(|a| (a.length() - 1.0).abs() <= tune::GRAVITY_TOLERANCE).and_then(Vec3::unit);
         self.up = match (turned, felt) {
             (Some(up), Some(felt)) => {
                 let pull = (dt / tune::GRAVITY_TIME).min(1.0);

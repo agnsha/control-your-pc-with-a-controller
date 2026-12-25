@@ -65,10 +65,7 @@ mod tests {
         let mut trigger = Trigger::default();
         let edges: Vec<Edge> =
             [0.2, 0.51, 0.48, 0.52, 0.4, 0.51, 0.3].iter().map(|t| trigger.step(*t, 0)).collect();
-        assert_eq!(
-            edges,
-            [Edge::None, Edge::Down, Edge::None, Edge::None, Edge::None, Edge::None, Edge::Up]
-        );
+        assert_eq!(edges, [Edge::None, Edge::Down, Edge::None, Edge::None, Edge::None, Edge::None, Edge::Up]);
     }
 
     #[test]

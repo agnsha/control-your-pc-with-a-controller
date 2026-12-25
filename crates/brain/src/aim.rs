@@ -42,8 +42,8 @@ pub(crate) fn pointed(half: Half, stick: Vec2, was: Key) -> Key {
     let live = ((tilt - tune::STICK_DEAD) / (1.0 - tune::STICK_DEAD)).min(1.0);
     let push = stick * (live / tilt * tune::STICK_REACH);
     // Two keys to each side of home, one row up and one down.
-    let aimed = keys::home(half).on_grid()
-        + Vec2::new(push.x.clamp(-1.0, 1.0) * 2.0, push.y.clamp(-1.0, 1.0));
+    let aimed =
+        keys::home(half).on_grid() + Vec2::new(push.x.clamp(-1.0, 1.0) * 2.0, push.y.clamp(-1.0, 1.0));
     let nearest = keys::nearest_on_grid(half, aimed);
     let gain = was.on_grid().distance(aimed) - nearest.on_grid().distance(aimed);
     if was.half() == half && gain < tune::STICK_STICKINESS { was } else { nearest }

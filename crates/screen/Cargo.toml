@@ -1,0 +1,21 @@
+[package]
+name = "screen"
+description = "Draws the window"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+model.workspace = true
+keys.workspace = true
+brain.workspace = true
+fontdue.workspace = true
+tiny-skia.workspace = true
+
+[dev-dependencies]
+words.workspace = true

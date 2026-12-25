@@ -5,7 +5,7 @@
 //! the person switches it on, and the file stays on the PC.
 
 mod format;
-mod write;
+mod saver;
 
-pub use format::{BadRecording, Entry, read};
-pub use write::{Recorder, Stopped};
+pub use format::{BadRecording, Entry, read, write};
+pub use saver::{Recorder, Stopped};

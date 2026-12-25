@@ -7,9 +7,15 @@ use words::{Guess, LETTERS};
 
 #[derive(Clone, Debug)]
 enum Happening {
-    Reading { record: PadRecord, moved: Vec2 },
+    Reading {
+        record: PadRecord,
+        moved: Vec2,
+    },
     /// The guesser answers the newest question, or an older one.
-    Answer { late: bool, words: Vec<String> },
+    Answer {
+        late: bool,
+        words: Vec<String>,
+    },
     PadLost,
 }
 
@@ -21,21 +27,22 @@ fn reading() -> impl Strategy<Value = Happening> {
     let place = || (0.0..1.0_f32, 0.0..1.0_f32).prop_map(|(x, y)| Vec2::new(x, y));
     let stick = || (-1.0..1.0_f32, -1.0..1.0_f32).prop_map(|(x, y)| Vec2::new(x, y));
     let buttons = prop_oneof![3 => Just(0_u32), 2 => 0..(1_u32 << 17), 5 => (0..17_u32).prop_map(|b| 1 << b)];
-    (buttons, stick(), stick(), travel(), travel(), proptest::option::of(place()), stick(), 0..600_000_u64).prop_map(
-        |(buttons, left, right, left_trigger, right_trigger, finger, moved, gap)| Happening::Reading {
-            record: PadRecord {
-                time_us: gap,
-                buttons: ButtonSet::from_bits(buttons),
-                left_stick: left,
-                right_stick: right,
-                left_trigger,
-                right_trigger,
-                touches: [finger.map(|at| Touch { at }), None],
-                ..PadRecord::at_rest(PadId(1), 0)
-            },
-            moved: moved * 12.0,
-        },
-    )
+    (buttons, stick(), stick(), travel(), travel(), proptest::option::of(place()), stick(), 0..600_000_u64)
+        .prop_map(|(buttons, left, right, left_trigger, right_trigger, finger, moved, gap)| {
+            Happening::Reading {
+                record: PadRecord {
+                    time_us: gap,
+                    buttons: ButtonSet::from_bits(buttons),
+                    left_stick: left,
+                    right_stick: right,
+                    left_trigger,
+                    right_trigger,
+                    touches: [finger.map(|at| Touch { at }), None],
+                    ..PadRecord::at_rest(PadId(1), 0)
+                },
+                moved: moved * 12.0,
+            }
+        })
 }
 
 fn happening() -> impl Strategy<Value = Happening> {
@@ -78,7 +85,8 @@ fn method() -> impl Strategy<Value = Method> {
         Just(Method::GyroPress),
         Just(Method::GyroSwipe),
         Just(Method::TouchpadSwipe),
-        Just(Method::TwoSticks)
+        Just(Method::TwoSticks),
+        Just(Method::KeyByKey)
     ]
 }
 

@@ -1,0 +1,101 @@
+//! Where controller readings come from: a real controller or a recording.
+
+use model::{Link, PadAbilities, PadEvent, PadFamily, PadId, PadInfo, PadRecord};
+use reader::{Reader, ReaderError};
+use recorder::Entry;
+use std::thread;
+use std::time::{Duration, Instant};
+
+/// How long to wait before looking again when there is nothing to read.
+const PAUSE: Duration = Duration::from_millis(2);
+
+/// A stream of controller news.
+pub enum Source {
+    /// Real controllers.
+    Controllers(Reader),
+    /// A recording, played at its own speed.
+    Recording(Replay),
+    /// Controllers can't be read on this PC.
+    Nothing,
+}
+
+/// A recording being played.
+pub struct Replay {
+    readings: std::iter::Peekable<std::vec::IntoIter<PadRecord>>,
+    first_us: u64,
+    began: Instant,
+    connected: bool,
+}
+
+impl Source {
+    /// Opens the controllers, or the recording if there is one.
+    ///
+    /// # Errors
+    /// If the controller library can't start.
+    pub fn open(recording: Option<Vec<Entry>>) -> Result<Self, ReaderError> {
+        let Some(entries) = recording else {
+            return Reader::open().map(Self::Controllers);
+        };
+        let readings: Vec<PadRecord> = entries
+            .into_iter()
+            .filter_map(|e| if let Entry::Reading(r) = e { Some(r) } else { None })
+            .collect();
+        let first_us = readings.first().map_or(0, |r| r.time_us);
+        Ok(Self::Recording(Replay {
+            readings: readings.into_iter().peekable(),
+            first_us,
+            began: Instant::now(),
+            connected: false,
+        }))
+    }
+
+    /// Waits a moment for news and adds it to `out`.
+    pub fn wait(&mut self, out: &mut Vec<PadEvent>) {
+        match self {
+            Self::Controllers(reader) => reader.wait(out),
+            Self::Recording(replay) => {
+                thread::sleep(PAUSE);
+                replay.play(out);
+            }
+            Self::Nothing => thread::sleep(PAUSE),
+        }
+    }
+
+    /// The time that readings are stamped with.
+    #[must_use]
+    pub fn now_us(&self) -> u64 {
+        match self {
+            Self::Controllers(reader) => reader.now_us(),
+            Self::Recording(replay) => replay.now_us(),
+            Self::Nothing => 0,
+        }
+    }
+}
+
+impl Replay {
+    fn now_us(&self) -> u64 {
+        self.first_us + u64::try_from(self.began.elapsed().as_micros()).unwrap_or(u64::MAX - self.first_us)
+    }
+
+    fn play(&mut self, out: &mut Vec<PadEvent>) {
+        if !self.connected {
+            self.connected = true;
+            out.push(PadEvent::Connected(PadInfo {
+                id: PadId(0),
+                name: "Recording".into(),
+                family: PadFamily::DualShock4,
+                abilities: PadAbilities {
+                    gyro: true,
+                    accelerometer: true,
+                    touchpad: true,
+                    ..PadAbilities::default()
+                },
+                link: Link::Unknown,
+            }));
+        }
+        let now_us = self.now_us();
+        while let Some(record) = self.readings.next_if(|r| r.time_us <= now_us) {
+            out.push(PadEvent::Record(record));
+        }
+    }
+}

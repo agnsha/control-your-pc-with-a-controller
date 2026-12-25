@@ -89,7 +89,9 @@ impl Reader {
         unsafe {
             let us = |ns: u64| ns / 1_000;
             match SDL_EventType(event.r#type) {
-                SDL_EVENT_GAMEPAD_ADDED => self.connect(event.gdevice.which, us(event.gdevice.timestamp), out),
+                SDL_EVENT_GAMEPAD_ADDED => {
+                    self.connect(event.gdevice.which, us(event.gdevice.timestamp), out)
+                }
                 SDL_EVENT_GAMEPAD_REMOVED => self.disconnect(event.gdevice.which, out),
                 SDL_EVENT_GAMEPAD_BUTTON_DOWN | SDL_EVENT_GAMEPAD_BUTTON_UP => {
                     let e = event.gbutton;
@@ -105,7 +107,14 @@ impl Reader {
                 }
                 SDL_EVENT_GAMEPAD_TOUCHPAD_DOWN | SDL_EVENT_GAMEPAD_TOUCHPAD_MOTION => {
                     let e = event.gtouchpad;
-                    self.finger(e.which, e.touchpad, e.finger, Some(Vec2::new(e.x, e.y)), us(e.timestamp), out);
+                    self.finger(
+                        e.which,
+                        e.touchpad,
+                        e.finger,
+                        Some(Vec2::new(e.x, e.y)),
+                        us(e.timestamp),
+                        out,
+                    );
                 }
                 SDL_EVENT_GAMEPAD_TOUCHPAD_UP => {
                     let e = event.gtouchpad;
@@ -119,7 +128,9 @@ impl Reader {
                             rate: Vec3::new(x.to_degrees(), y.to_degrees(), z.to_degrees()),
                             sensor_us: us(e.sensor_timestamp),
                         },
-                        SDL_SENSOR_ACCEL => Change::Accel { pull: Vec3::new(x, y, z) * (1.0 / STANDARD_GRAVITY) },
+                        SDL_SENSOR_ACCEL => {
+                            Change::Accel { pull: Vec3::new(x, y, z) * (1.0 / STANDARD_GRAVITY) }
+                        }
                         _ => return,
                     };
                     self.change(e.which, change, us(e.timestamp), out);
@@ -159,13 +170,16 @@ impl Reader {
         // SAFETY: SDL checks the number and returns null if the pad is gone.
         let pad = unsafe { SDL_OpenGamepad(which) };
         if pad.is_null() {
-            out.push(PadEvent::Trouble(format!("A controller was found but would not open: {}", last_error())));
+            out.push(PadEvent::Trouble(format!(
+                "A controller was found but would not open: {}",
+                last_error()
+            )));
             return;
         }
         self.open.insert(id, pad);
         // SAFETY: `pad` was just opened and stays open until `disconnect`.
         let info = unsafe { describe(id, pad) };
-        self.collector.connect(info, now_us, out);
+        self.collector.connect(&info, now_us, out);
     }
 
     fn disconnect(&mut self, which: SDL_JoystickID, out: &mut Vec<PadEvent>) {

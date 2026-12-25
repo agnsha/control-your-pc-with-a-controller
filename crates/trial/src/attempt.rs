@@ -72,6 +72,12 @@ impl Attempt {
         entered
     }
 
+    /// Seconds since the clock started, to show progress.
+    #[must_use]
+    pub fn running(&self, now_us: u64) -> f64 {
+        self.began_us.map_or(0.0, |began| now_us.saturating_sub(began) as f64 / 1_000_000.0)
+    }
+
     /// The numbers for this phrase, or `None` if nothing was typed.
     #[must_use]
     pub fn finish(&self) -> Option<Tally> {

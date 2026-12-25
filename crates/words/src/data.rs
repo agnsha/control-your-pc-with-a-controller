@@ -82,8 +82,7 @@ impl WordList {
             return Err(BadWordList);
         }
         let mut pairs = Vec::with_capacity(pair_count);
-        for entry in rest.take(pair_count * PAIR_BYTES)?.chunks_exact(PAIR_BYTES) {
-            let [low, high, cost] = entry else { return Err(BadWordList) };
+        for [low, high, cost] in rest.take(pair_count * PAIR_BYTES)?.as_chunks::<PAIR_BYTES>().0 {
             pairs.push((u16::from_le_bytes([*low, *high]), f32::from(*cost) * COST_STEP));
         }
         if rest.0.is_empty() { Ok(Self { words, by_spelling, row_starts, pairs }) } else { Err(BadWordList) }
