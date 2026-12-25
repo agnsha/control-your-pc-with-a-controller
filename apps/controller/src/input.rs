@@ -46,18 +46,18 @@ pub fn run<O: Outlet>(mut session: Session<O>, mut source: Source, mut around: A
         for event in events.drain(..) {
             let when_us = if let PadEvent::Record(record) = &event { record.time_us } else { now_us };
             let wishes = session.take(Told::Pad(event), when_us);
-            around.grant(wishes, &source);
+            around.grant(wishes, &mut source);
         }
         let guesses: Vec<_> = around.guessing.answers().collect();
         for guess in guesses {
             let wishes = session.take(Told::Guess(guess), now_us);
-            around.grant(wishes, &source);
+            around.grant(wishes, &mut source);
         }
         loop {
             match around.told.try_recv() {
                 Ok(told) => {
                     let wishes = session.take(told, now_us);
-                    around.grant(wishes, &source);
+                    around.grant(wishes, &mut source);
                 }
                 Err(TryRecvError::Empty) => break,
                 Err(TryRecvError::Disconnected) => return Ending::Quit,
@@ -85,7 +85,7 @@ pub fn run<O: Outlet>(mut session: Session<O>, mut source: Source, mut around: A
 }
 
 impl Around<'_> {
-    fn grant(&self, wishes: Vec<Wish>, source: &Source) {
+    fn grant(&self, wishes: Vec<Wish>, source: &mut Source) {
         for wish in wishes {
             match wish {
                 Wish::Ask(request) => self.guessing.ask(request),

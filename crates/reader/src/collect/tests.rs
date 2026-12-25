@@ -9,11 +9,19 @@ fn connected(gyro: bool) -> Collector {
         id: PAD,
         name: "Test pad".into(),
         family: PadFamily::DualShock4,
-        abilities: PadAbilities { gyro, ..PadAbilities::default() },
+        abilities: PadAbilities { gyro, accelerometer: gyro, ..PadAbilities::default() },
         link: Link::Wireless,
     };
-    collector.connect(&info, 0, &mut Vec::new());
+    let mut out = Vec::new();
+    collector.connect(&info, 0, &mut out);
+    if gyro {
+        prove(&mut collector, 0);
+    }
     collector
+}
+
+fn prove(collector: &mut Collector, now_us: u64) -> Vec<PadEvent> {
+    feed(collector, now_us, &[gyro(0.1, 1), PULL, Change::Finished])
 }
 
 fn feed(collector: &mut Collector, now_us: u64, changes: &[Change]) -> Vec<PadEvent> {
@@ -33,6 +41,9 @@ fn gyro(x: f32, sensor_us: u64) -> Change {
 }
 
 const PULL: Change = Change::Accel { pull: Vec3::new(0.0, 1.0, 0.0) };
+
+/// What is read from a report that holds no motion.
+const NOTHING: Change = Change::Accel { pull: Vec3::ZERO };
 
 #[test]
 fn changes_that_arrive_together_become_one_reading() {
@@ -129,8 +140,10 @@ fn a_silent_gyro_pad_is_lost_once_and_comes_back_by_itself() {
     }
     assert_eq!(out.iter().filter(|e| **e == PadEvent::Lost(PAD)).count(), 1);
     assert_eq!(out.last(), Some(&PadEvent::Lost(PAD)), "no readings while it is gone");
-    let back = feed(&mut pads, 700_000, &[gyro(0.0, 2), PULL, Change::Finished]);
-    assert!(matches!(back[..], [PadEvent::Connected(_), PadEvent::Record(_)]), "{back:?}");
+    let back = prove(&mut pads, 700_000);
+    assert!(matches!(back[..], [PadEvent::Connected(_)]), "{back:?}");
+    let next = feed(&mut pads, 704_000, &[gyro(0.0, 3), PULL, Change::Finished]);
+    assert!(matches!(next[..], [PadEvent::Record(_)]), "{next:?}");
 }
 
 #[test]
@@ -159,4 +172,57 @@ fn changes_from_an_unknown_pad_are_ignored() {
     let mut out = Vec::new();
     Collector::default().change(PAD, Change::Finished, 0, &mut out);
     assert!(out.is_empty());
+}
+
+#[test]
+fn empty_measurements_are_not_believed() {
+    let mut pads = Collector::default();
+    let mut out = Vec::new();
+    let abilities = PadAbilities { gyro: true, accelerometer: true, touchpad: true, ..Default::default() };
+    let info =
+        PadInfo { id: PAD, name: "Copy".into(), family: PadFamily::DualShock4, abilities, link: Link::Cable };
+    pads.connect(&info, 0, &mut out);
+    let mut again = 0;
+    for i in 1..1_000 {
+        out.extend(feed(&mut pads, i * 4_000, &[gyro(0.0, i), NOTHING, Change::Finished]));
+        again += pads.tick(i * 4_000, &mut out).len();
+    }
+    assert_eq!(again, 2, "it was asked again before giving up");
+    let known: Vec<_> = out
+        .iter()
+        .filter_map(|e| if let PadEvent::Connected(i) = e { Some(i.abilities) } else { None })
+        .collect();
+    assert!(!known[0].gyro && !known[0].accelerometer && known[0].touchpad, "{known:?}");
+    assert_eq!(known.len(), 1);
+    assert!(out.iter().any(|e| matches!(e, PadEvent::Trouble(line) if line.contains("no tilt"))));
+}
+
+#[test]
+fn a_silent_pad_that_only_presses_buttons_is_asked_for_its_sensors() {
+    let mut pads = connected(true);
+    let mut out = Vec::new();
+    pads.tick(300_000, &mut out);
+    assert_eq!(out, [PadEvent::Lost(PAD)]);
+    feed(&mut pads, 400_000, &[Change::Button(Button::Top, true), Change::Finished]);
+    assert!(pads.tick(800_000, &mut out).is_empty(), "it gets a moment");
+    assert_eq!(pads.tick(1_200_000, &mut out), [PAD]);
+    pads.opened_again(PAD, 1_900_000);
+    assert!(pads.tick(2_000_000, &mut out).is_empty(), "the time to open it does not count");
+    let back = prove(&mut pads, 2_010_000);
+    assert!(matches!(back[..], [PadEvent::Connected(_)]), "{back:?}");
+}
+
+#[test]
+fn motion_that_dies_while_the_pad_goes_on_talking_is_asked_for_again() {
+    let mut pads = connected(true);
+    let mut out = Vec::new();
+    let mut again = 0;
+    for i in 1..400 {
+        out.extend(feed(&mut pads, i * 4_000, &[gyro(0.0, i), NOTHING, Change::Finished]));
+        again += pads.tick(i * 4_000, &mut out).len();
+        if again > 0 {
+            break;
+        }
+    }
+    assert_eq!((again, out.last()), (1, Some(&PadEvent::Lost(PAD))));
 }

@@ -53,6 +53,9 @@ brain has no clock, no chance and no way out, and nothing goes online.
     cargo clippy --all-targets       must be clean
     cargo test --target x86_64-pc-windows-gnu -p sender
                                      real clicks and typing, on Windows or Wine
+    cargo test -p reader --test dualshock_4
+                                     a DualShock 4 made of bytes, by cable and
+                                     over Bluetooth, on Linux
     cargo mutants -p brain           breaks the code to see if tests notice
     tools/package/make-zip.sh out    the Windows zip, from Linux
 

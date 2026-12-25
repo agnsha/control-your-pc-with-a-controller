@@ -28,8 +28,53 @@ impl std::error::Error for ReaderError {}
 #[derive(Debug)]
 pub struct Reader {
     open: BTreeMap<PadId, *mut SDL_Gamepad>,
+    felt: BTreeMap<PadId, Felt>,
     collector: Collector,
     _stays_on_its_thread: PhantomData<*mut ()>,
+}
+
+/// Motors and light of a DualShock 4.
+///
+/// The library sends each of them on its own, and when two are waiting the
+/// second replaces the first. A light that changes just as a buzz ends would
+/// then be lost, or worse, the end of the buzz. So all of it goes every time.
+#[derive(Debug)]
+struct Felt {
+    /// Slow and fast.
+    motors: (u8, u8),
+    light: [u8; 3],
+    stop_at_us: Option<u64>,
+}
+
+impl Felt {
+    fn add(&mut self, feel: Feel, now_us: u64) {
+        let (motors, ms) = match feel {
+            Feel::Tick => ((0, feeling::TICK_FAST), feeling::TICK_MS),
+            Feel::Buzz => ((feeling::BUZZ_SLOW, feeling::BUZZ_FAST), feeling::BUZZ_MS),
+            Feel::Light(red, green, blue) => {
+                self.light = [red, green, blue];
+                return;
+            }
+        };
+        self.motors = ((motors.0 >> 8) as u8, (motors.1 >> 8) as u8);
+        self.stop_at_us = Some(now_us + u64::from(ms) * 1_000);
+    }
+
+    /// False when this pad is not spoken to this way.
+    ///
+    /// # Safety
+    /// `pad` must be an open gamepad.
+    unsafe fn send(&self, pad: *mut SDL_Gamepad) -> bool {
+        // As the controller wants it: the fast motor, the slow one, the
+        // light, and zeros for blinking and sound.
+        let mut effect = [0_u8; 19];
+        let [red, green, blue] = self.light;
+        for (to, from) in effect.iter_mut().zip([self.motors.1, self.motors.0, red, green, blue]) {
+            *to = from;
+        }
+        // SAFETY: the caller promises the pad; the bytes are copied.
+        unsafe { SDL_SendGamepadEffect(pad, effect.as_ptr().cast(), effect.len() as i32) }
+    }
 }
 
 impl Reader {
@@ -60,7 +105,12 @@ impl Reader {
         if !started {
             return Err(ReaderError(last_error()));
         }
-        Ok(Self { open: BTreeMap::new(), collector: Collector::default(), _stays_on_its_thread: PhantomData })
+        Ok(Self {
+            open: BTreeMap::new(),
+            felt: BTreeMap::new(),
+            collector: Collector::default(),
+            _stays_on_its_thread: PhantomData,
+        })
     }
 
     /// The time readings are stamped with, in microseconds.
@@ -80,13 +130,53 @@ impl Reader {
             // SAFETY: as above.
             found = unsafe { SDL_PollEvent(&raw mut event) };
         }
-        self.collector.tick(self.now_us(), out);
+        let now_us = self.now_us();
+        for id in self.collector.tick(now_us, out) {
+            self.open_again(id);
+        }
+        for (id, felt) in &mut self.felt {
+            if felt.stop_at_us.take_if(|at| now_us >= *at).is_some()
+                && let Some(pad) = self.open.get(id)
+            {
+                felt.motors = (0, 0);
+                // SAFETY: every pad in the list is open.
+                unsafe { felt.send(*pad) };
+            }
+        }
+    }
+
+    /// Asks a pad once more for all it can send. Closing it makes the library
+    /// forget that it has asked before.
+    fn open_again(&mut self, id: PadId) {
+        let Some(pad) = self.open.remove(&id) else { return };
+        // SAFETY: opened by `connect`, and removed here so it closes once. The
+        // number is checked by SDL, and null means the pad is gone.
+        let pad = unsafe {
+            SDL_CloseGamepad(pad);
+            SDL_OpenGamepad(SDL_JoystickID(id.0))
+        };
+        if !pad.is_null() {
+            self.open.insert(id, pad);
+            // SAFETY: just opened. What it can do has not changed.
+            unsafe { describe(id, pad) };
+        }
+        self.collector.opened_again(id, self.now_us());
     }
 
     /// Lets the person feel or see something on this controller. Does nothing
     /// when it can't, as with a pad that has no light.
-    pub fn feel(&self, id: PadId, feel: Feel) {
+    pub fn feel(&mut self, id: PadId, feel: Feel) {
+        let now_us = self.now_us();
         let Some(pad) = self.open.get(&id) else { return };
+        if let Some(felt) = self.felt.get_mut(&id) {
+            felt.add(feel, now_us);
+            // SAFETY: every pad in the list is open.
+            if unsafe { felt.send(*pad) } {
+                return;
+            }
+            // Not this one. The library's own ways are left.
+            self.felt.remove(&id);
+        }
         // SAFETY: every pad in the list is open. The answer only says whether
         // the pad has motors or a light.
         unsafe {
@@ -155,9 +245,14 @@ impl Reader {
                 SDL_EVENT_JOYSTICK_BATTERY_UPDATED => {
                     let e = event.jbattery;
                     let pad = PadId(e.which.0);
-                    if let (true, Ok(percent)) = (self.open.contains_key(&pad), u8::try_from(e.percent)) {
-                        let charging = matches!(e.state, SDL_POWERSTATE_CHARGING | SDL_POWERSTATE_CHARGED);
-                        out.push(PadEvent::Battery { pad, percent, charging });
+                    let charging = match e.state {
+                        SDL_POWERSTATE_CHARGING | SDL_POWERSTATE_CHARGED => true,
+                        SDL_POWERSTATE_ON_BATTERY => false,
+                        // It can't tell, and gives 0 percent for that.
+                        _ => return,
+                    };
+                    if let Ok(percent) = u8::try_from(e.percent) {
+                        self.collector.battery(pad, percent, charging, out);
                     }
                 }
                 SDL_EVENT_GAMEPAD_UPDATE_COMPLETE => {
@@ -206,11 +301,15 @@ impl Reader {
         let info = unsafe { describe(id, pad) };
         // Opening a pad over Bluetooth can take longer than the silence that
         // counts as gone, so its time starts now.
+        if info.family == PadFamily::DualShock4 {
+            self.felt.insert(id, Felt { motors: (0, 0), light: feeling::USUAL_LIGHT, stop_at_us: None });
+        }
         self.collector.connect(&info, self.now_us(), out);
     }
 
     fn disconnect(&mut self, which: SDL_JoystickID, out: &mut Vec<PadEvent>) {
         let id = PadId(which.0);
+        self.felt.remove(&id);
         if let Some(pad) = self.open.remove(&id) {
             // SAFETY: opened by `connect`, and removed here so it closes once.
             unsafe { SDL_CloseGamepad(pad) };

@@ -73,7 +73,7 @@ impl Source {
     }
 
     /// Lets the person feel or see something on this controller.
-    pub fn feel(&self, pad: PadId, feel: Feel) {
+    pub fn feel(&mut self, pad: PadId, feel: Feel) {
         match self {
             Self::Controllers(reader) => reader.feel(pad, feel),
             Self::Recording(_) | Self::Nothing(_) => {}

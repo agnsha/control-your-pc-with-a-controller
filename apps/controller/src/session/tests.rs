@@ -477,3 +477,16 @@ fn it_looks_for_buttons_only_while_somebody_can_use_them() {
     rig.tell(Told::Settings(Settings { brain: without, ..Settings::default() }));
     assert_eq!(looks(&mut rig, &|s| s.sticks(Vec2::ZERO, Vec2::new(0.5, 0.0)).wait_ms(800)), 0, "not wanted");
 }
+
+#[test]
+fn a_controller_that_drops_out_again_and_again_has_a_weak_signal() {
+    let mut rig = Rig::with_pad();
+    let id = rig.session.active.unwrap();
+    for _ in 0..4 {
+        rig.tell(Told::Pad(PadEvent::Lost(id)));
+        rig.script.wait_ms(400).take();
+        rig.tell(Told::Pad(PadEvent::Connected(PadInfo { id, ..info(0, "Pretend") })));
+        rig.play(|s| s.wait_ms(800));
+    }
+    assert!(rig.sign().contains("weak"), "{}", rig.sign());
+}

@@ -72,6 +72,16 @@ impl Virtual {
         assert!(unsafe { SDL_SetJoystickVirtualButton(self.pad, button.0, down) });
     }
 
+    /// Turning in radians a second, for a pad that lies flat.
+    fn motion(&self, turning: [f32; 3], at_ns: u64) {
+        // SAFETY: the pad is open, and the numbers outlive each call.
+        unsafe {
+            for (sensor, numbers) in [(SDL_SENSOR_GYRO, turning), (SDL_SENSOR_ACCEL, [0.0, 9.806_65, 0.0])] {
+                assert!(SDL_SendJoystickVirtualSensorData(self.pad, sensor, at_ns, numbers.as_ptr(), 3));
+            }
+        }
+    }
+
     fn unplug(self) {
         // SAFETY: closes and removes what `plug_in` made, once.
         unsafe {
@@ -99,7 +109,12 @@ fn pads_are_found_read_and_lost() {
     let mut reader = Reader::open().unwrap();
 
     let sony = Virtual::plug_in(0x054c, 0x09cc, true);
-    let events = listen(&mut reader, 5);
+    let mut events = listen(&mut reader, 5);
+    assert_eq!(events, [], "its sensors are checked first");
+    for i in 1..3 {
+        sony.motion([0.001 * i as f32, 0.0, 0.0], i * 1_000_000);
+        events.extend(listen(&mut reader, 3));
+    }
     let Some(PadEvent::Connected(info)) = events.iter().find(|e| matches!(e, PadEvent::Connected(_))) else {
         panic!("no controller found: {events:?}")
     };
@@ -113,23 +128,8 @@ fn pads_are_found_read_and_lost() {
     // SAFETY: the pad is open, and the three numbers outlive each call.
     unsafe {
         assert!(SDL_SetJoystickVirtualTouchpad(sony.pad, 0, 0, true, 0.25, 0.75, 1.0));
-        let quarter_turn = [0.0_f32, -std::f32::consts::FRAC_PI_2, 0.0];
-        assert!(SDL_SendJoystickVirtualSensorData(
-            sony.pad,
-            SDL_SENSOR_GYRO,
-            5_000_000,
-            quarter_turn.as_ptr(),
-            3
-        ));
-        let lying_flat = [0.0_f32, 9.806_65, 0.0];
-        assert!(SDL_SendJoystickVirtualSensorData(
-            sony.pad,
-            SDL_SENSOR_ACCEL,
-            5_000_000,
-            lying_flat.as_ptr(),
-            3
-        ));
     }
+    sony.motion([0.0, -std::f32::consts::FRAC_PI_2, 0.0], 5_000_000);
     let events = listen(&mut reader, 5);
     let motion = events
         .iter()

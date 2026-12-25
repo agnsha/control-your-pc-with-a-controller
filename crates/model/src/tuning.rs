@@ -181,6 +181,14 @@ pub mod reading {
     /// stops talking counts as gone. PlayStation and Switch pads send
     /// readings all the time; Xbox pads go quiet when untouched.
     pub const SILENCE_US: u64 = 250_000;
+    /// Microseconds a controller gets to prove its motion sensors, before it is
+    /// opened again or used without them.
+    pub const CHECK_US: u64 = 700_000;
+    /// In units of gravity. Less than this for that long means that there is no
+    /// sensor: even a thrown controller falls for a shorter time.
+    pub const NO_PULL: f32 = 0.3;
+    /// Times a controller is opened for that at most.
+    pub const CHECKS: u32 = 3;
     /// Microseconds between two readings that count as a hole. A DualShock 4
     /// sends one every 4 to 16 milliseconds, also over Bluetooth.
     pub const GAP_US: u64 = 60_000;
@@ -406,4 +414,7 @@ pub mod feeling {
     pub const BUZZ_FAST: u16 = 0x3000;
     /// Milliseconds a buzz lasts.
     pub const BUZZ_MS: u32 = 140;
+    /// Red, green and blue of a DualShock 4 that nobody gave a colour, the
+    /// same blue as on a PlayStation.
+    pub const USUAL_LIGHT: [u8; 3] = [0, 0, 64];
 }

@@ -289,9 +289,13 @@ impl<O: Outlet> Session<O> {
         let Some(pad) = self.pads.get(&id) else { return };
         let (abilities, name) = (pad.info.abilities, pad.info.name.clone());
         self.active = Some(id);
-        self.motion = Motion::new();
+        if self.signal.of != Some(id) {
+            self.motion = Motion::new();
+            self.signal = Signal { of: Some(id), ..Signal::default() };
+        }
+        // Else it was only out of reach for a moment, and what is known about
+        // its sensors and its signal still holds.
         self.stillness = Stillness::Known;
-        self.signal = Signal::default();
         self.before = None;
         let decision = self.brain.happened(News::PadBack(abilities));
         self.carry_out(decision, wishes);
@@ -514,6 +518,7 @@ impl<O: Outlet> Session<O> {
 /// Notices readings that come in with holes, as over a weak Bluetooth link.
 #[derive(Clone, Copy, Debug, Default)]
 struct Signal {
+    of: Option<PadId>,
     last_us: Option<u64>,
     gaps: u32,
     counting_since_us: u64,

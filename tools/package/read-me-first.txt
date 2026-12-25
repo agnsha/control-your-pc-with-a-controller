@@ -51,7 +51,9 @@ By Bluetooth:  hold Share and the PS button until the light bar flashes
                quickly. In Windows open Settings, Bluetooth & devices,
                Add device, Bluetooth, and pick "Wireless Controller".
 
-Try the cable first. It is the surest way.
+Both do the same: tilt, touchpad, rumble and light work over Bluetooth too.
+Later on, press the PS button to connect it again. Holding the PS button for
+ten seconds switches it off. You can plug the cable in at any time to charge.
 
 
 IF SOMETHING IS OFF
@@ -63,6 +65,11 @@ Nothing happens in one window:   it runs as administrator, and Windows blocks
 It switches itself off:          a game is in front. Hold Share and Options
                                  to use it there anyway, or untick "Leave
                                  games alone".
+No tilt over Bluetooth:          some copies of a DualShock 4 only send it over
+                                 the cable. The app says so. You can still type
+                                 with the sticks.
+It cuts out over Bluetooth:      sit closer, or plug a USB Bluetooth stick into
+                                 the front of the PC.
 The pointer creeps by itself:    click the icon, "Stop a creeping pointer",
                                  and leave the controller on a table until the
                                  app says "Done".
