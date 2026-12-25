@@ -10,11 +10,12 @@ A Windows app that lets you use your whole PC with a game controller: point, cli
 - Speak to type. At first Windows' own voice typing does it. After one 190 MB download that you start yourself, Whisper does it on your PC, with no internet and no account, in English, Hindi and about 100 other languages. It needs a processor with AVX2 (most since 2013).
 - Say a command: "open Chrome", "close tab", "volume down". It does nothing when it is not sure.
 - Read aloud: hear the selected text, or what is under the pointer, in Windows' own voices.
+- Quick menu on the PS or Home button: switch windows, open programs, and run any action without remembering a button.
 - Hold actions: a button can do a second thing when it is held.
 - Your own keyboard shortcuts on buttons.
 - More actions to put on buttons, ready-made sets for browser, reading, slides and video, and other buttons for one program.
 - Can also learn from your mouse, if you switch that on.
-- Extras that are off until you want them: a quick wheel, a laser dot for talks, moving windows by stick, gliding pages, a keyboard on the screen with swipe typing.
+- Extras that are off until you want them: a slow pointer for tiny things, drag lock, the Windows magnifier, a quick wheel, a laser dot for talks, moving windows by stick, gliding pages, a keyboard on the screen with swipe typing.
 - Stays out of the way while a game is in front.
 
 The first start shows you around on your own controller.
