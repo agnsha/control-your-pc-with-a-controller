@@ -120,10 +120,38 @@ fn as_text(bytes: &[u8]) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::Path;
+
+    /// Keeps others from reading the file, until the answer is dropped.
+    #[cfg(windows)]
+    fn hold(file: &Path) -> fs::File {
+        use std::os::windows::fs::OpenOptionsExt;
+        fs::File::options().read(true).share_mode(0).open(file).unwrap()
+    }
+
+    /// Elsewhere a folder takes its place, with the same time on it.
+    #[cfg(not(windows))]
+    fn hold(file: &Path) -> impl Drop {
+        struct Held(PathBuf);
+        impl Drop for Held {
+            fn drop(&mut self) {
+                fs::remove_dir(&self.0).unwrap();
+                fs::rename(self.0.with_extension("aside"), &self.0).unwrap();
+            }
+        }
+        let when = fs::metadata(file).unwrap().modified().unwrap();
+        fs::rename(file, file.with_extension("aside")).unwrap();
+        fs::create_dir(file).unwrap();
+        fs::File::open(file).unwrap().set_modified(when).unwrap();
+        Held(file.to_owned())
+    }
 
     #[test]
     fn settings_are_read_when_they_change_and_only_then() {
         let folder = std::env::temp_dir().join(format!("controller-app-{}", std::process::id()));
+        if fs::remove_dir_all(&folder).is_err() {
+            // Nothing is left from an earlier run.
+        }
         let mut files = Files::at(support::writable_folder(folder.clone()).unwrap());
         assert_eq!(files.new_settings(), Some((Settings::default(), None)));
         assert_eq!(files.new_settings(), None);
@@ -166,16 +194,10 @@ mod tests {
         write(b"rumble = maybe", 15);
 
         // Another program can hold the file for a moment.
-        let aside = folder.join("aside");
-        fs::rename(files.settings(), &aside).unwrap();
-        let when = fs::metadata(&aside).unwrap().modified().unwrap();
-        fs::create_dir(files.settings()).unwrap();
-        fs::File::open(files.settings()).unwrap().set_modified(when).unwrap();
+        let settings = files.settings();
+        let held = hold(&settings);
         assert_eq!(files.new_settings(), None);
-        fs::remove_dir(files.settings()).unwrap();
-        fs::rename(&aside, files.settings()).unwrap();
-        files.settings_from =
-            files.settings_from.and(fs::metadata(files.settings()).unwrap().modified().ok());
+        drop(held);
         assert!(files.new_settings().is_some(), "it is read as soon as that works");
 
         // A second start leaves the person's settings alone.
