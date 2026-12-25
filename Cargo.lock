@@ -346,6 +346,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "recorder"
+version = "0.1.0"
+dependencies = [
+ "model",
+]
+
+[[package]]
 name = "regex-syntax"
 version = "0.8.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -493,6 +500,10 @@ dependencies = [
 [[package]]
 name = "trial"
 version = "0.1.0"
+dependencies = [
+ "brain",
+ "model",
+]
 
 [[package]]
 name = "unarray"

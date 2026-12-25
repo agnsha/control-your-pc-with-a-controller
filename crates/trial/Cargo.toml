@@ -11,3 +11,5 @@ license.workspace = true
 workspace = true
 
 [dependencies]
+brain.workspace = true
+model.workspace = true

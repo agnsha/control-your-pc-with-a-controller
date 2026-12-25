@@ -175,3 +175,35 @@ pub mod reading {
     /// readings all the time; Xbox pads go quiet when untouched.
     pub const SILENCE_US: u64 = 250_000;
 }
+
+/// Saving recordings.
+pub mod recording {
+    /// Readings waiting to be written. About eight seconds' worth; if the
+    /// disk is slower than that, recording stops instead of slowing input.
+    pub const QUEUE: usize = 4096;
+    /// Bytes. A recording stops growing here, about half an hour.
+    pub const LARGEST_FILE: u64 = 64 * 1024 * 1024;
+}
+
+/// The typing test.
+pub mod trial {
+    /// Letters that count as one word when measuring speed, as in all
+    /// typing research.
+    pub const LETTERS_PER_WORD: f32 = 5.0;
+    /// Seconds of timed typing for each way in the daily test. With five ways
+    /// that is the plan's fifteen minutes, breaks included.
+    pub const DAILY_SECONDS: u32 = 150;
+    /// Seconds of the quick test.
+    pub const QUICK_SECONDS: u32 = 60;
+    /// Phrases to warm up with before the clock counts.
+    pub const WARM_UP_PHRASES: usize = 2;
+    /// Days in the whole test.
+    pub const DAYS: u32 = 5;
+
+    /// Words a minute the best way has to reach.
+    pub const PASS_SPEED: f32 = 20.0;
+    /// Letters in 100 that may be left wrong.
+    pub const PASS_WRONG: f32 = 2.0;
+    /// Times as fast as Windows' own controller keyboard.
+    pub const PASS_AGAINST_WINDOWS: f32 = 1.5;
+}
