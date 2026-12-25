@@ -167,9 +167,9 @@ impl Drop for Paper {
         // SAFETY: undoes what `new` did, in the opposite order, once.
         unsafe {
             SelectObject(self.context, self.before);
-            if !DeleteObject(self.bitmap.into()).as_bool() || !DeleteDC(self.context).as_bool() {
-                // It goes away with the program.
-            }
+            // What can't be deleted goes away with the program.
+            either_way(DeleteObject(self.bitmap.into()));
+            either_way(DeleteDC(self.context));
         }
     }
 }

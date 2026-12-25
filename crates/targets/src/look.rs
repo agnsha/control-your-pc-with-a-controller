@@ -18,7 +18,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GWL_EXSTYLE, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, IsIconic,
     IsWindowVisible, WS_EX_TRANSPARENT,
 };
-use windows::core::{BOOL, Interface, Result};
+use windows::core::{BOOL, Error, Interface, Result};
 
 /// The link to UI Automation. It stays on the thread that made it.
 #[derive(Debug)]
@@ -26,6 +26,7 @@ pub struct WindowsLook {
     automation: IUIAutomation,
     wanted: IUIAutomationCondition,
     details: IUIAutomationCacheRequest,
+    trouble: Option<Error>,
 }
 
 /// Kinds of things that do something when clicked.
@@ -99,8 +100,14 @@ impl WindowsLook {
             if details.SetAutomationElementMode(AutomationElementMode_None).is_err() {
                 // Slower, but it works.
             }
-            Ok(Self { automation, wanted, details })
+            Ok(Self { automation, wanted, details, trouble: None })
         }
+    }
+
+    /// What went wrong in the last look, for the notes.
+    #[must_use]
+    pub fn trouble(&self) -> Option<String> {
+        self.trouble.as_ref().map(ToString::to_string)
     }
 
     fn look_into(&self, window: HWND, place: usize, found: &mut Vec<Found>) -> Result<()> {
@@ -116,7 +123,9 @@ impl WindowsLook {
                 let has = |what| {
                     thing.GetCachedPropertyValue(what).and_then(|v| bool::try_from(&v)).unwrap_or(false)
                 };
-                if !has(UIA_IsEnabledPropertyId) {
+                // Mostly asked for already, so not knowing is no reason to
+                // leave it out.
+                if thing.CachedIsEnabled().is_ok_and(|yes| !yes.as_bool()) {
                     continue;
                 }
                 let kind = if kind == UIA_EditControlTypeId {
@@ -138,6 +147,7 @@ impl WindowsLook {
 impl Look for WindowsLook {
     fn look(&mut self, screen: Area) -> Vec<Target> {
         let began = Instant::now();
+        self.trouble = None;
         let windows = visible_windows();
         let mut found = Vec::new();
         for place in worth_looking(&windows, screen) {
@@ -145,8 +155,9 @@ impl Look for WindowsLook {
                 break;
             }
             let Some(frame) = windows.get(place) else { continue };
-            if self.look_into(frame.id, place, &mut found).is_err() {
-                // It closed, hangs or describes nothing. The others count.
+            // It closed, hangs or describes nothing. The others still count.
+            if let Err(e) = self.look_into(frame.id, place, &mut found) {
+                self.trouble = Some(e);
             }
         }
         tidy(&found, &windows, screen)

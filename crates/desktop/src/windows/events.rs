@@ -16,11 +16,14 @@ use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, EVENT_SYSTEM_FOREGROUND, MSG,
     MWMO_INPUTAVAILABLE, MsgWaitForMultipleObjectsEx, PBT_APMRESUMEAUTOMATIC, PBT_APMRESUMESUSPEND,
     PBT_APMSUSPEND, PM_REMOVE, PeekMessageW, QS_ALLINPUT, RegisterClassW, RegisterWindowMessageW,
-    SPI_SETWORKAREA, WINDOW_EX_STYLE, WINEVENT_OUTOFCONTEXT, WM_CLOSE, WM_CONTEXTMENU, WM_DISPLAYCHANGE,
-    WM_DPICHANGED, WM_ENDSESSION, WM_HOTKEY, WM_LBUTTONUP, WM_POWERBROADCAST, WM_RBUTTONUP, WM_SETTINGCHANGE,
-    WM_WTSSESSION_CHANGE, WNDCLASSW, WS_POPUP, WTS_SESSION_LOCK, WTS_SESSION_UNLOCK,
+    SPI_SETWORKAREA, UnregisterClassW, WINDOW_EX_STYLE, WINEVENT_OUTOFCONTEXT, WM_CLOSE, WM_CONTEXTMENU,
+    WM_DISPLAYCHANGE, WM_DPICHANGED, WM_ENDSESSION, WM_HOTKEY, WM_LBUTTONUP, WM_POWERBROADCAST, WM_RBUTTONUP,
+    WM_SETTINGCHANGE, WM_WTSSESSION_CHANGE, WNDCLASSW, WS_POPUP, WTS_SESSION_LOCK, WTS_SESSION_UNLOCK,
 };
-use windows::core::{Error, Result, w};
+use windows::core::{Error, PCWSTR, Result, w};
+
+/// The kind of window that only listens.
+const HIDDEN: PCWSTR = w!("ControllerAppHidden");
 
 /// Something the app hears from Windows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -129,7 +132,7 @@ impl Desktop {
             let class = WNDCLASSW {
                 lpfnWndProc: Some(hear),
                 hInstance: program.into(),
-                lpszClassName: w!("ControllerAppHidden"),
+                lpszClassName: HIDDEN,
                 ..WNDCLASSW::default()
             };
             if RegisterClassW(&raw const class) == 0 {
@@ -225,12 +228,15 @@ impl Drop for Desktop {
             if !self.hook.is_invalid() {
                 either_way(UnhookWinEvent(self.hook));
             }
-            if UnregisterHotKey(Some(self.window), 1).is_err()
-                || WTSUnRegisterSessionNotification(self.window).is_err()
-                || DestroyWindow(self.window).is_err()
-            {
-                // All of it goes away with the program.
-            }
+            // Each is tried even if one fails: another program may have the
+            // keys. What is left goes away with the program.
+            let undone = [
+                UnregisterHotKey(Some(self.window), 1),
+                WTSUnRegisterSessionNotification(self.window),
+                DestroyWindow(self.window),
+                UnregisterClassW(HIDDEN, None),
+            ];
+            drop(undone);
         }
     }
 }

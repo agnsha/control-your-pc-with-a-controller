@@ -144,12 +144,8 @@ impl Look for Watched {
         if let Some(log) = &self.log
             && (self.looks <= 20 || self.looks.is_multiple_of(200))
         {
-            log.add(&format!(
-                "look {}: {} things in {} ms",
-                self.looks,
-                found.len(),
-                began.elapsed().as_millis()
-            ));
+            let (ms, trouble) = (began.elapsed().as_millis(), self.eyes.trouble().unwrap_or_default());
+            log.add(&format!("look {}: {} things in {ms} ms {trouble}", self.looks, found.len()));
         }
         found
     }
