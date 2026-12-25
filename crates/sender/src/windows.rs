@@ -1,7 +1,7 @@
 //! The link to Windows, and the only code that can press a key.
 #![allow(unsafe_code)]
 
-use crate::send::{Outlet, Stroke, share_of};
+use crate::send::{Outlet, Stroke, as_set_up, share_of};
 use model::PcKey;
 use windows::Win32::Foundation::POINT;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
@@ -15,7 +15,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     VK_VOLUME_UP, VK_W,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetCursorPos, GetSystemMetrics, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN,
+    GetCursorPos, GetSystemMetrics, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_SWAPBUTTON, SM_XVIRTUALSCREEN,
     SM_YVIRTUALSCREEN,
 };
 
@@ -35,13 +35,16 @@ impl std::fmt::Debug for WindowsOutlet {
 }
 
 impl Outlet for WindowsOutlet {
-    fn send(&mut self, strokes: &[Stroke]) {
+    fn send(&mut self, strokes: &[Stroke]) -> bool {
         self.ready.clear();
-        self.ready.extend(strokes.iter().map(|s| input(*s)));
-        // SAFETY: the slice holds complete inputs of the size given. How many
-        // got through does not help: Windows also counts those it drops for
-        // windows that run as administrator, and the watcher tells of these.
-        unsafe { SendInput(&self.ready, size_of::<INPUT>() as i32) };
+        // SAFETY: always callable.
+        let swapped = unsafe { GetSystemMetrics(SM_SWAPBUTTON) } != 0;
+        self.ready.extend(strokes.iter().map(|s| input(as_set_up(*s, swapped))));
+        // SAFETY: the slice holds complete inputs of the size given.
+        let arrived = unsafe { SendInput(&self.ready, size_of::<INPUT>() as i32) };
+        // Zero while the PC is locked. For windows that run as administrator
+        // Windows drops them and says nothing; the watcher tells of these.
+        arrived as usize == self.ready.len()
     }
 
     fn pointer(&self) -> Option<(i32, i32)> {

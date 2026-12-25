@@ -388,9 +388,9 @@ fn it_stays_off_until_every_reason_is_gone() {
     assert_eq!(pc.brain.mode(), Mode::Off(OffReason::Game));
     pc.tell(News::Game(false));
     assert_eq!(pc.brain.mode(), Mode::Moving);
-    pc.tell(News::Locked(true)).tell(News::SwitchOff(true)).tell(News::Locked(false));
+    pc.tell(News::Locked(true)).tell(News::OffOrOn).tell(News::Locked(false));
     assert_eq!(pc.brain.mode(), Mode::Off(OffReason::Person));
-    pc.tell(News::SwitchOff(false));
+    pc.tell(News::OffOrOn);
     assert_eq!(pc.brain.mode(), Mode::Moving);
 }
 
@@ -474,4 +474,72 @@ fn a_gap_in_the_signal_never_makes_the_pointer_jump() {
     pc.brain.step(&push(90_000_000), Vec2::ZERO, &desk);
     let after = pc.brain.step(&push(90_400_000), Vec2::ZERO, &desk);
     assert!(!after.actions.iter().any(|a| matches!(a, Action::MoveBy(_))), "{after:?}");
+}
+
+#[test]
+fn letting_go_of_a_button_in_another_mode_does_nothing() {
+    let mut pc = Pc::with(SONY);
+    // Options goes down while typing and comes up after the keyboard closed.
+    pc.play(|s| s.tap(Button::Top).down(Button::Options).tap(Button::Right));
+    assert_eq!(pc.pressed(|s| s.up(Button::Options)), Vec::<String>::new());
+    pc.play(|s| s.down(Button::Share).tap(Button::L1));
+    assert_eq!(pc.pressed(|s| s.up(Button::Share)), Vec::<String>::new());
+}
+
+#[test]
+fn a_stick_still_pushed_after_quick_actions_waits_for_a_rest() {
+    let mut pc = Pc::with(SONY);
+    let up = Vec2::new(0.0, -1.0);
+    pc.play(|s| s.down(Button::L1).sticks(Vec2::new(1.0, 0.3), up).wait_ms(100));
+    let (pointer, wheel) = (pc.pointer, pc.wheel);
+    pc.play(|s| s.up(Button::L1).wait_ms(300));
+    assert_eq!((pc.pointer, pc.wheel), (pointer, wheel), "volume must not turn into a pointer that runs off");
+    pc.play(|s| s.sticks(Vec2::ZERO, Vec2::ZERO).sticks(up, up).wait_ms(100));
+    assert!(pc.pointer != pointer && pc.wheel != wheel, "after a rest both work again");
+}
+
+#[test]
+fn a_stick_pushed_before_quick_actions_waits_too() {
+    let mut pc = Pc::with(SONY);
+    let keys = pc
+        .pressed(|s| s.sticks(Vec2::ZERO, Vec2::new(0.0, -1.0)).down(Button::L1).wait_ms(500).up(Button::L1));
+    assert_eq!(keys, Vec::<String>::new(), "moving the pointer up is not turning the volume up");
+}
+
+#[test]
+fn an_arrow_still_held_after_quick_actions_waits_for_a_new_press() {
+    let mut pc = Pc::with(SONY);
+    pc.play(|s| s.down(Button::L1).down(Button::DpadLeft));
+    let keys = pc.pressed(|s| s.up(Button::L1).wait_ms(900).up(Button::DpadLeft));
+    assert_eq!(keys, Vec::<String>::new());
+    assert_eq!(pc.pressed(|s| s.tap(Button::DpadLeft)), ["Left"]);
+}
+
+#[test]
+fn the_second_finger_goes_on_when_the_first_is_lifted() {
+    let mut pc = Pc::with(SONY);
+    let (a, b) = (Vec2::new(0.2, 0.5), Vec2::new(0.7, 0.5));
+    pc.play(|s| s.fingers(Some(a), Some(b)).fingers(None, Some(b)));
+    let from = pc.pointer.x;
+    pc.play(|s| s.fingers(None, Some(b + Vec2::new(0.1, 0.0))));
+    assert!((pc.pointer.x - from - 153.6).abs() < 1.0, "{} from {from}", pc.pointer.x);
+}
+
+#[test]
+fn lifting_one_of_two_fingers_does_not_turn_the_volume() {
+    let mut pc = Pc::with(SONY);
+    pc.play(|s| s.down(Button::L1));
+    pc.log.clear();
+    let other = Some(Vec2::new(0.9, 0.5));
+    pc.play(|s| s.fingers(Some(Vec2::new(0.1, 0.5)), other).fingers(None, other));
+    assert!(pc.log.is_empty(), "{:?}", pc.log);
+}
+
+#[test]
+fn a_pad_that_comes_back_with_both_buttons_held_is_not_switched_off() {
+    let mut pc = Pc::with(SONY);
+    pc.play(|s| s.down(Button::Share).down(Button::Options));
+    pc.tell(News::PadLost).tell(News::PadBack(SONY));
+    pc.play(|s| s.wait_ms(1_500));
+    assert_eq!(pc.brain.mode(), Mode::Moving);
 }

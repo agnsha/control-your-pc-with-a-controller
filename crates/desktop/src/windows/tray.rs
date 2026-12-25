@@ -2,8 +2,7 @@ use super::{either_way, wide};
 use windows::Win32::Foundation::{HWND, POINT};
 use windows::Win32::Graphics::Gdi::{CreateBitmap, DeleteObject};
 use windows::Win32::UI::Shell::{
-    NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_MODIFY, NOTIFYICONDATAW,
-    Shell_NotifyIconW,
+    NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_MODIFY, NOTIFYICONDATAW, Shell_NotifyIconW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreateIconIndirect, CreatePopupMenu, DestroyIcon, DestroyMenu, GetCursorPos, HICON,
@@ -78,16 +77,6 @@ impl Tray {
                 // It goes away with the program.
             }
         }
-    }
-
-    /// Shows a message from the icon.
-    pub fn tell(&self, title: &str, text: &str) {
-        let mut about = self.about();
-        about.uFlags = NIF_INFO;
-        copy_text(title, &mut about.szInfoTitle);
-        copy_text(text, &mut about.szInfo);
-        // SAFETY: as above.
-        either_way(unsafe { Shell_NotifyIconW(NIM_MODIFY, &raw const about) });
     }
 
     /// Opens the menu at the pointer and waits. Returns the place of the line

@@ -25,7 +25,8 @@ pub enum Stroke {
 /// Where strokes go.
 pub trait Outlet {
     /// Sends all of them at once, with nothing from elsewhere in between.
-    fn send(&mut self, strokes: &[Stroke]);
+    /// False when they did not arrive, as while the PC is locked.
+    fn send(&mut self, strokes: &[Stroke]) -> bool;
     /// Where the pointer is, in pixels of the desktop.
     fn pointer(&self) -> Option<(i32, i32)>;
 }
@@ -35,6 +36,9 @@ pub trait Outlet {
 pub struct Sender<O: Outlet> {
     outlet: O,
     held: BTreeSet<PcKey>,
+    /// Keys that were let go while nothing could be sent. Windows still
+    /// thinks they are down, so they are let go again as soon as it works.
+    owed: BTreeSet<PcKey>,
     /// The pixel the pointer was put on last, and the part of a pixel that
     /// was left over, so slow movements add up.
     put: Option<((i32, i32), Vec2)>,
@@ -47,7 +51,15 @@ pub struct Sender<O: Outlet> {
 impl<O: Outlet> Sender<O> {
     /// Nothing is down at the start.
     pub const fn new(outlet: O) -> Self {
-        Self { outlet, held: BTreeSet::new(), put: None, before: None, wheel: Vec2::ZERO, batch: Vec::new() }
+        Self {
+            outlet,
+            held: BTreeSet::new(),
+            owed: BTreeSet::new(),
+            put: None,
+            before: None,
+            wheel: Vec2::ZERO,
+            batch: Vec::new(),
+        }
     }
 
     /// Where the pointer is, down to parts of a pixel.
@@ -74,6 +86,7 @@ impl<O: Outlet> Sender<O> {
 
     /// Does everything asked for, in order.
     pub fn carry_out(&mut self, actions: &[Action]) {
+        self.make_up();
         let mut at = None;
         for action in actions {
             match action {
@@ -103,6 +116,17 @@ impl<O: Outlet> Sender<O> {
         }
         self.put_pointer(at);
         self.flush();
+    }
+
+    /// Lets go of what could not be let go before.
+    pub fn make_up(&mut self) {
+        if !self.owed.is_empty() {
+            let ups: Vec<Stroke> =
+                self.owed.difference(&self.held).map(|key| Stroke::Key(*key, false)).collect();
+            if self.outlet.send(&ups) {
+                self.owed.clear();
+            }
+        }
     }
 
     /// Lets go of keys that another process has left down.
@@ -175,7 +199,13 @@ impl<O: Outlet> Sender<O> {
 
     fn flush(&mut self) {
         if !self.batch.is_empty() {
-            self.outlet.send(&self.batch);
+            if !self.outlet.send(&self.batch) {
+                let ups = self
+                    .batch
+                    .iter()
+                    .filter_map(|s| if let Stroke::Key(k, false) = s { Some(*k) } else { None });
+                self.owed.extend(ups);
+            }
             self.batch.clear();
         }
     }
@@ -189,6 +219,16 @@ impl<O: Outlet> Drop for Sender<O> {
 
 fn middle(pixel: (i32, i32)) -> Vec2 {
     Vec2::new(pixel.0 as f32 + 0.5, pixel.1 as f32 + 0.5)
+}
+
+/// People who swapped the mouse buttons mean the main one, wherever it is.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn as_set_up(stroke: Stroke, swapped: bool) -> Stroke {
+    match (swapped, stroke) {
+        (true, Stroke::Key(PcKey::MouseLeft, down)) => Stroke::Key(PcKey::MouseRight, down),
+        (true, Stroke::Key(PcKey::MouseRight, down)) => Stroke::Key(PcKey::MouseLeft, down),
+        (_, stroke) => stroke,
+    }
 }
 
 /// Windows wants pointer places as a share of the desktop, 0 to 65535. This
@@ -210,6 +250,7 @@ mod tests {
     struct Desk {
         sent: Vec<Stroke>,
         batches: usize,
+        locked: bool,
         pointer: (i32, i32),
     }
 
@@ -217,8 +258,11 @@ mod tests {
     struct Pretend(Rc<RefCell<Desk>>);
 
     impl Outlet for Pretend {
-        fn send(&mut self, strokes: &[Stroke]) {
+        fn send(&mut self, strokes: &[Stroke]) -> bool {
             let mut desk = self.0.borrow_mut();
+            if desk.locked {
+                return false;
+            }
             desk.batches += 1;
             desk.sent.extend_from_slice(strokes);
             for stroke in strokes {
@@ -227,6 +271,7 @@ mod tests {
                     desk.pointer = (*x.min(&99), *y);
                 }
             }
+            true
         }
         fn pointer(&self) -> Option<(i32, i32)> {
             Some(self.0.borrow().pointer)
@@ -334,6 +379,34 @@ mod tests {
         let (mut sender, desk) = rig();
         sender.let_go_of(&BTreeSet::from([PcKey::MouseLeft]));
         assert_eq!(sent(&desk), [Stroke::Key(PcKey::MouseLeft, false)]);
+    }
+
+    #[test]
+    fn what_could_not_be_let_go_is_let_go_later() {
+        let (mut sender, desk) = rig();
+        sender.carry_out(&[Action::Down(PcKey::MouseLeft), Action::Down(PcKey::Alt)]);
+        desk.0.borrow_mut().locked = true;
+        sender.carry_out(&[Action::ReleaseAll]);
+        assert!(sender.held().is_empty());
+        sender.carry_out(&[]);
+        sent(&desk);
+        desk.0.borrow_mut().locked = false;
+        sender.carry_out(&[Action::Down(PcKey::Alt)]);
+        let key = |key, down| Stroke::Key(key, down);
+        assert_eq!(
+            sent(&desk),
+            [key(PcKey::MouseLeft, false), key(PcKey::Alt, false), key(PcKey::Alt, true)]
+        );
+        sender.make_up();
+        assert_eq!(sent(&desk), [], "once is enough");
+    }
+
+    #[test]
+    fn swapped_mouse_buttons_stay_swapped() {
+        let click = Stroke::Key(PcKey::MouseLeft, true);
+        assert_eq!(as_set_up(click, false), click);
+        assert_eq!(as_set_up(click, true), Stroke::Key(PcKey::MouseRight, true));
+        assert_eq!(as_set_up(Stroke::Key(PcKey::Enter, true), true), Stroke::Key(PcKey::Enter, true));
     }
 
     #[test]

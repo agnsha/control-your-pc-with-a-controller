@@ -78,7 +78,8 @@ pub struct Typist {
     pointer: Vec2,
     hover: Key,
     thumbs: [Key; 2],
-    finger_down: bool,
+    /// The finger that is followed. Another one waits until it is lifted.
+    finger: Option<usize>,
     step: Step,
     trail: Vec<Vec2>,
     trail_step: f32,
@@ -117,7 +118,7 @@ impl Typist {
             pointer: keys::middle(),
             hover: keys::nearest(keys::middle()),
             thumbs: [keys::home(Half::Left), keys::home(Half::Right)],
-            finger_down: false,
+            finger: None,
             step: Step::Aiming,
             trail: Vec::new(),
             trail_step: tune::TRAIL_STEP,
@@ -142,7 +143,7 @@ impl Typist {
             self.method = method;
             self.step = Step::Aiming;
             self.trail.clear();
-            self.finger_down = false;
+            self.finger = None;
             self.frozen = false;
             self.find_hover();
         }
@@ -151,7 +152,7 @@ impl Typist {
     /// True between presses and swipes.
     #[must_use]
     pub fn is_idle(&self) -> bool {
-        self.step == Step::Aiming && !self.finger_down
+        self.step == Step::Aiming && self.finger.is_none()
     }
 
     /// The highlighted keys: one for a pointer, one for each thumb.
@@ -159,7 +160,7 @@ impl Typist {
     pub fn lit_keys(&self) -> [Option<Key>; 2] {
         match self.method {
             Method::GyroPress | Method::GyroSwipe | Method::KeyByKey => [Some(self.hover), None],
-            Method::TouchpadSwipe => [self.finger_down.then_some(self.hover), None],
+            Method::TouchpadSwipe => [self.finger.is_some().then_some(self.hover), None],
             Method::TwoSticks => self.thumbs.map(Some),
         }
     }
@@ -178,7 +179,7 @@ impl Typist {
         self.before = None;
         self.step = Step::Aiming;
         self.trail.clear();
-        self.finger_down = false;
+        self.finger = None;
         self.erasing = Repeat::default();
         self.symbols = false;
         self.frozen = false;
@@ -273,7 +274,7 @@ impl Typist {
     pub fn view(&self) -> View {
         let pointer = match self.method {
             Method::GyroPress | Method::GyroSwipe => Some(self.pointer),
-            Method::TouchpadSwipe => self.finger_down.then_some(self.pointer),
+            Method::TouchpadSwipe => self.finger.is_some().then_some(self.pointer),
             Method::TwoSticks | Method::KeyByKey => None,
         };
         View {
@@ -386,23 +387,27 @@ impl Typist {
     }
 
     fn aim_by_finger(&mut self, record: &PadRecord, pressed: ButtonSet, press: Edge, out: &mut Output) {
-        let finger = record.touches.iter().flatten().next().map(|t| aim::touched(t.at));
-        let Some(at) = finger else {
-            if self.finger_down
+        let on_pad = |finger: usize| record.touches.get(finger).copied().flatten().map(|t| (finger, t.at));
+        let finger = match self.finger {
+            Some(followed) => on_pad(followed),
+            None => on_pad(0).or_else(|| on_pad(1)),
+        };
+        let Some((finger, at)) = finger else {
+            if self.finger.is_some()
                 && self.step == Step::Swiping
                 && self.trail_length() >= tune::TOUCH_SWIPE_LEAST
             {
                 self.finish_swipe(true, out);
             }
-            self.finger_down = false;
+            self.finger = None;
             self.step = Step::Aiming;
             self.trail.clear();
             return;
         };
-        self.pointer = at;
+        self.pointer = aim::touched(at);
         self.find_hover();
-        if !self.finger_down {
-            self.finger_down = true;
+        if self.finger.is_none() {
+            self.finger = Some(finger);
             self.start_trail(record.time_us);
             self.step = Step::Swiping;
         } else if self.step == Step::Swiping {

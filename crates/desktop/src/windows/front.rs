@@ -127,8 +127,10 @@ pub fn screen_at(place: Vec2) -> Option<Screen> {
     let (mut dpi, mut same) = (96, 96);
     // SAFETY: the answers are written to locals, one with its size set.
     unsafe {
-        let screen =
-            MonitorFromPoint(POINT { x: place.x as i32, y: place.y as i32 }, MONITOR_DEFAULTTONEAREST);
+        let screen = MonitorFromPoint(
+            POINT { x: place.x.floor() as i32, y: place.y.floor() as i32 },
+            MONITOR_DEFAULTTONEAREST,
+        );
         GetMonitorInfoW(screen, &raw mut about).ok().ok()?;
         if GetDpiForMonitor(screen, MDT_EFFECTIVE_DPI, &raw mut dpi, &raw mut same).is_err() {
             dpi = 96;

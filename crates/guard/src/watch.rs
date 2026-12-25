@@ -1,6 +1,6 @@
 //! The guard's side: listening, letting go, and deciding what comes next.
 
-use crate::beat::from_line;
+use crate::beat::{from_line, problem_in};
 use model::PcKey;
 use model::tuning::guarding as tune;
 use std::collections::BTreeSet;
@@ -18,6 +18,15 @@ pub enum Ending {
     Hangs,
 }
 
+/// What came of listening.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Heard {
+    /// Why it ended.
+    pub ending: Ending,
+    /// The app's own word on why it could not go on.
+    pub problem: Option<String>,
+}
+
 /// Listens to the app until it is gone or hangs. `let_go` is called with the
 /// keys that were left down.
 ///
@@ -26,7 +35,7 @@ pub enum Ending {
 pub fn watch(
     from_app: impl Read + Send + 'static,
     let_go: impl FnMut(&BTreeSet<PcKey>),
-) -> io::Result<Ending> {
+) -> io::Result<Heard> {
     watch_with(from_app, let_go, Duration::from_millis(tune::SILENCE_MS))
 }
 
@@ -34,7 +43,7 @@ fn watch_with(
     from_app: impl Read + Send + 'static,
     mut let_go: impl FnMut(&BTreeSet<PcKey>),
     silence: Duration,
-) -> io::Result<Ending> {
+) -> io::Result<Heard> {
     let (send, lines) = channel();
     thread::Builder::new().name("listener".into()).spawn(move || {
         for line in BufReader::new(from_app).lines().map_while(Result::ok) {
@@ -45,6 +54,7 @@ fn watch_with(
     })?;
     let mut held = BTreeSet::new();
     let mut silences = 0;
+    let mut problem = None;
     loop {
         match lines.recv_timeout(silence) {
             Ok(line) => {
@@ -52,6 +62,7 @@ fn watch_with(
                 if let Some(now) = from_line(&line) {
                     held = now;
                 }
+                problem = problem_in(&line).map(str::to_owned).or(problem);
             }
             Err(e) => {
                 if !held.is_empty() {
@@ -60,10 +71,10 @@ fn watch_with(
                 }
                 silences += 1;
                 if e == RecvTimeoutError::Disconnected {
-                    return Ok(Ending::Gone);
+                    return Ok(Heard { ending: Ending::Gone, problem });
                 }
                 if silences >= tune::HANGS_AFTER {
-                    return Ok(Ending::Hangs);
+                    return Ok(Heard { ending: Ending::Hangs, problem });
                 }
             }
         }
@@ -114,8 +125,8 @@ mod tests {
     fn released(says: &[(u64, &'static [u8])]) -> (Ending, Vec<BTreeSet<PcKey>>) {
         let mut all = Vec::new();
         let app = App(says.iter().copied().collect());
-        let ending = watch_with(app, |held| all.push(held.clone()), Duration::from_millis(60)).unwrap();
-        (ending, all)
+        let heard = watch_with(app, |held| all.push(held.clone()), Duration::from_millis(60)).unwrap();
+        (heard.ending, all)
     }
 
     #[test]
@@ -140,6 +151,15 @@ mod tests {
     fn endless_silence_counts_as_hanging() {
         let (ending, _) = released(&[(0, b"holding\n"), (60 * 60, b"")]);
         assert_eq!(ending, Ending::Hangs);
+    }
+
+    #[test]
+    fn the_apps_last_word_is_passed_on() {
+        let line = crate::farewell("no folder\r\nto write to").leak().as_bytes();
+        let app = App([(0, &b"holding\n"[..]), (0, line)].into());
+        let heard = watch_with(app, |_| {}, Duration::from_millis(60)).unwrap();
+        assert_eq!(heard.problem.as_deref(), Some("no folder  to write to"));
+        assert_eq!(heard.ending, Ending::Gone);
     }
 
     #[test]

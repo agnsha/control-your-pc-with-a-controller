@@ -29,7 +29,7 @@ enum Push {
     #[default]
     Rest,
     /// Pushed just now; its speed is still being measured.
-    Rising { since_us: u64, from: f32 },
+    Rising { since_us: u64, from: f32, most: Vec2, most_us: u64 },
     /// The jump was made. Held on for longer, the pointer moves freely.
     Held { since_us: u64, free: bool },
 }
@@ -70,12 +70,17 @@ impl LockOn {
         }
         match self.push {
             Push::Rest if tilt >= tune::PUSH_STARTS => {
-                self.push = Push::Rising { since_us: time_us, from: before };
+                self.push = Push::Rising { since_us: time_us, from: before, most: stick, most_us: time_us };
                 self.judge(stick, time_us, dt, desk);
             }
             Push::Rest => {}
-            Push::Rising { .. } if tilt < moving::STICK_DEAD => {
-                // A nudge that was over before it could be judged.
+            Push::Rising { since_us, from, most, most_us } if tilt < moving::STICK_DEAD => {
+                // Over before it could be judged. A light flick counts, but a
+                // stick that swings past the middle on its way back does not.
+                if most.length() >= tune::FLICK_LEAST {
+                    let took = most_us.saturating_sub(since_us) as f32 / 1_000_000.0 + dt.max(0.001);
+                    self.jump(most, (most.length() - from).max(0.0) / took, time_us, desk);
+                }
                 self.push = Push::Rest;
             }
             Push::Rising { .. } => self.judge(stick, time_us, dt, desk),
@@ -107,8 +112,12 @@ impl LockOn {
 
     /// Decides on a jump once the push has shown how fast it is.
     fn judge(&mut self, stick: Vec2, time_us: u64, dt: f32, desk: &Desk<'_>) {
-        let Push::Rising { since_us, from } = self.push else { return };
+        let Push::Rising { since_us, from, most, most_us } = &mut self.push else { return };
         let tilt = stick.length();
+        if tilt > most.length() {
+            (*most, *most_us) = (stick, time_us);
+        }
+        let (since_us, from) = (*since_us, *from);
         let waited_us = time_us.saturating_sub(since_us);
         if tilt < tune::PUSH_SEEN && waited_us < tune::JUDGE_AFTER_US {
             return;
@@ -117,8 +126,12 @@ impl LockOn {
         let took = waited_us as f32 / 1_000_000.0 + dt.max(0.001);
         let speed = (tilt - from).max(0.0) / took;
         self.push = Push::Held { since_us: time_us, free: false };
+        self.jump(stick, speed, time_us, desk);
+    }
+
+    fn jump(&mut self, stick: Vec2, speed: f32, time_us: u64, desk: &Desk<'_>) {
         let reach = reach_for(speed) * desk.screen.size().x;
-        let toward = stick * (1.0 / tilt.max(f32::EPSILON));
+        let toward = stick * (1.0 / stick.length().max(f32::EPSILON));
         // The next jump starts from where a running one is going.
         let start = self.glide.map_or(desk.pointer, |g| g.to);
         if let Some(to) = pick(desk.targets, start, toward, reach) {

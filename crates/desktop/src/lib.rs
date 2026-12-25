@@ -6,9 +6,11 @@
 //! for the rest of the app at the same time.
 
 mod games;
+mod meddlers;
 #[cfg(windows)]
 mod windows;
 
 pub use games::is_game;
+pub use meddlers::meddler;
 #[cfg(windows)]
 pub use windows::*;

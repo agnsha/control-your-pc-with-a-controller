@@ -118,8 +118,9 @@ mod tests {
     struct Pretend(Arc<Mutex<Vec<Stroke>>>);
 
     impl Outlet for Pretend {
-        fn send(&mut self, strokes: &[Stroke]) {
+        fn send(&mut self, strokes: &[Stroke]) -> bool {
             self.0.lock().unwrap().extend_from_slice(strokes);
+            true
         }
         fn pointer(&self) -> Option<(i32, i32)> {
             Some((10, 10))

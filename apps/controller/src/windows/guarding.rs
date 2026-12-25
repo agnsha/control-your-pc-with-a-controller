@@ -18,14 +18,17 @@ pub fn run(words: &[OsString]) -> Result<(), Box<dyn Error>> {
         let began = Instant::now();
         let mut running = start.spawn()?;
         let from_app = running.stdout.take().ok_or("the app can't be heard")?;
-        let ending = watch(from_app, |held| {
+        let heard = watch(from_app, |held| {
             Sender::new(WindowsOutlet::default()).let_go_of(held);
         })?;
-        if ending == Ending::Hangs {
+        if heard.ending == Ending::Hangs {
             running.kill()?;
         }
         let code = running.wait()?.code();
-        match judge(ending, code, restarted, began.elapsed()) {
+        if let Some(problem) = heard.problem {
+            return Err(problem.into());
+        }
+        match judge(heard.ending, code, restarted, began.elapsed()) {
             Next::Stop => return Ok(()),
             Next::StartAgain => restarted = true,
             Next::GiveUp => {

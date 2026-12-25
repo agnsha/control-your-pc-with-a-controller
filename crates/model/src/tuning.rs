@@ -181,6 +181,15 @@ pub mod reading {
     /// stops talking counts as gone. PlayStation and Switch pads send
     /// readings all the time; Xbox pads go quiet when untouched.
     pub const SILENCE_US: u64 = 250_000;
+    /// Microseconds between two readings that count as a hole. A DualShock 4
+    /// sends one every 4 to 16 milliseconds, also over Bluetooth.
+    pub const GAP_US: u64 = 60_000;
+    /// So many holes within the time below mean a weak signal.
+    pub const WEAK_GAPS: u32 = 4;
+    /// Microseconds.
+    pub const WEAK_WITHIN_US: u64 = 10_000_000;
+    /// Microseconds before saying it again.
+    pub const WEAK_AGAIN_US: u64 = 300_000_000;
 }
 
 /// Saving recordings.
@@ -226,6 +235,9 @@ pub mod showing {
     /// Microseconds that L1 is held before the list of quick actions shows.
     /// Whoever knows them by heart never sees it.
     pub const QUICK_AFTER_US: u64 = 350_000;
+    /// Microseconds to put the controller down before measuring how much it
+    /// seems to turn.
+    pub const PUT_DOWN_US: u64 = 3_000_000;
     /// Microseconds that a sign stays at least.
     pub const SIGN_US: u64 = 1_500_000;
     /// Microseconds more for each letter on it.
@@ -242,6 +254,9 @@ pub mod moving {
     pub const LONGEST_GAP: f32 = 0.05;
     /// Stick travel ignored around the middle, 0 to 1.
     pub const STICK_DEAD: f32 = 0.14;
+    /// Stick travel that counts as let go after a change of mode. A little
+    /// more than the dead zone, so that a worn stick still works.
+    pub const STICK_RESTS: f32 = 0.2;
     /// Bends the stick's travel, so small pushes are slow and exact.
     pub const STICK_CURVE: f32 = 2.2;
     /// Screen widths a second at full push.
@@ -294,6 +309,10 @@ pub mod lock_on {
     pub const PUSH_STARTS: f32 = 0.22;
     /// Stick travel at which a push has shown its speed.
     pub const PUSH_SEEN: f32 = 0.85;
+    /// Stick travel that a flick must have reached if it is over before it
+    /// could be judged. A released stick swings back past the middle by up to
+    /// about 0.35.
+    pub const FLICK_LEAST: f32 = 0.45;
     /// Microseconds after which a push is judged as it is. Longer would be
     /// felt as lag.
     pub const JUDGE_AFTER_US: u64 = 70_000;

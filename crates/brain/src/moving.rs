@@ -172,7 +172,7 @@ impl Moving {
     fn touch(&mut self, now: &Moment<'_>, desk: &Desk<'_>, out: &mut Vec<Action>) {
         let before = std::mem::replace(&mut self.fingers, now.record.touches);
         match (before, self.fingers) {
-            ([Some(was), None], [Some(is), None]) => {
+            ([Some(was), None], [Some(is), None]) | ([None, Some(was)], [None, Some(is)]) => {
                 let by = (is.at - was.at) * (tune::TOUCH_ACROSS * desk.screen.size().x);
                 // The pad is about twice as wide as it is high.
                 let by = Vec2::new(by.x, by.y * 0.5);
@@ -225,7 +225,8 @@ pub(crate) struct Quick {
     switching: bool,
     switch: Repeat<bool>,
     volume: Repeat<PcKey>,
-    slid: Option<f32>,
+    /// Which finger slides, and where it counted last.
+    slid: Option<(usize, f32)>,
 }
 
 /// Share of the touchpad's width that is one volume step.
@@ -278,15 +279,22 @@ impl Quick {
 
     /// Sliding along the touchpad turns the volume.
     fn slide_volume(&mut self, now: &Moment<'_>, out: &mut Vec<Action>) {
-        let finger = now.record.touches.iter().flatten().next().map(|t| t.at.x);
-        let Some(at) = finger.filter(|x| x.is_finite()) else {
+        let on_pad =
+            |finger: usize| now.record.touches.get(finger).copied().flatten().map(|t| (finger, t.at.x));
+        // The finger that began goes on; only then the other one's turn comes.
+        let sliding =
+            self.slid.and_then(|(finger, _)| on_pad(finger)).or_else(|| on_pad(0)).or_else(|| on_pad(1));
+        let Some((finger, at)) = sliding.filter(|(_, x)| x.is_finite()) else {
             self.slid = None;
             return;
         };
-        let from = *self.slid.get_or_insert(at);
+        if self.slid.is_none_or(|(before, _)| before != finger) {
+            self.slid = Some((finger, at));
+        }
+        let Some((_, from)) = self.slid else { return };
         let steps = ((at - from) / VOLUME_SLIDE).trunc();
         if steps != 0.0 {
-            self.slid = Some(from + steps * VOLUME_SLIDE);
+            self.slid = Some((finger, from + steps * VOLUME_SLIDE));
             let key = if steps > 0.0 { PcKey::VolumeUp } else { PcKey::VolumeDown };
             (0..steps.abs() as u32).for_each(|_| chord(&[], key, out));
         }

@@ -4,12 +4,12 @@
 
 use crate::settings::Settings;
 use brain::{Brain, Decision, Desk, Mode, News, OffReason, View};
-use model::tuning::showing as tune;
+use model::tuning::{reading, showing as tune};
 use model::{Action, Area, Feel, PadEvent, PadId, PadInfo, PadRecord, PcKey, Vec2};
-use motion::Motion;
+use motion::{HoldStillState, Motion};
 use screen::{ButtonNames, Mood};
 use sender::{Outlet, Sender};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Arc;
 use targets::{Board, When};
 use words::{Guess, Request};
@@ -57,6 +57,10 @@ pub enum Told {
     News(News),
     /// The window in front can't be controlled.
     OutOfReach,
+    /// A screen was added, removed, turned or enlarged, or the taskbar moved.
+    ScreensChanged,
+    /// Measure how much the resting controller seems to turn.
+    HoldStill,
     /// Other settings.
     Settings(Settings),
     /// A line to show.
@@ -79,10 +83,23 @@ struct Pad {
     battery: Option<(u8, bool)>,
     /// The lowest battery warning that was given.
     warned: u8,
+    /// Since when this pad has asked to take over.
+    asks_since_us: Option<u64>,
 }
+
+/// Lines that wait at most.
+const SIGNS_WAITING: usize = 4;
 
 /// Battery levels that get a warning.
 const LOW: [u8; 2] = [20, 10];
+
+/// Where the measuring of a resting controller stands.
+#[derive(Clone, Copy, Debug)]
+enum Stillness {
+    Known,
+    Wanted { at_us: u64 },
+    Measuring,
+}
 
 struct Sign {
     text: String,
@@ -104,7 +121,11 @@ pub struct Session<O: Outlet> {
     screens: Box<dyn Fn(Vec2) -> Option<Place>>,
     place: Place,
     sign: Option<Sign>,
+    /// Lines that wait until a warning has been read.
+    waiting: VecDeque<(String, Mood)>,
     quick_since_us: Option<u64>,
+    signal: Signal,
+    stillness: Stillness,
     at_top: bool,
     now_us: u64,
 }
@@ -131,7 +152,10 @@ impl<O: Outlet> Session<O> {
             place: screens(Vec2::ZERO).unwrap_or(Place { all: place, free: place, zoom: 1.0 }),
             screens: Box::new(screens),
             sign: None,
+            waiting: VecDeque::new(),
             quick_since_us: None,
+            signal: Signal::default(),
+            stillness: Stillness::Known,
             at_top: false,
             now_us: 0,
         }
@@ -164,6 +188,13 @@ impl<O: Outlet> Session<O> {
                 "This window runs as administrator, so Windows blocks the controller there.",
                 Mood::Warning,
             ),
+            Told::ScreensChanged => self.find_screen(),
+            Told::HoldStill => {
+                if self.active.is_some() {
+                    self.stillness = Stillness::Wanted { at_us: self.now_us + tune::PUT_DOWN_US };
+                    self.say("Put the controller on a table and let go of it.", Mood::Warning);
+                }
+            }
             Told::Settings(settings) => {
                 self.settings = settings;
                 self.brain.set_preferences(settings.brain);
@@ -178,6 +209,7 @@ impl<O: Outlet> Session<O> {
 
     /// Asks for a new look at the screen when it is time.
     pub fn look_around(&mut self, now_us: u64) {
+        self.sender.make_up();
         if self.settings.brain.lock_on && self.brain.mode() == Mode::Moving && self.when.due(now_us) {
             self.board.ask(self.place.all);
         }
@@ -185,7 +217,12 @@ impl<O: Outlet> Session<O> {
 
     /// What should float on the desktop now.
     pub fn show(&mut self, now_us: u64) -> Show {
-        self.sign.take_if(|sign| now_us >= sign.until_us);
+        if self.sign.take_if(|sign| now_us >= sign.until_us).is_some()
+            && let Some((text, mood)) = self.waiting.pop_front()
+        {
+            self.now_us = now_us;
+            self.say(text, mood);
+        }
         let pad = self.active.and_then(|id| self.pads.get(&id));
         let quick = self.quick_since_us.is_some_and(|t| now_us.saturating_sub(t) >= tune::QUICK_AFTER_US);
         Show {
@@ -201,12 +238,17 @@ impl<O: Outlet> Session<O> {
     }
 
     fn say(&mut self, text: impl Into<String>, mood: Mood) {
-        let is_warning = |sign: &Sign| sign.mood == Mood::Warning && self.now_us < sign.until_us;
-        if mood == Mood::Moving && self.sign.as_ref().is_some_and(is_warning) {
-            // Good news can wait until the warning has been read.
+        let text = text.into();
+        let warning = self.sign.as_ref().filter(|s| s.mood == Mood::Warning && self.now_us < s.until_us);
+        if mood == Mood::Off {
+            // Whatever waited is no longer true.
+            self.waiting.clear();
+        } else if let Some(warning) = warning {
+            if warning.text != text && self.waiting.len() < SIGNS_WAITING {
+                self.waiting.push_back((text, mood));
+            }
             return;
         }
-        let text = text.into();
         // Longer lines stay longer, so they can be read to the end.
         let until_us = self.now_us + tune::SIGN_US + text.len() as u64 * tune::SIGN_LETTER_US;
         self.sign = Some(Sign { text, mood, until_us });
@@ -223,9 +265,14 @@ impl<O: Outlet> Session<O> {
             info.name, info.family, info.link, info.abilities
         )));
         let id = info.id;
-        self.pads.insert(id, Pad { info, battery: None, warned: u8::MAX });
+        self.pads.insert(id, Pad { info, battery: None, warned: u8::MAX, asks_since_us: None });
         if self.active.is_none() {
             self.use_pad(id, wishes);
+        } else if let Some(pad) = self.pads.get(&id) {
+            let names = ButtonNames(pad.info.family);
+            let (share, options) = (names.of(model::Button::Share), names.of(model::Button::Options));
+            let text = format!("{} is here too. Hold its {share} and {options} to use it.", pad.info.name);
+            self.say(text, Mood::Moving);
         }
     }
 
@@ -234,6 +281,8 @@ impl<O: Outlet> Session<O> {
         let (abilities, name) = (pad.info.abilities, pad.info.name.clone());
         self.active = Some(id);
         self.motion = Motion::new();
+        self.stillness = Stillness::Known;
+        self.signal = Signal::default();
         self.before = None;
         let decision = self.brain.happened(News::PadBack(abilities));
         self.carry_out(decision, wishes);
@@ -263,31 +312,89 @@ impl<O: Outlet> Session<O> {
     }
 
     fn reading(&mut self, record: &PadRecord, wishes: &mut Vec<Wish>) {
-        let pressed = record.buttons != model::ButtonSet::EMPTY;
         if self.active != Some(record.pad) {
-            // Another controller takes over when it is used and this one is not.
-            let resting = self.before.is_none_or(|b| b.buttons == model::ButtonSet::EMPTY);
-            if !(pressed && resting && self.pads.contains_key(&record.pad)) {
+            if self.asks_long_enough(record) {
+                self.use_pad(record.pad, wishes);
+            } else {
                 return;
             }
-            self.use_pad(record.pad, wishes);
         }
         if self.before.replace(*record).is_some_and(|before| is_touched(record, &before)) {
             self.when.used(record.time_us);
         }
         let turned = record.motion.map_or(Vec2::ZERO, |m| self.motion.step(&m, record.time_us));
         let pointer = self.sender.pointer();
-        if !self.place.all.contains(pointer)
-            && let Some(place) = (self.screens)(pointer)
-        {
-            self.place = place;
-            self.board.wipe();
-            self.when.changed(record.time_us);
+        if !self.place.all.contains(pointer) {
+            self.find_screen();
         }
         let targets = self.board.targets();
         let desk = Desk { pointer, screen: self.place.all, targets: &targets };
         let decision = self.brain.step(record, self.settings.flip.turn(turned), &desk);
         self.carry_out(decision, wishes);
+        self.check_hands(record, wishes);
+        self.check_stillness();
+        let wireless = self.pads.get(&record.pad).is_some_and(|p| p.info.link != model::Link::Cable);
+        if wireless && self.signal.is_weak(record) {
+            wishes.push(Wish::Log("weak signal".into()));
+            self.say("The controller's signal is weak. Move closer, or use a cable.", Mood::Warning);
+        }
+    }
+
+    /// Only one controller is in charge. Another one takes over when its
+    /// Share and Options are held for a second.
+    fn asks_long_enough(&mut self, record: &PadRecord) -> bool {
+        let Some(pad) = self.pads.get_mut(&record.pad) else { return false };
+        let both = record.buttons.has(model::Button::Share) && record.buttons.has(model::Button::Options);
+        if !both {
+            pad.asks_since_us = None;
+            return false;
+        }
+        let since = *pad.asks_since_us.get_or_insert(record.time_us);
+        record.time_us.saturating_sub(since) >= model::tuning::moving::HOLD_FOR_OFF_US
+    }
+
+    /// The last safety net: with no finger on the controller, nothing may be
+    /// down. If this ever finds something, the brain has a mistake.
+    fn check_hands(&mut self, record: &PadRecord, wishes: &mut Vec<Wish>) {
+        let empty = record.buttons == model::ButtonSet::EMPTY
+            && record.left_trigger < 0.05
+            && record.right_trigger < 0.05;
+        if empty && !self.sender.held().is_empty() {
+            wishes.push(Wish::Log(format!("a mistake: {:?} stayed down", self.sender.held())));
+            self.sender.release_all();
+        }
+    }
+
+    fn check_stillness(&mut self) {
+        match self.stillness {
+            Stillness::Known => return,
+            Stillness::Wanted { at_us } => {
+                // Time to put it down first.
+                if self.now_us >= at_us {
+                    self.motion.hold_still();
+                    self.stillness = Stillness::Measuring;
+                }
+                return;
+            }
+            Stillness::Measuring => {}
+        }
+        let (text, mood) = match self.motion.hold_still_state() {
+            HoldStillState::Idle | HoldStillState::Measuring => return,
+            HoldStillState::Done => ("Done. The pointer should stay where it is now.", Mood::Typing),
+            HoldStillState::Moved => ("It moved, so nothing was changed. Please try again.", Mood::Warning),
+        };
+        self.stillness = Stillness::Known;
+        self.say(text, mood);
+    }
+
+    /// Asks which screen the pointer is on, and how large it is now.
+    fn find_screen(&mut self) {
+        let Some(place) = (self.screens)(self.sender.pointer()) else { return };
+        if self.place != place {
+            self.place = place;
+            self.board.wipe();
+            self.when.changed(self.now_us);
+        }
     }
 
     fn battery(&mut self, id: PadId, percent: u8, charging: bool) {
@@ -308,7 +415,12 @@ impl<O: Outlet> Session<O> {
         if news == News::OtherWindow {
             self.board.wipe();
             self.when.changed(self.now_us);
+            self.find_screen();
             self.choose_side();
+        }
+        if news == News::Locked(false) {
+            // The pad may lie differently now, and be warmer or colder.
+            self.motion = Motion::new();
         }
         let decision = self.brain.happened(news);
         self.carry_out(decision, wishes);
@@ -370,6 +482,38 @@ impl<O: Outlet> Session<O> {
             }
             Mode::Off(OffReason::PadLost | OffReason::Locked) => {}
         }
+    }
+}
+
+/// Notices readings that come in with holes, as over a weak Bluetooth link.
+#[derive(Clone, Copy, Debug, Default)]
+struct Signal {
+    last_us: Option<u64>,
+    gaps: u32,
+    counting_since_us: u64,
+    quiet_until_us: u64,
+}
+
+impl Signal {
+    /// True when it is time to say so.
+    fn is_weak(&mut self, record: &PadRecord) -> bool {
+        // Readings without motion may only be repeats of the last one.
+        if record.motion.is_none() {
+            return false;
+        }
+        let now_us = record.time_us;
+        let gap_us = self.last_us.replace(now_us).map_or(0, |last| now_us.saturating_sub(last));
+        if now_us.saturating_sub(self.counting_since_us) > reading::WEAK_WITHIN_US {
+            self.counting_since_us = now_us;
+            self.gaps = 0;
+        }
+        self.gaps += u32::from(gap_us >= reading::GAP_US);
+        let weak = self.gaps >= reading::WEAK_GAPS && now_us >= self.quiet_until_us;
+        if weak {
+            self.gaps = 0;
+            self.quiet_until_us = now_us + reading::WEAK_AGAIN_US;
+        }
+        weak
     }
 }
 

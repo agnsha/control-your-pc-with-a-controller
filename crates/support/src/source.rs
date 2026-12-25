@@ -18,8 +18,8 @@ pub enum Source {
     Controllers(Reader),
     /// A recording, played at its own speed.
     Recording(Replay),
-    /// Controllers can't be read on this PC.
-    Nothing,
+    /// Controllers can't be read on this PC. Its clock still runs.
+    Nothing(Instant),
 }
 
 /// A recording being played.
@@ -54,6 +54,12 @@ impl Source {
         }))
     }
 
+    /// Stands in when nothing can be read.
+    #[must_use]
+    pub fn nothing() -> Self {
+        Self::Nothing(Instant::now())
+    }
+
     /// Waits a moment for news and adds it to `out`.
     pub fn wait(&mut self, out: &mut Vec<PadEvent>) {
         match self {
@@ -62,7 +68,7 @@ impl Source {
                 thread::sleep(PAUSE);
                 replay.play(out);
             }
-            Self::Nothing => thread::sleep(PAUSE),
+            Self::Nothing(_) => thread::sleep(PAUSE),
         }
     }
 
@@ -70,7 +76,7 @@ impl Source {
     pub fn feel(&self, pad: PadId, feel: Feel) {
         match self {
             Self::Controllers(reader) => reader.feel(pad, feel),
-            Self::Recording(_) | Self::Nothing => {}
+            Self::Recording(_) | Self::Nothing(_) => {}
         }
     }
 
@@ -80,7 +86,7 @@ impl Source {
         match self {
             Self::Controllers(reader) => reader.now_us(),
             Self::Recording(replay) => replay.now_us(),
-            Self::Nothing => 0,
+            Self::Nothing(began) => u64::try_from(began.elapsed().as_micros()).unwrap_or(u64::MAX),
         }
     }
 }
@@ -110,5 +116,18 @@ impl Replay {
         while let Some(record) = self.readings.next_if(|r| r.time_us <= now_us) {
             out.push(PadEvent::Record(record));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn time_goes_on_when_no_controller_can_be_read() {
+        let mut source = Source::nothing();
+        let before = source.now_us();
+        source.wait(&mut Vec::new());
+        assert!(source.now_us() >= before + 1_000, "or the guard would think that the app hangs");
     }
 }

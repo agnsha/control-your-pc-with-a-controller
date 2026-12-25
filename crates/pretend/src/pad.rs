@@ -127,7 +127,12 @@ impl PadScript {
 
     /// Puts one finger on the touchpad, or lifts it.
     pub fn finger(&mut self, at: Option<Vec2>) -> &mut Self {
-        self.now.touches = [at.map(|at| Touch { at }), None];
+        self.fingers(at, None)
+    }
+
+    /// Puts up to two fingers on the touchpad.
+    pub fn fingers(&mut self, first: Option<Vec2>, second: Option<Vec2>) -> &mut Self {
+        self.now.touches = [first, second].map(|finger| finger.map(|at| Touch { at }));
         self.tick();
         self
     }

@@ -14,6 +14,7 @@ const BUTTONS: &str = include_str!("buttons.txt");
 pub struct Files {
     folder: PathBuf,
     settings_from: Option<SystemTime>,
+    last_good: Settings,
 }
 
 impl Files {
@@ -21,18 +22,24 @@ impl Files {
     ///
     /// # Errors
     /// If there is no place to write to.
-    pub fn in_usual_place() -> io::Result<Self> {
-        Self::at(support::usual_folder(FOLDER)?)
+    pub fn in_usual_place(documents: Option<PathBuf>) -> io::Result<Self> {
+        support::usual_folder(FOLDER, documents).map(Self::at)
     }
 
-    fn at(folder: PathBuf) -> io::Result<Self> {
-        let files = Self { folder, settings_from: None };
+    fn at(folder: PathBuf) -> Self {
+        let files = Self { folder, settings_from: None, last_good: Settings::default() };
+        // The list is written every time, so it always fits this version.
+        let mut texts = vec![(files.buttons(), BUTTONS.replace('\n', "\r\n"))];
         if !files.settings().exists() {
-            fs::write(files.settings(), Settings::default().to_text())?;
+            texts.push((files.settings(), Settings::default().to_text()));
         }
-        // Written every time, so it always fits this version.
-        fs::write(files.buttons(), BUTTONS.replace('\n', "\r\n"))?;
-        Ok(files)
+        for (path, text) in texts {
+            if fs::write(path, text).is_err() {
+                // The app works without them, for example while another
+                // program has one open.
+            }
+        }
+        files
     }
 
     /// The settings file.
@@ -66,11 +73,16 @@ impl Files {
         if self.settings_from.replace(from) == Some(from) {
             return None;
         }
-        // An editor can still be writing. Then the next look gets it.
-        let text = fs::read_to_string(self.settings()).ok()?;
-        let (settings, wrong) = Settings::from_text(&text);
+        let Some(text) = as_text(&fs::read(self.settings()).ok()?) else {
+            return Some((
+                self.last_good,
+                Some("settings.txt can't be read, so nothing has changed.".into()),
+            ));
+        };
+        let (settings, wrong) = Settings::from_text(&text, self.last_good);
+        self.last_good = settings;
         let complaint = wrong.first().map(|line| {
-            format!("Line {line} of settings.txt makes no sense, so the usual value counts there.")
+            format!("Line {line} of settings.txt makes no sense, so its last good value counts.")
         });
         Some((settings, complaint))
     }
@@ -80,9 +92,23 @@ impl Files {
     /// # Errors
     /// If the file can't be written.
     pub fn keep_settings(&mut self, settings: Settings) -> io::Result<()> {
+        self.last_good = settings;
         support::replace_file(&self.settings(), &settings.to_text())?;
         self.settings_from = fs::metadata(self.settings())?.modified().ok();
         Ok(())
+    }
+}
+
+/// Text as Notepad saves it: UTF-8, or either kind of UTF-16.
+fn as_text(bytes: &[u8]) -> Option<String> {
+    let units = |of: fn([u8; 2]) -> u16| {
+        let pairs = bytes.get(2..).unwrap_or_default().as_chunks::<2>().0;
+        pairs.iter().map(|pair| of(*pair)).collect::<Vec<u16>>()
+    };
+    match bytes {
+        [0xFF, 0xFE, ..] => String::from_utf16(&units(u16::from_le_bytes)).ok(),
+        [0xFE, 0xFF, ..] => String::from_utf16(&units(u16::from_be_bytes)).ok(),
+        _ => String::from_utf8(bytes.to_vec()).ok(),
     }
 }
 
@@ -93,7 +119,7 @@ mod tests {
     #[test]
     fn settings_are_read_when_they_change_and_only_then() {
         let folder = std::env::temp_dir().join(format!("controller-app-{}", std::process::id()));
-        let mut files = Files::at(support::writable_folder(folder.clone()).unwrap()).unwrap();
+        let mut files = Files::at(support::writable_folder(folder.clone()).unwrap());
         assert_eq!(files.new_settings(), Some((Settings::default(), None)));
         assert_eq!(files.new_settings(), None);
 
@@ -108,8 +134,31 @@ mod tests {
         assert_eq!(settings.brain.scroll_speed, 2.0);
         assert!(complaint.unwrap().contains("Line 1"));
 
+        // Whatever kind of text an editor makes of it.
+        let write = |bytes: &[u8], seconds| {
+            fs::write(files.settings(), bytes).unwrap();
+            let file = fs::File::options().write(true).open(files.settings()).unwrap();
+            file.set_modified(later + std::time::Duration::from_secs(seconds)).unwrap();
+        };
+        let utf16: Vec<u8> = [0xFF, 0xFE]
+            .into_iter()
+            .chain("scroll speed = 3".encode_utf16().flat_map(u16::to_le_bytes))
+            .collect();
+        write(&utf16, 5);
+        let mut files = files.clone();
+        assert_eq!(files.new_settings().unwrap().0.brain.scroll_speed, 3.0);
+        write(&[0x80, 0xFE, 0x00, 0x9F], 10);
+        let (settings, complaint) = files.new_settings().unwrap();
+        assert_eq!(settings.brain.scroll_speed, 3.0, "garbage changes nothing");
+        assert!(complaint.is_some());
+        write(b"rumble = maybe", 15);
+
         // A second start leaves the person's settings alone.
-        drop(Files::at(folder.clone()).unwrap());
+        drop(Files::at(folder.clone()));
+        // Even when the list of buttons can't be written.
+        fs::remove_file(folder.join("what the buttons do.txt")).unwrap();
+        fs::create_dir(folder.join("what the buttons do.txt")).unwrap();
+        drop(Files::at(folder.clone()));
         assert!(fs::read_to_string(folder.join("settings.txt")).unwrap().contains("maybe"));
         fs::remove_dir_all(folder).unwrap();
     }

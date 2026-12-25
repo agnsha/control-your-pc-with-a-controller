@@ -23,6 +23,9 @@ trial.workspace = true
 winit.workspace = true
 words.workspace = true
 
+[target.'cfg(windows)'.dependencies]
+desktop.workspace = true
+
 [dev-dependencies]
 keys.workspace = true
 pretend.workspace = true

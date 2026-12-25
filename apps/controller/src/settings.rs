@@ -51,11 +51,12 @@ impl Settings {
         .join("\r\n")
     }
 
-    /// Reads the file. Lines without "=" are only words. Settings that make
-    /// no sense keep their usual value, and their line numbers are returned.
+    /// Reads the file. Lines without "=" are only words. Settings that are
+    /// missing or make no sense keep their last good value, and the numbers of
+    /// wrong lines are returned.
     #[must_use]
-    pub fn from_text(text: &str) -> (Self, Vec<usize>) {
-        let mut settings = Self::default();
+    pub fn from_text(text: &str, last_good: Self) -> (Self, Vec<usize>) {
+        let mut settings = last_good;
         let wrong = text
             .lines()
             .enumerate()
@@ -103,14 +104,27 @@ mod tests {
             rumble: false,
             leave_games_alone: false,
         };
-        assert_eq!(Settings::from_text(&settings.to_text()), (settings, vec![]));
-        assert_eq!(Settings::from_text(&Settings::default().to_text()), (Settings::default(), vec![]));
+        assert_eq!(Settings::from_text(&settings.to_text(), Settings::default()), (settings, vec![]));
+        assert_eq!(
+            Settings::from_text(&Settings::default().to_text(), settings),
+            (Settings::default(), vec![])
+        );
+    }
+
+    #[test]
+    fn a_mistake_keeps_the_last_good_value() {
+        let slow = Settings {
+            brain: Preferences { pointer_speed: 0.5, ..Preferences::default() },
+            ..Settings::default()
+        };
+        assert_eq!(Settings::from_text("pointer speed = fast", slow), (slow, vec![1]));
+        assert_eq!(Settings::from_text("", slow), (slow, vec![]));
     }
 
     #[test]
     fn a_wrong_line_is_named_and_the_rest_still_counts() {
         let text = "hello\npointer speed = 900\nscroll speed = 1,5\nrumble = perhaps\naim speed when typing = 0\nx = 1";
-        let (settings, wrong) = Settings::from_text(text);
+        let (settings, wrong) = Settings::from_text(text, Settings::default());
         assert_eq!(settings.brain.scroll_speed, 1.5);
         assert_eq!(settings, Settings { brain: settings.brain, ..Settings::default() });
         assert_eq!(wrong, [2, 4, 5, 6]);

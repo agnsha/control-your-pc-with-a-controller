@@ -7,5 +7,5 @@
 mod beat;
 mod watch;
 
-pub use beat::Heart;
-pub use watch::{Ending, Next, judge, watch};
+pub use beat::{Heart, farewell};
+pub use watch::{Ending, Heard, Next, judge, watch};

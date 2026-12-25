@@ -29,7 +29,7 @@ const CRASHED: i32 = 101;
 
 /// Runs the app until the person quits it.
 pub fn run(words: &[OsString]) -> Result<(), Box<dyn Error>> {
-    let mut files = Files::in_usual_place()?;
+    let mut files = Files::in_usual_place(desktop::documents())?;
     support::write_crash_reports_to(files.crash_report(), env!("CARGO_PKG_VERSION"));
     let log = Log::open(&files.log()).ok();
     if let Some(log) = &log {
@@ -66,6 +66,10 @@ pub fn run(words: &[OsString]) -> Result<(), Box<dyn Error>> {
     if let Some(complaint) = complaint {
         tell.send(Told::Say(complaint, Mood::Warning))?;
     }
+    let running = desktop::running_programs();
+    if let Some(advice) = desktop::meddler(running.iter().map(String::as_str)) {
+        tell.send(Told::Say(advice.into(), Mood::Warning))?;
+    }
     if !off_keys {
         let sorry =
             "Another program uses Ctrl, Alt, Shift and P, so only the controller can switch this off.";
@@ -76,12 +80,13 @@ pub fn run(words: &[OsString]) -> Result<(), Box<dyn Error>> {
         let (show, waker, board) = (Arc::clone(&show), desktop.waker(), Arc::clone(finder.board()));
         move || {
             let ran = catch_unwind(AssertUnwindSafe(|| {
-                let session = Session::new(WindowsOutlet::default(), settings, board, place_of);
+                let mut session = Session::new(WindowsOutlet::default(), settings, board, place_of);
                 let source = Source::open(recording).unwrap_or_else(|e| {
                     if let Some(log) = &log {
                         log.add(&e.to_string());
                     }
-                    Source::Nothing
+                    session.take(Told::Say(format!("Sorry, {e}."), Mood::Warning), 0);
+                    Source::nothing()
                 });
                 let wake = || waker.wake();
                 let around = Around { told, guessing, heart, show: &show, wake: &wake, log };
@@ -179,10 +184,8 @@ impl App {
                 },
                 Happening::OtherWindow => self.look_at_front(),
                 Happening::Away(away) => self.tell(Told::News(News::Locked(away))),
-                Happening::OffKeys => {
-                    let is_off = matches!(self.shelf.mode(), Mode::Off(OffReason::Person));
-                    self.tell(Told::News(News::SwitchOff(!is_off)))
-                }
+                Happening::ScreensChanged => self.tell(Told::ScreensChanged),
+                Happening::OffKeys => self.tell(Told::News(News::OffOrOn)),
                 Happening::IconClicked => match self.answer_icon(desktop) {
                     Some(went_on) => went_on,
                     None => return Ok(()),
@@ -233,23 +236,28 @@ impl App {
     }
 
     fn use_settings(&mut self, settings: Settings) {
-        self.settings = settings;
+        let before = std::mem::replace(&mut self.settings, settings);
         self.tell(Told::Settings(settings));
-        self.tell(Told::News(News::Game(self.front.game && settings.leave_games_alone)));
+        // Only when this very setting changed, so that somebody who switched
+        // the controller on in a game keeps it.
+        if before.leave_games_alone != settings.leave_games_alone {
+            self.tell(Told::News(News::Game(self.front.game && settings.leave_games_alone)));
+        }
     }
 
     /// `None` means that the person wants to quit.
     fn answer_icon(&mut self, desktop: &Desktop) -> Option<bool> {
-        let is_off = matches!(self.shelf.mode(), Mode::Off(OffReason::Person));
+        let is_on = !matches!(self.shelf.mode(), Mode::Off(OffReason::Person | OffReason::Game));
         let pick = |text: &str, ticked| Entry::Pick { text: text.to_owned(), ticked };
         let entries = [
             Entry::Note(self.shelf.last.as_ref().map_or_else(|| "No controller".into(), |s| s.pad.clone())),
             Entry::Line,
-            pick("Switched on", !is_off),
+            pick("Switched on", is_on),
             pick("Lock on to buttons", self.settings.brain.lock_on),
             pick("Rumble", self.settings.rumble),
             pick("Leave games alone", self.settings.leave_games_alone),
             Entry::Line,
+            pick("Stop a creeping pointer", false),
             pick("What the buttons do", false),
             pick("More settings", false),
             Entry::Line,
@@ -257,13 +265,14 @@ impl App {
         ];
         let mut settings = self.settings;
         match desktop.tray.ask(&entries) {
-            Some(2) => return Some(self.tell(Told::News(News::SwitchOff(!is_off)))),
+            Some(2) => return Some(self.tell(Told::News(News::OffOrOn))),
             Some(3) => settings.brain.lock_on ^= true,
             Some(4) => settings.rumble ^= true,
             Some(5) => settings.leave_games_alone ^= true,
-            Some(7) => desktop::open_file(&self.files.buttons()),
-            Some(8) => desktop::open_file(&self.files.settings()),
-            Some(10) => return None,
+            Some(7) => return Some(self.tell(Told::HoldStill)),
+            Some(8) => desktop::open_file(&self.files.buttons()),
+            Some(9) => desktop::open_file(&self.files.settings()),
+            Some(11) => return None,
             _ => {}
         }
         if settings != self.settings {

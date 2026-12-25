@@ -24,9 +24,19 @@ fn main() -> ExitCode {
 }
 
 fn run() -> Result<(), Box<dyn Error>> {
-    let files = Files::in_usual_place()?;
+    let files = Files::in_usual_place(documents())?;
     support::write_crash_reports_to(files.crash_report(), env!("CARGO_PKG_VERSION"));
     window::run(files, recording_to_play()?)
+}
+
+#[cfg(windows)]
+fn documents() -> Option<std::path::PathBuf> {
+    desktop::documents()
+}
+
+#[cfg(not(windows))]
+const fn documents() -> Option<std::path::PathBuf> {
+    None
 }
 
 /// `typing-test --play FILE` plays a recording instead of reading a

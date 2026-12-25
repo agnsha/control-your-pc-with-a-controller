@@ -16,9 +16,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, EVENT_SYSTEM_FOREGROUND, MSG,
     MWMO_INPUTAVAILABLE, MsgWaitForMultipleObjectsEx, PBT_APMRESUMEAUTOMATIC, PBT_APMRESUMESUSPEND,
     PBT_APMSUSPEND, PM_REMOVE, PeekMessageW, QS_ALLINPUT, RegisterClassW, RegisterWindowMessageW,
-    WINDOW_EX_STYLE, WINEVENT_OUTOFCONTEXT, WM_CLOSE, WM_CONTEXTMENU, WM_ENDSESSION, WM_HOTKEY, WM_LBUTTONUP,
-    WM_POWERBROADCAST, WM_RBUTTONUP, WM_WTSSESSION_CHANGE, WNDCLASSW, WS_POPUP, WTS_SESSION_LOCK,
-    WTS_SESSION_UNLOCK,
+    SPI_SETWORKAREA, WINDOW_EX_STYLE, WINEVENT_OUTOFCONTEXT, WM_CLOSE, WM_CONTEXTMENU, WM_DISPLAYCHANGE,
+    WM_DPICHANGED, WM_ENDSESSION, WM_HOTKEY, WM_LBUTTONUP, WM_POWERBROADCAST, WM_RBUTTONUP, WM_SETTINGCHANGE,
+    WM_WTSSESSION_CHANGE, WNDCLASSW, WS_POPUP, WTS_SESSION_LOCK, WTS_SESSION_UNLOCK,
 };
 use windows::core::{Error, Result, w};
 
@@ -33,6 +33,8 @@ pub enum Happening {
     OtherWindow,
     /// The PC was locked or is going to sleep, or came back.
     Away(bool),
+    /// Screens or their sizes changed.
+    ScreensChanged,
     /// Ctrl, Alt, Shift and P were pressed together.
     OffKeys,
     /// The icon near the clock was clicked.
@@ -262,6 +264,8 @@ unsafe extern "system" fn hear(window: HWND, message: u32, about: WPARAM, more: 
             }
             return LRESULT(1);
         }
+        WM_DISPLAYCHANGE | WM_DPICHANGED => note(Happening::ScreensChanged),
+        WM_SETTINGCHANGE if about.0 as u32 == SPI_SETWORKAREA.0 => note(Happening::ScreensChanged),
         WM_CLOSE => note(Happening::Close),
         WM_ENDSESSION if about.0 != 0 => note(Happening::Close),
         new if TASKBAR_IS_NEW.with(|m| *m == new) => ICON_LOST.with_borrow_mut(|lost| *lost = true),

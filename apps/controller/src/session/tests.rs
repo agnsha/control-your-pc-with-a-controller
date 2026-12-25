@@ -20,7 +20,7 @@ struct Screen {
 struct Pretend(Rc<RefCell<Screen>>);
 
 impl Outlet for Pretend {
-    fn send(&mut self, strokes: &[Stroke]) {
+    fn send(&mut self, strokes: &[Stroke]) -> bool {
         let mut screen = self.0.borrow_mut();
         for stroke in strokes {
             match *stroke {
@@ -36,6 +36,7 @@ impl Outlet for Pretend {
                 Stroke::Wheel(_) | Stroke::WheelSideways(_) => {}
             }
         }
+        true
     }
     fn pointer(&self) -> Option<(i32, i32)> {
         Some(self.0.borrow().pointer)
@@ -218,20 +219,25 @@ fn losing_the_controller_in_a_drag_lets_go_and_says_so() {
 }
 
 #[test]
-fn another_controller_takes_over_only_when_it_is_used() {
+fn another_controller_takes_over_only_when_it_asks() {
     let mut rig = Rig::with_pad();
     let mut other = PadScript::new();
-    other.wait_ms(8).down(Button::Bottom).up(Button::Bottom).tap(Button::Bottom);
-    let mut readings = other.take();
-    readings.iter_mut().for_each(|r| r.pad = PadId(77));
+    let mut second = |rig: &mut Rig, write: fn(&mut PadScript) -> &mut PadScript| {
+        write(&mut other);
+        for record in other.take() {
+            rig.tell(Told::Pad(PadEvent::Record(PadRecord { pad: PadId(77), ..record })));
+        }
+    };
     rig.tell(Told::Pad(PadEvent::Connected(info(77, "Second"))));
-    assert_eq!(rig.show().pad, "Pretend");
-    for record in readings {
-        rig.tell(Told::Pad(PadEvent::Record(record)));
-    }
+    assert!(rig.sign().contains("Second is here too"), "{}", rig.sign());
+    second(&mut rig, |s| s.wait_ms(8).tap(Button::Bottom));
+    assert_eq!(rig.show().pad, "Pretend", "a bump is no request");
+    second(&mut rig, |s| s.down(Button::Share).down(Button::Options).wait_ms(3_000));
     assert_eq!(rig.show().pad, "Second");
-    let clicks = rig.screen.0.borrow().keys.len();
-    assert_eq!(clicks, 1, "the press that took over does not click, the next one does");
+    assert_eq!(rig.show().mode, Mode::Moving, "the same hold does not switch it off as well");
+    assert!(rig.screen.0.borrow().keys.is_empty());
+    second(&mut rig, |s| s.up(Button::Options).up(Button::Share).tap(Button::Bottom));
+    assert_eq!(rig.screen.0.borrow().keys, [PcKey::MouseLeft]);
 }
 
 #[test]
@@ -278,7 +284,7 @@ fn the_list_of_quick_actions_waits_for_a_long_hold() {
 #[test]
 fn switching_off_is_said_and_signs_go_away_by_themselves() {
     let mut rig = Rig::with_pad();
-    rig.tell(Told::News(News::SwitchOff(true)));
+    rig.tell(Told::News(News::OffOrOn));
     assert!(rig.sign().contains("off"), "{}", rig.sign());
     rig.now_us += 10_000_000;
     assert_eq!(rig.sign(), "");
@@ -287,11 +293,27 @@ fn switching_off_is_said_and_signs_go_away_by_themselves() {
 }
 
 #[test]
-fn a_warning_is_not_covered_by_good_news() {
+fn warnings_are_shown_one_after_the_other_and_good_news_last() {
     let mut rig = Rig::new(Settings::default());
-    rig.tell(Told::Say("Started again".into(), Mood::Warning));
+    let warn = |rig: &mut Rig, text: &str| {
+        rig.tell(Told::Say(text.into(), Mood::Warning));
+    };
+    warn(&mut rig, "Started again");
+    warn(&mut rig, "Started again");
+    warn(&mut rig, "Steam is running");
     rig.tell(Told::Pad(PadEvent::Connected(info(1, "Pretend"))));
-    assert_eq!(rig.sign(), "Started again");
+    let mut seen = Vec::new();
+    for _ in 0..40 {
+        seen.push(rig.sign());
+        rig.now_us += 500_000;
+    }
+    seen.dedup();
+    assert_eq!(seen.len(), 4, "{seen:?}");
+    assert!(seen[1].starts_with("Steam") && seen[2].starts_with("Pretend is on") && seen[3].is_empty());
+    warn(&mut rig, "Steam is running");
+    warn(&mut rig, "Weak signal");
+    rig.tell(Told::News(News::OffOrOn));
+    assert!(rig.sign().contains("is off"), "being off matters most: {}", rig.sign());
 }
 
 #[test]
@@ -331,4 +353,65 @@ fn save_a_session() {
     });
     rig.play(|s| s.wait_ms(4_000));
     std::fs::write(std::env::var_os("PLAY_FILE").unwrap(), recorder::write(&rig.played)).unwrap();
+}
+
+#[test]
+fn a_changed_screen_is_noticed_while_the_pointer_stays_on_it() {
+    let size = Rc::new(std::cell::Cell::new(1920.0));
+    let screens = {
+        let size = Rc::clone(&size);
+        move |_| {
+            let area = Area::new(0.0, 0.0, size.get(), 1080.0);
+            Some(Place { all: area, free: area, zoom: 1.0 })
+        }
+    };
+    let mut session = Session::new(Pretend::default(), Settings::default(), Arc::default(), screens);
+    size.set(2560.0);
+    assert_eq!(session.show(0).place.all.max.x, 1920.0);
+    session.take(Told::ScreensChanged, 0);
+    assert_eq!(session.show(0).place.all.max.x, 2560.0);
+    size.set(1280.0);
+    session.take(Told::News(News::OtherWindow), 0);
+    assert_eq!(session.show(0).place.all.max.x, 1280.0);
+}
+
+#[test]
+fn many_holes_in_the_readings_are_told_once() {
+    let mut rig = Rig::with_pad();
+    let hole = |rig: &mut Rig| {
+        // The readings of a tenth of a second are lost.
+        rig.script.wait_ms(100).take();
+        rig.play(|s| s.wait_ms(400));
+    };
+    (0..3).for_each(|_| hole(&mut rig));
+    assert!(!rig.sign().contains("weak"), "{}", rig.sign());
+    hole(&mut rig);
+    assert!(rig.sign().contains("weak"), "{}", rig.sign());
+    rig.session.sign = None;
+    (0..9).for_each(|_| hole(&mut rig));
+    assert!(!rig.sign().contains("weak"), "once is enough");
+}
+
+#[test]
+fn a_key_that_stays_down_by_mistake_is_let_go_and_noted() {
+    let mut rig = Rig::with_pad();
+    rig.wishes.clear();
+    // As if the brain had forgotten about it.
+    rig.session.sender.carry_out(&[Action::Down(PcKey::Shift)]);
+    rig.play(|s| s.wait_ms(8));
+    assert!(rig.screen.0.borrow().down.is_empty());
+    assert!(rig.wishes.iter().any(|w| matches!(w, Wish::Log(line) if line.contains("Shift"))));
+}
+
+#[test]
+fn a_creeping_pointer_can_be_fixed_from_the_menu() {
+    let mut rig = Rig::with_pad();
+    rig.tell(Told::HoldStill);
+    assert!(rig.sign().contains("table"));
+    // Carried to the table first, which must not count as moving.
+    rig.play(|s| s.aim_by(Vec2::new(60.0, 20.0), 1_500).wait_ms(3_200));
+    assert!(rig.sign().contains("Done"), "{}", rig.sign());
+    rig.tell(Told::HoldStill);
+    rig.play(|s| s.wait_ms(3_300).aim_by(Vec2::new(40.0, 0.0), 1_500));
+    assert!(rig.sign().contains("again"), "{}", rig.sign());
 }

@@ -32,8 +32,8 @@ impl Files {
     ///
     /// # Errors
     /// If neither works.
-    pub fn in_usual_place() -> io::Result<Self> {
-        support::usual_folder(FOLDER).map(|folder| Self { folder })
+    pub fn in_usual_place(documents: Option<PathBuf>) -> io::Result<Self> {
+        support::usual_folder(FOLDER, documents).map(|folder| Self { folder })
     }
 
     /// Where it is, for the screen.

@@ -10,7 +10,7 @@ mod tray;
 pub use events::{Desktop, Happening, Waker};
 pub use front::{Front, Screen, front, screen_at};
 pub use layer::Layer;
-pub use start::{AlreadyRunning, OnlyOne, open_file, say, see_real_pixels};
+pub use start::{AlreadyRunning, OnlyOne, documents, open_file, running_programs, say, see_real_pixels};
 pub use tray::{Entry, Tray};
 
 /// Text as Windows wants it, with a zero at the end.

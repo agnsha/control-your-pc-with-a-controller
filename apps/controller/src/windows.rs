@@ -3,6 +3,7 @@
 mod app;
 mod guarding;
 
+use std::io::Write;
 use std::process::ExitCode;
 
 /// The name in messages.
@@ -19,6 +20,13 @@ pub fn main() -> ExitCode {
     let result = if is_app { app::run(words.get(1..).unwrap_or_default()) } else { guarding::run(&words) };
     match result {
         Ok(()) => ExitCode::SUCCESS,
+        Err(e) if is_app => {
+            let last_word = std::io::stdout().write_all(guard::farewell(&e.to_string()).as_bytes());
+            if last_word.is_err() {
+                // The guard is gone, so there is nobody to tell.
+            }
+            ExitCode::FAILURE
+        }
         Err(e) => {
             desktop::say(NAME, &format!("The app can't go on.\n\n{e}"));
             ExitCode::FAILURE

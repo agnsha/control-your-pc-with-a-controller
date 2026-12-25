@@ -91,7 +91,7 @@ impl Session {
     fn run(&mut self, from_window: &Receiver<Input>, show: &Newest<Scene>, wake: &dyn Fn()) {
         let mut source = Source::open(self.replay.take()).unwrap_or_else(|e| {
             self.flow.notify(e.to_string());
-            Source::Nothing
+            Source::nothing()
         });
         let mut shown: Option<Scene> = None;
         let mut last_look = Instant::now();

@@ -196,3 +196,33 @@ fn broken_stick_values_do_nothing() {
     rig.feed(Vec2::new(f32::INFINITY, 0.0));
     assert_eq!(rig.pointer, Vec2::new(300.0, 500.0));
 }
+
+/// How far a real stick moves in a short, light flick: it never reaches the
+/// rim and is back before a slow push would have been judged.
+#[test]
+fn a_short_light_flick_counts() {
+    let mut rig = Rig::new(Vec2::new(300.0, 500.0), toolbar());
+    for tilt in [0.0, 0.2, 0.4, 0.6, 0.65, 0.5, 0.3, 0.1, 0.0] {
+        rig.feed(RIGHT * tilt);
+    }
+    for _ in 0..40 {
+        rig.feed(Vec2::ZERO);
+    }
+    assert!(rig.pointer.x > 300.0, "nothing happened");
+    assert_eq!(rig.landed, 1);
+}
+
+/// A released stick swings a little past the middle.
+#[test]
+fn a_stick_swinging_back_past_the_middle_does_not_jump_back() {
+    let mut rig = Rig::new(Vec2::new(300.0, 500.0), toolbar());
+    rig.push(RIGHT, 180, 20);
+    let there = rig.pointer;
+    for tilt in [-0.12, -0.25, -0.33, -0.28, -0.16, -0.05, 0.0] {
+        rig.feed(RIGHT * tilt);
+    }
+    for _ in 0..40 {
+        rig.feed(Vec2::ZERO);
+    }
+    assert_eq!(rig.pointer, there);
+}

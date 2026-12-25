@@ -67,6 +67,17 @@ fn to_line(held: &BTreeSet<PcKey>) -> String {
     line
 }
 
+/// The line with which an app says why it can't go on. The guard shows it,
+/// because an app that shows a message itself looks as if it hangs.
+#[must_use]
+pub fn farewell(problem: &str) -> String {
+    format!("problem {}\n", problem.replace(['\r', '\n'], " "))
+}
+
+pub(crate) fn problem_in(line: &str) -> Option<&str> {
+    line.strip_prefix("problem ")
+}
+
 /// Reads a line back. `None` for anything else the app may have printed.
 pub(crate) fn from_line(line: &str) -> Option<BTreeSet<PcKey>> {
     line.trim_end()

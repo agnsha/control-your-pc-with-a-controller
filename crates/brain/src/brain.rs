@@ -58,7 +58,7 @@ pub enum News {
     /// The PC was locked or sent to sleep, or came back.
     Locked(bool),
     /// The person asked for off, or for on again, from outside the controller.
-    SwitchOff(bool),
+    OffOrOn,
 }
 
 /// What the person can set.
@@ -106,6 +106,7 @@ pub struct Brain {
     quick: Quick,
     typing: Typing,
     before: Option<Before>,
+    rested: Rested,
     both_since_us: Option<u64>,
     ticked_us: u64,
 }
@@ -119,6 +120,39 @@ struct Before {
     /// Share or Options was held together with the other, so letting go does
     /// nothing. Also true for buttons that were down when this mode began.
     spoiled: bool,
+}
+
+/// What has been let go since this mode began. A stick that was turning the
+/// volume must not send the pointer flying when L1 is let go first.
+#[derive(Clone, Copy, Debug, Default)]
+struct Rested {
+    left: bool,
+    right: bool,
+    arrows: bool,
+}
+
+const ARROWS: [Button; 4] = [Button::Up, Button::Down, Button::DpadLeft, Button::DpadRight];
+
+impl Rested {
+    /// The reading without what is still held from before.
+    fn hide_held(&mut self, record: &PadRecord) -> PadRecord {
+        // A broken value is not less than anything, so it counts as pushed.
+        let rests = |stick: Vec2| stick.length() < tune::STICK_RESTS;
+        self.left |= rests(record.left_stick);
+        self.right |= rests(record.right_stick);
+        self.arrows |= !ARROWS.into_iter().any(|b| record.buttons.has(b));
+        let mut seen = *record;
+        if !self.left {
+            seen.left_stick = Vec2::ZERO;
+        }
+        if !self.right {
+            seen.right_stick = Vec2::ZERO;
+        }
+        if !self.arrows {
+            ARROWS.into_iter().for_each(|b| seen.buttons.set(b, false));
+        }
+        seen
+    }
 }
 
 /// The open keyboard, and how the person is aiming at it.
@@ -147,6 +181,7 @@ impl Brain {
                 tilted: 0.0,
             },
             before: None,
+            rested: Rested::default(),
             both_since_us: None,
             ticked_us: 0,
         }
@@ -177,6 +212,7 @@ impl Brain {
             News::PadBack(pad) => {
                 self.pad = pad;
                 self.before = None;
+                self.rested = Rested::default();
                 self.off[OffReason::PadLost as usize] = false;
                 if !matches!(self.mode, Mode::Off(_)) {
                     // Another controller took over; the first one's buttons
@@ -190,7 +226,7 @@ impl Brain {
             }
             News::Game(there) => self.off[OffReason::Game as usize] = there,
             News::Locked(locked) => self.off[OffReason::Locked as usize] = locked,
-            News::SwitchOff(off) => self.off[OffReason::Person as usize] = off,
+            News::OffOrOn => self.turn_off_or_on(),
             News::OtherWindow => {
                 // Text must never land in the wrong app.
                 if self.mode == Mode::Typing {
@@ -206,7 +242,11 @@ impl Brain {
     /// Takes in one reading, with how far the pad was tilted in degrees.
     pub fn step(&mut self, record: &PadRecord, tilted: Vec2, desk: &Desk<'_>) -> Decision {
         let mut out = Decision::default();
+        let seen = self.rested.hide_held(record);
+        let both = record.buttons.has(Button::Share) && record.buttons.has(Button::Options);
         let Some(mut before) = self.before else {
+            // Held since before this controller was in use, so it means nothing.
+            self.both_since_us = both.then_some(u64::MAX);
             self.before = Some(Before {
                 time_us: record.time_us,
                 buttons: record.buttons,
@@ -222,7 +262,7 @@ impl Brain {
         before.right.step(record.right_trigger, record.time_us);
         let pressing = before.right.is_down() || record.buttons.has(Button::Bottom);
         let now = Moment {
-            record,
+            record: &seen,
             dt: if seconds <= tune::LONGEST_GAP { seconds } else { 0.0 },
             tilted,
             pressed: record.buttons.newly_down(before.buttons),
@@ -233,7 +273,6 @@ impl Brain {
             calm: before.right.steadies(record.time_us),
             has_gyro: self.pad.gyro,
         };
-        let both = record.buttons.has(Button::Share) && record.buttons.has(Button::Options);
         if both {
             before.spoiled = true;
         } else if now.pressed.has(Button::Share) || now.pressed.has(Button::Options) {
@@ -245,13 +284,7 @@ impl Brain {
         self.before = Some(before);
 
         if self.both_held_long(both, record.time_us) {
-            if self.mode == Mode::Off(OffReason::Game) {
-                // The person wants it in this game after all.
-                self.off[OffReason::Game as usize] = false;
-            } else {
-                let person = &mut self.off[OffReason::Person as usize];
-                *person = !*person;
-            }
+            self.turn_off_or_on();
             self.follow_off(&mut out);
             return out;
         }
@@ -281,6 +314,19 @@ impl Brain {
             }
         }
         out
+    }
+
+    /// What the person asked for, from the controller or elsewhere.
+    fn turn_off_or_on(&mut self) {
+        if self.mode == Mode::Off(OffReason::Game) {
+            // The person wants it in this game after all.
+            self.off[OffReason::Game as usize] = false;
+        } else {
+            let person = &mut self.off[OffReason::Person as usize];
+            *person = !*person;
+            // Coming back on means on, whatever is in front.
+            self.off[OffReason::Game as usize] &= *person;
+        }
     }
 
     fn both_held_long(&mut self, both: bool, time_us: u64) -> bool {
@@ -320,6 +366,10 @@ impl Brain {
         self.typing.arrows = Arrows::default();
         self.typing.tilted = 0.0;
         self.typing.typist.drop_input();
+        self.rested = Rested::default();
+        if let Some(before) = &mut self.before {
+            before.spoiled = true;
+        }
         if mode == Mode::Typing {
             self.typing.typist.set_method(self.usual_method());
             out.ask = self.typing.typist.start_fresh().ask;

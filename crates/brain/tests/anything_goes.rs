@@ -159,7 +159,7 @@ fn news() -> impl Strategy<Value = News> {
         Just(News::OtherWindow),
         any::<bool>().prop_map(News::Game),
         any::<bool>().prop_map(News::Locked),
-        any::<bool>().prop_map(News::SwitchOff),
+        Just(News::OffOrOn),
     ]
 }
 

@@ -202,6 +202,23 @@ fn sliding_a_finger_on_the_touchpad_swipes_without_any_button() {
 }
 
 #[test]
+fn a_second_finger_never_bends_a_swipe() {
+    let straight = |i: i32| Some(on_touchpad('t').lerp(on_touchpad('o'), i as f32 / 30.0));
+    let mut bench = Bench::new(Method::TouchpadSwipe);
+    let palm = Some(Vec2::new(0.95, 0.95));
+    bench.play(|s| s.fingers(None, straight(0)));
+    for i in 1..=30 {
+        // The palm lands on the place of the first finger in the middle.
+        bench.play(|s| s.fingers(palm.filter(|_| i > 10), straight(i)));
+    }
+    bench.play(|s| s.fingers(palm, None).wait_ms(100).fingers(None, None));
+    let swipes = bench.swipes();
+    assert_eq!(swipes.len(), 1);
+    let row = Key::for_char('t').unwrap().center().y;
+    assert!(swipes[0].iter().all(|p| (p.y - row).abs() < 0.1), "{swipes:?}");
+}
+
+#[test]
 fn resting_a_finger_on_the_touchpad_types_nothing() {
     let mut bench = Bench::new(Method::TouchpadSwipe);
     bench.play(|s| s.finger(Some(on_touchpad('g'))).wait_ms(300).finger(None));

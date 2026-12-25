@@ -1,8 +1,13 @@
 use super::wide;
+use std::path::PathBuf;
 use windows::Win32::Foundation::{CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HANDLE};
+use windows::Win32::System::Com::CoTaskMemFree;
+use windows::Win32::System::Diagnostics::ToolHelp::{
+    CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
+};
 use windows::Win32::System::Threading::CreateMutexW;
 use windows::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext};
-use windows::Win32::UI::Shell::ShellExecuteW;
+use windows::Win32::UI::Shell::{FOLDERID_Documents, KF_FLAG_DEFAULT, SHGetKnownFolderPath, ShellExecuteW};
 use windows::Win32::UI::WindowsAndMessaging::{
     MB_ICONINFORMATION, MB_OK, MB_SETFOREGROUND, MessageBoxW, SW_SHOWNORMAL,
 };
@@ -37,6 +42,41 @@ pub fn open_file(path: &std::path::Path) {
     // SAFETY: the path ends with a zero and lives through the call. Windows
     // itself tells the person when nothing can open it.
     unsafe { ShellExecuteW(None, w!("open"), PCWSTR(path.as_ptr()), None, None, SW_SHOWNORMAL) };
+}
+
+/// The files of all programs that run now.
+#[must_use]
+pub fn running_programs() -> Vec<String> {
+    let mut files = Vec::new();
+    let mut entry =
+        PROCESSENTRY32W { dwSize: size_of::<PROCESSENTRY32W>() as u32, ..PROCESSENTRY32W::default() };
+    // SAFETY: `entry` has its size set, and the list is closed once.
+    unsafe {
+        let Ok(list) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else { return files };
+        let mut more = Process32FirstW(list, &raw mut entry);
+        while more.is_ok() {
+            let name = entry.szExeFile.split(|unit| *unit == 0).next().unwrap_or_default();
+            files.push(String::from_utf16_lossy(name));
+            more = Process32NextW(list, &raw mut entry);
+        }
+        if CloseHandle(list).is_err() {
+            // It closes with the program.
+        }
+    }
+    files
+}
+
+/// The person's Documents folder, which is often moved into OneDrive.
+#[must_use]
+pub fn documents() -> Option<PathBuf> {
+    // SAFETY: Windows gives a text that ends with a zero and that we must
+    // free, once, after copying it.
+    unsafe {
+        let path = SHGetKnownFolderPath(&FOLDERID_Documents, KF_FLAG_DEFAULT, None).ok()?;
+        let copy = path.to_string().ok();
+        CoTaskMemFree(Some(path.as_ptr().cast()));
+        copy.map(PathBuf::from)
+    }
 }
 
 /// Two copies would both press every key, so there may be only one.
