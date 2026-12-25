@@ -200,15 +200,6 @@ pub mod reading {
     pub const WEAK_AGAIN_US: u64 = 300_000_000;
 }
 
-/// Saving recordings.
-pub mod recording {
-    /// Readings waiting to be written. About eight seconds' worth; if the
-    /// disk is slower than that, recording stops instead of slowing input.
-    pub const QUEUE: usize = 4096;
-    /// Bytes. A recording stops growing here, about half an hour.
-    pub const LARGEST_FILE: u64 = 64 * 1024 * 1024;
-}
-
 /// Showing pictures.
 pub mod showing {
     /// Microseconds that the ring around the pointer is there.

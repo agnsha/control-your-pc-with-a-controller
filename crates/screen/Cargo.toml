@@ -18,4 +18,3 @@ tiny-skia.workspace = true
 
 [dev-dependencies]
 pretend.workspace = true
-words.workspace = true

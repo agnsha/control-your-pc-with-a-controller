@@ -1,6 +1,6 @@
 [package]
 name = "recorder"
-description = "Saves controller readings and plays them back, for tests"
+description = "Reads and writes recordings of controller readings"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

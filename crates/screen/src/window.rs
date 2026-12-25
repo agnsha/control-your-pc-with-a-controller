@@ -334,13 +334,12 @@ impl Window {
         let before = self.ui.c.placed();
         self.ui.c.go(how);
         // Clicks on the sheet itself close nothing.
-        let on_it = self.ui.touch(id("sheet", 2), area).clicked;
+        self.ui.touch(id("sheet", 2), area);
         self.ui.c.shadow(area, 22.0, 60.0, 24.0, theme.shadow);
         self.ui.c.fill(area, 22.0, if theme.dark { theme.card } else { theme.back.mix(theme.card, 0.6) });
         self.ui.c.edge(area, 22.0, 1.0, if theme.dark { theme.shine } else { theme.line });
         let done = sheets::draw(self, sheet, area, facts);
         self.ui.c.back_to(before);
-        let _ = on_it;
         if (away || done || self.ui.escape) && !leaves && self.sheet.is_some_and(|(now, _)| now == sheet) {
             self.sheet = Some((sheet, true));
             self.ui.m.keep_going();

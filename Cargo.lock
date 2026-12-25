@@ -550,7 +550,6 @@ dependencies = [
  "model",
  "pretend",
  "tiny-skia",
- "words",
 ]
 
 [[package]]
