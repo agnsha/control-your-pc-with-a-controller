@@ -1,6 +1,6 @@
 # Features, ranked
 
-What is in the app, why, and what comes next. Only five things are on at the first start: steering, jumping to buttons, clicking, scrolling and speaking. Version 0.3.0 switched on much more, and people said that it was too much at once. Now each of the rest has a switch on the page "Extras" or stands in "Settings", and the guide of the first start offers three of them.
+What is in the app, why, and what comes next. Only five things are on at the first start: steering, jumping to buttons, clicking, scrolling and speaking. Version 0.3.0 switched on much more, and people said that it was too much at once. Now each of the rest has a switch on the page "Extras" or stands in "Settings", and the guide of the first start offers four of them.
 
 ## The ten ideas of version 1.0
 

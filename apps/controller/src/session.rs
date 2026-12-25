@@ -583,7 +583,8 @@ impl<O: Outlet> Session<O> {
     /// The light goes out when the controller lies on the table, and comes
     /// back when somebody picks it up.
     fn check_rest(&mut self, record: &PadRecord, wishes: &mut Vec<Wish>) {
-        if self.rest.changes(record) && self.settings.sleep_light {
+        // Also when this was switched off while the light was asleep.
+        if self.rest.changes(record) {
             let light = self.colour(self.brain.light());
             wishes.push(Wish::Feel(record.pad, light));
         }

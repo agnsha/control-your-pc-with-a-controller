@@ -589,7 +589,11 @@ fn the_light_sleeps_with_the_controller_on_the_table_and_wakes_in_the_hand() {
     assert_eq!(lights(&mut desk), [[0, 0, 0]], "it goes out once");
     desk.play(|s| s.tap(Button::Right).wait_ms(100));
     assert_eq!(lights(&mut desk).len(), 1, "and comes back once");
+    desk.play(|s| s.wait_ms(46_000));
+    assert_eq!(lights(&mut desk), [[0, 0, 0]]);
     desk.tell(Told::Settings(Settings::default()));
+    desk.play(|s| s.tap(Button::Right).wait_ms(100));
+    assert!(lights(&mut desk).iter().any(|light| *light != [0, 0, 0]), "it does not stay dark");
     desk.play(|s| s.wait_ms(60_000));
     assert!(lights(&mut desk).iter().all(|light| *light != [0, 0, 0]), "only for those who want it");
 }
