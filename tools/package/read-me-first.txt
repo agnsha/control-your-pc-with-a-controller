@@ -63,6 +63,11 @@ Nothing happens in one window:   it runs as administrator, and Windows blocks
 It switches itself off:          a game is in front. Hold Share and Options
                                  to use it there anyway, or untick "Leave
                                  games alone".
+The pointer creeps by itself:    click the icon, "Stop a creeping pointer",
+                                 and leave the controller on a table until the
+                                 app says "Done".
+Two controllers are connected:   the first one is in charge. Hold Share and
+                                 Options on the other to change over.
 An Xbox controller does things twice in the Start menu or Settings: Windows
                                  reads Xbox controllers there by itself.
 The controller is not found:     close Steam and DS4Windows, unplug it and
@@ -72,9 +77,10 @@ Speeds and more:                 click the icon, "More settings".
 
 WHERE THINGS ARE
 
-Documents \ Controller app holds your settings, "notes for problems.txt" and,
-after a crash, "crash.txt". The notes say which controller was used and how
-fast things went. They never hold what you typed or the names of windows.
+The folder "Controller app" in your Documents (or in OneDrive's Documents)
+holds your settings, "notes for problems.txt" and, after a crash, "crash.txt".
+The notes say which controller was used and how fast things went. They never
+hold what you typed or the names of windows.
 
 "Controller typing test" is the test from before, for measuring your speed.
 

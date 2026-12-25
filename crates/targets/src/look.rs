@@ -156,7 +156,11 @@ impl Look for WindowsLook {
             }
             let Some(frame) = windows.get(place) else { continue };
             // It closed, hangs or describes nothing. The others still count.
-            if let Err(e) = self.look_into(frame.id, place, &mut found) {
+            // Some have nothing to describe, and an empty answer is an error
+            // here that says "success".
+            if let Err(e) = self.look_into(frame.id, place, &mut found)
+                && e.code().is_err()
+            {
                 self.trouble = Some(e);
             }
         }

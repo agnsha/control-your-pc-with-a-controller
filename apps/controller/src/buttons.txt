@@ -56,3 +56,7 @@ QUICK ACTIONS (amber light, while L1 is held)
 OFF (red light)
   Hold Share and Options together for one second to switch off or on.
   Ctrl, Alt, Shift and P on a real keyboard does the same.
+
+TWO CONTROLLERS
+  The first one is in charge. Hold Share and Options on the other one for one
+  second to use that instead.
