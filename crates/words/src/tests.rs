@@ -18,7 +18,7 @@ fn pressed(previous: Option<&str>, typed: &str) -> Guess {
     english().answer(&Request { id: 9, previous: previous.map(str::to_owned), made: Made::Presses(presses) })
 }
 
-const PHRASES: &str = include_str!("../../trial/data/phrases.txt");
+const PHRASES: &str = include_str!("../data/phrases.txt");
 
 /// Share of words whose first guess, and whose first three guesses, are right.
 fn accuracy(hand: Hand, blind: bool) -> (f32, f32) {

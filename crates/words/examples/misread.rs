@@ -16,7 +16,7 @@ fn main() -> Result<(), words::BadWordList> {
     };
     let mut chance = Chance::new(2024);
     let (mut right, mut offered, mut total) = (0, 0, 0);
-    for phrase in include_str!("../../trial/data/phrases.txt").lines() {
+    for phrase in include_str!("../data/phrases.txt").lines() {
         let mut previous: Option<String> = None;
         for word in phrase.split(' ') {
             if pretend::stops(word).len() > 1 {
