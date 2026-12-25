@@ -1,10 +1,11 @@
 //! Moving around the PC, and the quick actions while L1 is held.
 
+use crate::layout::Way;
 use crate::lock_on::{LockOn, Steer, bend};
 use crate::repeat::Repeat;
-use crate::{Desk, Preferences};
+use crate::{Desk, Does, Habits, Layout, Preferences, Row};
 use model::tuning::{moving as tune, typing};
-use model::{Action, Button, ButtonSet, Feel, PadRecord, PcKey, Touch, Vec2};
+use model::{Action, Area, Button, ButtonSet, Feel, PadRecord, PcKey, Touch, Vec2};
 
 /// One reading, with what changed since the last one worked out.
 #[derive(Clone, Copy, Debug)]
@@ -18,6 +19,8 @@ pub(crate) struct Moment<'a> {
     pub(crate) let_go: ButtonSet,
     /// The right trigger or bottom button went down or up.
     pub(crate) press: Option<bool>,
+    /// The right trigger alone went down or up.
+    pub(crate) pull: Option<bool>,
     /// The left trigger went down.
     pub(crate) left_pressed: bool,
     pub(crate) left_down: bool,
@@ -62,28 +65,87 @@ fn arrow(record: &PadRecord) -> Option<PcKey> {
 pub(crate) struct Moving {
     lock: LockOn,
     arrows: Arrows,
-    /// When the right button went down, until it has done its work.
-    esc_since_us: Option<u64>,
+    /// The button for escape or back, and when it went down, until it has
+    /// done its work.
+    esc: Option<(Button, u64)>,
+    erase: Repeat<()>,
     fingers: [Option<Touch>; 2],
+    pair: Option<Pair>,
     clicks: Clicks,
+}
+
+/// Two fingers on the touchpad.
+#[derive(Clone, Copy, Debug)]
+struct Pair {
+    since_us: u64,
+    from: [Vec2; 2],
+    now: [Vec2; 2],
+    means: Gesture,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Gesture {
+    /// Not far enough to tell.
+    Unknown,
+    /// Sideways and fast: back or forward, once it is over.
+    Sideways,
+    Scroll,
+    /// Apart or together. The distance that was counted last.
+    Zoom(f32),
+}
+
+impl Pair {
+    fn apart(at: [Vec2; 2]) -> f32 {
+        // The pad is about twice as wide as it is high.
+        Vec2::new(at[0].x - at[1].x, (at[0].y - at[1].y) * 0.5).length()
+    }
+
+    /// How far both have moved together.
+    fn moved(&self) -> Vec2 {
+        let by = (self.now[0] - self.from[0] + self.now[1] - self.from[1]) * 0.5;
+        Vec2::new(by.x, by.y * 0.5)
+    }
+
+    fn tell(&mut self, time_us: u64) {
+        let moved = self.moved();
+        let spread = (Self::apart(self.now) - Self::apart(self.from)).abs();
+        let quick = time_us.saturating_sub(self.since_us) < tune::SWIPE_WITHIN_US;
+        self.means = match self.means {
+            Gesture::Unknown if spread > tune::GESTURE_KNOWN && spread > moved.length() => {
+                Gesture::Zoom(Self::apart(self.from))
+            }
+            Gesture::Unknown if moved.length() <= tune::GESTURE_KNOWN => Gesture::Unknown,
+            Gesture::Unknown | Gesture::Sideways if quick && moved.x.abs() > 2.0 * moved.y.abs() => {
+                Gesture::Sideways
+            }
+            Gesture::Unknown | Gesture::Sideways => Gesture::Scroll,
+            known @ (Gesture::Scroll | Gesture::Zoom(_)) => known,
+        };
+    }
+}
+
+/// Something that the pointer and keys alone can't do.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Asked {
+    Speak,
+    Keyboard,
+    Row(Row),
+    /// Speaking is over.
+    Done,
 }
 
 /// Which mouse buttons are down, and what holds each of them. Two things can
 /// hold the same one, such as the trigger and the touchpad.
 #[derive(Clone, Copy, Debug, Default)]
-struct Clicks([Option<PcKey>; 4]);
+struct Clicks([Option<PcKey>; Layout::BUTTONS.len() + 2]);
 
-#[derive(Clone, Copy, Debug)]
-enum Holder {
-    Trigger,
-    Touchpad,
-    LeftButton,
-    LeftStick,
-}
+/// Places in [`Clicks`] after those of the buttons.
+const TRIGGER: usize = Layout::BUTTONS.len();
+const TOUCHPAD: usize = TRIGGER + 1;
 
 impl Clicks {
-    fn set(&mut self, holder: Holder, key: Option<PcKey>, out: &mut Vec<Action>) {
-        let Some(place) = self.0.get_mut(holder as usize) else { return };
+    fn set(&mut self, holder: usize, key: Option<PcKey>, out: &mut Vec<Action>) {
+        let Some(place) = self.0.get_mut(holder) else { return };
         let was = std::mem::replace(place, key);
         if was == key {
             return;
@@ -97,22 +159,32 @@ impl Clicks {
         }
     }
 
+    fn holds(&self, key: PcKey) -> bool {
+        self.0.contains(&Some(key))
+    }
+
     fn any(&self) -> bool {
         self.0.iter().any(Option::is_some)
     }
 }
 
 impl Moving {
+    /// `may_act` is false for Share and Options when they were held together.
+    /// `writing` gives some buttons the work that goes with speaking.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn step(
         &mut self,
         now: &Moment<'_>,
         desk: &Desk<'_>,
         wishes: &Preferences,
+        habits: &mut Habits,
+        may_act: bool,
+        writing: bool,
         out: &mut Vec<Action>,
-    ) {
-        self.point(now, desk, wishes, out);
+    ) -> Option<Asked> {
+        let swipe = self.point(now, desk, wishes, habits, out);
         self.touch(now, desk, out);
-        self.click(now, out);
+        self.click(TRIGGER, now.pull, PcKey::MouseLeft, now, desk, habits, out);
 
         let scroll = bend(now.record.left_stick, tune::STICK_DEAD, tune::STICK_CURVE)
             * (tune::SCROLL_SPEED * wishes.scroll_speed * now.dt);
@@ -120,18 +192,123 @@ impl Moving {
             out.push(Action::Scroll(scroll));
         }
         self.arrows.step(now.record, out);
-        if now.pressed.has(Button::R1) {
-            chord(&[], PcKey::Enter, out);
+
+        let mut asked = swipe;
+        let mut erasing = false;
+        for (place, (button, does)) in wishes.layout.each().enumerate() {
+            let (does, special) = match (writing, button, does) {
+                (_, _, Does::Speak) | (false, _, _) => (does, None),
+                (true, Button::Left, _) => (Does::Erase, None),
+                (true, Button::Right, _) => (Does::Nothing, Some(Asked::Done)),
+                (true, Button::R1, _) => (Does::Enter, None),
+                (true, _, _) => (does, None),
+            };
+            // These two can still become the pair that switches the app off,
+            // so they count when they are let go.
+            let late = matches!(button, Button::Share | Button::Options);
+            let started = if late { may_act && now.let_go.has(button) } else { now.pressed.has(button) };
+            if started && special.is_some() {
+                asked = special;
+            }
+            if now.let_go.has(button) {
+                // Whatever it began. It may do something else by now, because
+                // another program came to the front.
+                self.clicks.set(place, None, out);
+            }
+            match does.way() {
+                Way::Hold(key) if late => {
+                    // Something else may be holding it for a drag.
+                    if started && !self.clicks.holds(key) {
+                        out.extend(self.lock.finish().map(Action::MoveTo));
+                        chord(&[], key, out);
+                    }
+                }
+                Way::Hold(key) => self.click(place, changed(now, button), key, now, desk, habits, out),
+                Way::Press(held, key) if started => chord(held, key, out),
+                Way::Press(..) => {}
+                Way::Special if does == Does::Erase => erasing |= now.record.buttons.has(button),
+                Way::Special if started => asked = self.special(does, button, late, now, desk, out).or(asked),
+                Way::Special => {}
+            }
+        }
+        let erase = self.erase.step(
+            erasing.then_some(()),
+            now.record.time_us,
+            tune::REPEAT_AFTER_US,
+            tune::REPEAT_EVERY_US,
+        );
+        if erase.is_some() {
+            chord(&[], PcKey::Backspace, out);
         }
         self.escape_or_back(now, out);
+        asked
     }
 
-    fn point(&mut self, now: &Moment<'_>, desk: &Desk<'_>, wishes: &Preferences, out: &mut Vec<Action>) {
-        if now.pressed.has(Button::RightStick) {
+    /// The work of a button that is more than one key.
+    fn special(
+        &mut self,
+        does: Does,
+        button: Button,
+        late: bool,
+        now: &Moment<'_>,
+        desk: &Desk<'_>,
+        out: &mut Vec<Action>,
+    ) -> Option<Asked> {
+        if does == Does::Escape {
+            if late {
+                chord(&[], PcKey::Escape, out);
+            } else {
+                self.esc = Some((button, now.record.time_us));
+            }
+        } else if does == Does::Middle {
             self.lock.stop();
             out.push(Action::MoveTo(desk.screen.middle()));
-            return;
         }
+        [
+            (Does::Speak, Asked::Speak),
+            (Does::Keyboard, Asked::Keyboard),
+            (Does::Windows, Asked::Row(Row::Windows)),
+            (Does::Taskbar, Asked::Row(Row::Taskbar)),
+        ]
+        .into_iter()
+        .find_map(|(what, asked)| (what == does).then_some(asked))
+    }
+
+    /// The thing the pointer holds on to.
+    pub(crate) fn aim(&self, time_us: u64) -> Option<Area> {
+        self.lock.aim(time_us)
+    }
+
+    /// A mouse button goes down or up.
+    #[allow(clippy::too_many_arguments)]
+    fn click(
+        &mut self,
+        holder: usize,
+        change: Option<bool>,
+        key: PcKey,
+        now: &Moment<'_>,
+        desk: &Desk<'_>,
+        habits: &mut Habits,
+        out: &mut Vec<Action>,
+    ) {
+        let Some(down) = change else { return };
+        if down {
+            // A click during a glide means the thing it is gliding to.
+            let to = self.lock.finish();
+            out.extend(to.map(Action::MoveTo));
+            self.lock.clicked(to.unwrap_or(desk.pointer), now.record.time_us, desk, habits);
+        }
+        self.clicks.set(holder, down.then_some(key), out);
+    }
+
+    fn point(
+        &mut self,
+        now: &Moment<'_>,
+        desk: &Desk<'_>,
+        wishes: &Preferences,
+        habits: &mut Habits,
+        out: &mut Vec<Action>,
+    ) -> Option<Asked> {
         if now.has_gyro && now.left_down {
             let calm = if now.calm { typing::STEADY_SHARE } else { 1.0 };
             let by = now.tilted * (desk.screen.size().x / tune::TILT_ACROSS * calm);
@@ -144,28 +321,17 @@ impl Moving {
         let share = wishes.pointer_speed * slowed;
         // While something is dragged, or aimed at exactly, nothing may jump.
         let jumps = wishes.lock_on && !self.clicks.any() && !now.left_down;
-        match self.lock.step(now.record.right_stick, now.record.time_us, now.dt, desk, share, jumps) {
+        let stick = now.record.right_stick;
+        match self.lock.step(stick, now.record.time_us, now.dt, desk, wishes, habits, share, jumps) {
+            Some(Steer::Swipe(up)) => {
+                return Some(Asked::Row(if up { Row::Windows } else { Row::Taskbar }));
+            }
             Some(Steer::To(at)) => out.push(Action::MoveTo(at)),
             Some(Steer::Landed(at)) => out.extend([Action::MoveTo(at), Action::Feel(Feel::Tick)]),
             Some(Steer::By(by)) => out.push(Action::MoveBy(by)),
             None => {}
         }
-    }
-
-    fn click(&mut self, now: &Moment<'_>, out: &mut Vec<Action>) {
-        let holders = [
-            (Holder::Trigger, now.press, PcKey::MouseLeft),
-            (Holder::LeftButton, changed(now, Button::Left), PcKey::MouseRight),
-            (Holder::LeftStick, changed(now, Button::LeftStick), PcKey::MouseMiddle),
-        ];
-        for (holder, change, key) in holders {
-            let Some(down) = change else { continue };
-            if down {
-                // A click during a glide means the thing it is gliding to.
-                out.extend(self.lock.finish().map(Action::MoveTo));
-            }
-            self.clicks.set(holder, down.then_some(key), out);
-        }
+        None
     }
 
     /// The touchpad as on a laptop: one finger moves, two scroll.
@@ -184,29 +350,57 @@ impl Moving {
             ([Some(a), Some(b)], [Some(c), Some(d)]) => {
                 // Fingers push the page, so the wheel turns the other way.
                 let by = ((c.at - a.at) + (d.at - b.at)) * (-0.5 * tune::TOUCH_SCROLL);
-                if by != Vec2::ZERO {
-                    out.push(Action::Scroll(by));
-                }
+                self.two_fingers([c.at, d.at], by, now.record.time_us, out);
             }
             _ => {}
+        }
+        if self.fingers.iter().any(Option::is_none)
+            && let Some(pair) = self.pair.take()
+            && pair.means == Gesture::Sideways
+            && pair.moved().x.abs() >= tune::SWIPE_ACROSS
+        {
+            // As on a laptop: pushing the page to the right goes back.
+            chord(&[], if pair.moved().x > 0.0 { PcKey::Back } else { PcKey::Forward }, out);
         }
         if let Some(down) = changed(now, Button::Touchpad) {
             let both = self.fingers.iter().all(Option::is_some);
             let key = if both { PcKey::MouseRight } else { PcKey::MouseLeft };
-            self.clicks.set(Holder::Touchpad, down.then_some(key), out);
+            self.clicks.set(TOUCHPAD, down.then_some(key), out);
+        }
+    }
+
+    fn two_fingers(&mut self, at: [Vec2; 2], scroll: Vec2, time_us: u64, out: &mut Vec<Action>) {
+        let pair =
+            self.pair.get_or_insert(Pair { since_us: time_us, from: at, now: at, means: Gesture::Unknown });
+        pair.now = at;
+        pair.tell(time_us);
+        match &mut pair.means {
+            Gesture::Unknown | Gesture::Sideways => {}
+            Gesture::Scroll => {
+                if scroll != Vec2::ZERO {
+                    out.push(Action::Scroll(scroll));
+                }
+            }
+            Gesture::Zoom(counted) => {
+                let steps = ((Pair::apart(at) - *counted) / tune::ZOOM_STEP).trunc();
+                if steps != 0.0 && steps.is_finite() {
+                    *counted += steps * tune::ZOOM_STEP;
+                    // Turning the wheel up with Ctrl makes things larger.
+                    out.push(Action::Down(PcKey::Ctrl));
+                    out.push(Action::Scroll(Vec2::new(0.0, -steps)));
+                    out.push(Action::Up(PcKey::Ctrl));
+                }
+            }
         }
     }
 
     fn escape_or_back(&mut self, now: &Moment<'_>, out: &mut Vec<Action>) {
-        if now.pressed.has(Button::Right) {
-            self.esc_since_us = Some(now.record.time_us);
-        }
-        let Some(since_us) = self.esc_since_us else { return };
+        let Some((button, since_us)) = self.esc else { return };
         if now.record.time_us.saturating_sub(since_us) >= tune::HOLD_FOR_BACK_US {
-            self.esc_since_us = None;
+            self.esc = None;
             chord(&[], PcKey::Back, out);
-        } else if now.let_go.has(Button::Right) {
-            self.esc_since_us = None;
+        } else if now.let_go.has(button) {
+            self.esc = None;
             chord(&[], PcKey::Escape, out);
         }
     }
@@ -225,6 +419,7 @@ pub(crate) struct Quick {
     switching: bool,
     switch: Repeat<bool>,
     volume: Repeat<PcKey>,
+    track: Repeat<PcKey>,
     /// Which finger slides, and where it counted last.
     slid: Option<(usize, f32)>,
 }
@@ -241,6 +436,13 @@ impl Quick {
         {
             chord(&[], key, out);
         }
+        let track = push_along(now.record.right_stick.x, now.record.right_stick.y)
+            .map(|next| if next { PcKey::NextTrack } else { PcKey::PreviousTrack });
+        if let Some(key) =
+            self.track.step(track, now.record.time_us, tune::SWITCH_AFTER_US, tune::TRACK_EVERY_US)
+        {
+            chord(&[], key, out);
+        }
         self.slide_volume(now, out);
 
         let sideways = push_along(now.record.left_stick.x, now.record.left_stick.y);
@@ -254,7 +456,7 @@ impl Quick {
             chord(if forward { &[] } else { &[PcKey::Shift] }, PcKey::Tab, out);
         }
 
-        if now.press == Some(true) && !now.pressed.has(Button::Bottom) {
+        if now.pull == Some(true) {
             chord(&[PcKey::Ctrl], PcKey::Tab, out);
         }
         if now.left_pressed {
@@ -298,6 +500,56 @@ impl Quick {
             let key = if steps > 0.0 { PcKey::VolumeUp } else { PcKey::VolumeDown };
             (0..steps.abs() as u32).for_each(|_| chord(&[], key, out));
         }
+    }
+}
+
+/// Moving along a row of windows or apps with the keyboard's arrows, from
+/// either stick or the D-pad.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Picking {
+    arrows: Arrows,
+    sticks: Repeat<PcKey>,
+}
+
+/// How picking goes on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Pick {
+    /// Nothing happened.
+    Waits,
+    /// The person moved along.
+    Moved,
+    /// Picked, or left without picking.
+    Over,
+}
+
+impl Picking {
+    pub(crate) fn step(&mut self, now: &Moment<'_>, out: &mut Vec<Action>) -> Pick {
+        let before = out.len();
+        self.arrows.step(now.record, out);
+        let stick = [now.record.right_stick, now.record.left_stick]
+            .into_iter()
+            .max_by(|a, b| a.length().total_cmp(&b.length()))
+            .unwrap_or_default();
+        let along = push_along(stick.x, stick.y).map(|right| if right { PcKey::Right } else { PcKey::Left });
+        let across = push_along(stick.y, stick.x).map(|down| if down { PcKey::Down } else { PcKey::Up });
+        if let Some(key) =
+            self.sticks.step(along.or(across), now.record.time_us, tune::SWITCH_AFTER_US, tune::PICK_EVERY_US)
+        {
+            chord(&[], key, out);
+        }
+        if out.len() > before {
+            return Pick::Moved;
+        }
+        if now.press == Some(true) || now.pressed.has(Button::R1) {
+            chord(&[], PcKey::Enter, out);
+            return Pick::Over;
+        }
+        let others = [Button::Right, Button::Left, Button::Top, Button::LeftStick, Button::RightStick];
+        if now.left_pressed || others.into_iter().any(|b| now.pressed.has(b)) {
+            chord(&[], PcKey::Escape, out);
+            return Pick::Over;
+        }
+        Pick::Waits
     }
 }
 

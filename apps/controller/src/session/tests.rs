@@ -49,7 +49,7 @@ const BUTTON: Area = Area::new(900.0, 500.0, 1000.0, 540.0);
 
 impl Look for OneButton {
     fn look(&mut self, _: Area) -> Vec<Target> {
-        vec![Target { area: BUTTON, kind: TargetKind::Click }]
+        vec![Target::new(BUTTON, TargetKind::Click)]
     }
 }
 
@@ -103,8 +103,15 @@ impl Rig {
         rig
     }
 
+    /// With the app's own keyboard on the top button.
     fn with_pad() -> Self {
-        let mut rig = Self::new(Settings::default());
+        let mut settings = Settings::default();
+        settings.brain.layout.set(Button::Top, Does::Keyboard);
+        Self::with_pad_and(settings)
+    }
+
+    fn with_pad_and(settings: Settings) -> Self {
+        let mut rig = Self::new(settings);
         // The pretend pad is number 0 or 1, whichever its readings carry.
         let id = rig.script.wait_ms(4).take()[0].pad;
         rig.tell(Told::Pad(PadEvent::Connected(PadInfo { id, ..info(0, "Pretend") })));
@@ -489,4 +496,69 @@ fn a_controller_that_drops_out_again_and_again_has_a_weak_signal() {
         rig.play(|s| s.wait_ms(800));
     }
     assert!(rig.sign().contains("weak"), "{}", rig.sign());
+}
+
+#[test]
+fn the_window_gets_the_hands_only_while_it_is_open() {
+    let mut rig = Rig::with_pad();
+    rig.play(|s| s.down(Button::Left).sticks(Vec2::new(0.5, 0.0), Vec2::ZERO));
+    assert_eq!(rig.session.show(rig.now_us).live, None);
+    rig.tell(Told::Window(true));
+    let show = rig.session.show(rig.now_us);
+    let live = show.live.unwrap();
+    assert!(live.buttons.has(Button::Left));
+    assert_eq!(live.sticks, [Vec2::new(0.5, 0.0), Vec2::ZERO]);
+    let device = show.device.unwrap();
+    assert_eq!((device.name.as_str(), device.link, device.gyro), ("Pretend", Link::Wireless, true));
+    rig.tell(Told::Pad(PadEvent::Lost(rig.session.active.unwrap())));
+    let show = rig.session.show(rig.now_us);
+    assert_eq!((show.live, show.device), (None, None));
+}
+
+#[test]
+fn clicks_are_learned_and_handed_over_a_while_later() {
+    let mut rig = Rig::with_pad_and(Settings::default());
+    rig.tell(Told::Program(5));
+    rig.finder.board().ask(Area::new(0.0, 0.0, 1920.0, 1080.0));
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    rig.play(|s| s.sticks(Vec2::ZERO, Vec2::new(1.0, 0.0)).sticks(Vec2::ZERO, Vec2::ZERO).wait_ms(200));
+    assert!(BUTTON.contains(rig.session.sender.pointer()), "{:?}", rig.session.sender.pointer());
+    assert_eq!(rig.session.show(rig.now_us).aim, Some(BUTTON));
+    assert_eq!(rig.session.learned(rig.now_us, true), None, "nothing was clicked yet");
+    rig.play(|s| s.tap(Button::Bottom));
+    assert_eq!(rig.session.learned(rig.now_us, false), None, "not at once, to spare the disk");
+    rig.play(|s| s.wait_ms(21_000));
+    let learned = rig.session.learned(rig.now_us, false).unwrap();
+    assert!(learned.to_text().contains("program 5\n"));
+    assert_eq!(rig.session.learned(rig.now_us, true), None);
+    rig.tell(Told::Habits(Box::default()));
+    assert!(rig.session.brain.habits().is_empty());
+}
+
+#[test]
+fn the_frame_can_be_switched_off() {
+    let mut rig = Rig::with_pad_and(Settings { frame: false, ..Settings::default() });
+    rig.finder.board().ask(Area::new(0.0, 0.0, 1920.0, 1080.0));
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    rig.play(|s| s.sticks(Vec2::ZERO, Vec2::new(1.0, 0.0)));
+    assert_eq!(rig.session.show(rig.now_us).aim, None);
+}
+
+#[test]
+fn the_light_turns_orange_when_the_battery_is_nearly_empty() {
+    let mut rig = Rig::with_pad();
+    let pad = rig.session.active.unwrap();
+    let mut lights = |percent, charging| {
+        rig.wishes.clear();
+        rig.tell(Told::Pad(PadEvent::Battery { pad, percent, charging }));
+        rig.wishes.iter().filter(|w| matches!(w, Wish::Feel(_, Feel::Light(..)))).cloned().collect::<Vec<_>>()
+    };
+    assert_eq!(lights(50, false), []);
+    assert_eq!(lights(10, false), [Wish::Feel(pad, LOW_LIGHT)]);
+    assert_eq!(lights(9, false), [], "once is enough");
+    assert_ne!(lights(10, true), [], "charging brings the usual colour back");
+    lights(5, false);
+    rig.wishes.clear();
+    rig.play(|s| s.down(Button::L1));
+    assert!(rig.wishes.contains(&Wish::Feel(pad, LOW_LIGHT)), "also when the mode changes");
 }

@@ -61,6 +61,34 @@ pub struct Target {
     pub area: Area,
     /// What it is for.
     pub kind: TargetKind,
+    /// It belongs to the window in front.
+    pub in_front: bool,
+    /// Tells it from other things in the same program, and stays the same
+    /// from one look to the next. Made from sizes and places only.
+    pub mark: u64,
+}
+
+impl Target {
+    /// Something in the window in front. Its mark is made from its place.
+    #[must_use]
+    pub fn new(area: Area, kind: TargetKind) -> Self {
+        Self { area, kind, in_front: true, mark: Self::mark_of(area, kind, Area::default()) }
+    }
+
+    /// The mark of a thing in a window. Small shifts do not change it.
+    #[must_use]
+    pub fn mark_of(area: Area, kind: TargetKind, window: Area) -> u64 {
+        const STEP: f32 = 12.0;
+        let place = area.min - window.min;
+        let size = area.size();
+        [place.x, place.y, size.x, size.y]
+            .into_iter()
+            .map(|v| (v / STEP).round() as i64)
+            // The usual way to mix numbers into one (FNV).
+            .fold(0xCBF2_9CE4_8422_2325 ^ kind as u64, |all, part| {
+                (all ^ part.cast_unsigned()).wrapping_mul(0x0000_0100_0000_01B3)
+            })
+    }
 }
 
 #[cfg(test)]

@@ -41,7 +41,7 @@ fn only_things_that_can_be_used_are_found_and_where_they_are() {
         .spawn()
         .map(Other)
         .unwrap();
-    let mut eyes = WindowsLook::new().unwrap();
+    let mut eyes = WindowsLook::new(std::sync::Arc::default()).unwrap();
     let screen = Area::new(0.0, 0.0, 1024.0, 768.0);
     let began = Instant::now();
     let mut seen = Vec::new();

@@ -9,11 +9,13 @@
 mod board;
 #[cfg(windows)]
 mod look;
+mod own;
 mod sort;
 mod when;
 
 pub use board::{Board, Finder, Look};
 #[cfg(windows)]
 pub use look::WindowsLook;
+pub use own::OwnWindow;
 pub use sort::{Found, Frame, tidy, worth_looking};
 pub use when::When;

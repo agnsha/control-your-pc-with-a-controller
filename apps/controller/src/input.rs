@@ -1,6 +1,7 @@
 //! The input thread: reads the controller, decides and sends, over and over.
 
 use crate::session::{Session, Show, Told, Wish};
+use brain::Habits;
 use guard::Heart;
 use model::PadEvent;
 use model::tuning::showing;
@@ -19,6 +20,8 @@ pub struct Around<'a> {
     pub heart: Heart,
     /// Where the desktop thread picks up what to show.
     pub show: &'a Newest<Show>,
+    /// Where it picks up what was learned, to write it down.
+    pub learned: &'a Newest<Habits>,
     /// Tells it that there is something.
     pub wake: &'a dyn Fn(),
     /// Notes for later.
@@ -60,7 +63,12 @@ pub fn run<O: Outlet>(mut session: Session<O>, mut source: Source, mut around: A
                     around.grant(wishes, &mut source);
                 }
                 Err(TryRecvError::Empty) => break,
-                Err(TryRecvError::Disconnected) => return Ending::Quit,
+                Err(TryRecvError::Disconnected) => {
+                    if let Some(habits) = session.learned(now_us, true) {
+                        around.learned.put(habits);
+                    }
+                    return Ending::Quit;
+                }
             }
         }
         session.look_around(now_us);
@@ -74,6 +82,9 @@ pub fn run<O: Outlet>(mut session: Session<O>, mut source: Source, mut around: A
         let due = last_look.elapsed() >= Duration::from_micros(showing::PICTURE_EVERY_US);
         if due && around.show.is_empty() {
             last_look = Instant::now();
+            if let Some(habits) = session.learned(now_us, false) {
+                around.learned.put(habits);
+            }
             let now = session.show(now_us);
             if shown.as_ref() != Some(&now) {
                 around.show.put(now.clone());
@@ -161,6 +172,7 @@ mod tests {
                     guessing: Guessing::start(Guesser::english().unwrap()).unwrap(),
                     heart: Heart::start(line).unwrap(),
                     show: &Newest::new(),
+                    learned: &Newest::new(),
                     wake: &|| {},
                     log: None,
                 };

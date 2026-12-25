@@ -1,6 +1,7 @@
 //! The app's folder: settings, notes and the list of buttons.
 
-use crate::settings::Settings;
+use crate::settings::Choices;
+use brain::Habits;
 use std::fs;
 use std::io;
 use std::path::PathBuf;
@@ -14,7 +15,7 @@ const BUTTONS: &str = include_str!("buttons.txt");
 pub struct Files {
     folder: PathBuf,
     settings_from: Option<SystemTime>,
-    last_good: Settings,
+    last_good: Choices,
 }
 
 impl Files {
@@ -27,11 +28,11 @@ impl Files {
     }
 
     fn at(folder: PathBuf) -> Self {
-        let files = Self { folder, settings_from: None, last_good: Settings::default() };
+        let files = Self { folder, settings_from: None, last_good: Choices::default() };
         // The list is written every time, so it always fits this version.
         let mut texts = vec![(files.buttons(), BUTTONS.replace('\n', "\r\n"))];
         if !files.settings().exists() {
-            texts.push((files.settings(), Settings::default().to_text()));
+            texts.push((files.settings(), Choices::default().to_text()));
         }
         for (path, text) in texts {
             if fs::write(path, text).is_err() {
@@ -54,6 +55,33 @@ impl Files {
         self.folder.join("what the buttons do.txt")
     }
 
+    /// What was learned about the person's flicks and clicks. Only numbers.
+    #[must_use]
+    pub fn learned(&self) -> PathBuf {
+        self.folder.join("what it learned.txt")
+    }
+
+    /// Reads it. Nothing, when there is none or it is damaged.
+    #[must_use]
+    pub fn habits(&self) -> Habits {
+        let text = fs::read_to_string(self.learned()).unwrap_or_default();
+        Habits::from_text(&text).unwrap_or_default()
+    }
+
+    /// Writes it, or removes the file when there is nothing to know.
+    ///
+    /// # Errors
+    /// If the file can't be written.
+    pub fn keep_habits(&self, habits: &Habits) -> io::Result<()> {
+        if habits.is_empty() {
+            return match fs::remove_file(self.learned()) {
+                Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
+                _ => Ok(()),
+            };
+        }
+        support::replace_file(&self.learned(), &habits.to_text())
+    }
+
     /// Notes about controllers and speed, never about what was typed.
     #[must_use]
     pub fn log(&self) -> PathBuf {
@@ -68,7 +96,7 @@ impl Files {
 
     /// The settings, if they changed since the last time, and something to
     /// tell the person when a line makes no sense.
-    pub fn new_settings(&mut self) -> Option<(Settings, Option<String>)> {
+    pub fn new_settings(&mut self) -> Option<(Choices, Option<String>)> {
         let from = fs::metadata(self.settings()).and_then(|about| about.modified()).ok()?;
         if self.settings_from.replace(from) == Some(from) {
             return None;
@@ -80,12 +108,12 @@ impl Files {
         };
         let Some(text) = as_text(&bytes) else {
             return Some((
-                self.last_good,
+                self.last_good.clone(),
                 Some("settings.txt can't be read, so nothing has changed.".into()),
             ));
         };
-        let (settings, wrong) = Settings::from_text(&text, self.last_good);
-        self.last_good = settings;
+        let (settings, wrong) = Choices::from_text(&text, &self.last_good);
+        self.last_good.clone_from(&settings);
         let complaint = wrong.first().map(|line| {
             format!("Line {line} of settings.txt makes no sense, so its last good value counts.")
         });
@@ -96,8 +124,8 @@ impl Files {
     ///
     /// # Errors
     /// If the file can't be written.
-    pub fn keep_settings(&mut self, settings: Settings) -> io::Result<()> {
-        self.last_good = settings;
+    pub fn keep_settings(&mut self, settings: &Choices) -> io::Result<()> {
+        self.last_good.clone_from(settings);
         support::replace_file(&self.settings(), &settings.to_text())?;
         self.settings_from = fs::metadata(self.settings())?.modified().ok();
         Ok(())
@@ -153,11 +181,12 @@ mod tests {
             // Nothing is left from an earlier run.
         }
         let mut files = Files::at(support::writable_folder(folder.clone()).unwrap());
-        assert_eq!(files.new_settings(), Some((Settings::default(), None)));
+        assert_eq!(files.new_settings(), Some((Choices::default(), None)));
         assert_eq!(files.new_settings(), None);
 
-        let quiet = Settings { rumble: false, ..Settings::default() };
-        files.keep_settings(quiet).unwrap();
+        let mut quiet = Choices::default();
+        quiet.usual.rumble = false;
+        files.keep_settings(&quiet).unwrap();
         assert_eq!(files.new_settings(), None, "its own change is no news");
         assert!(fs::read_to_string(files.settings()).unwrap().contains("rumble = off"));
 
@@ -165,7 +194,7 @@ mod tests {
         fs::write(files.settings(), "rumble = maybe\r\nscroll speed = 2\r\n").unwrap();
         fs::File::options().write(true).open(files.settings()).unwrap().set_modified(later).unwrap();
         let (settings, complaint) = files.new_settings().unwrap();
-        assert_eq!(settings.brain.scroll_speed, 2.0);
+        assert_eq!(settings.usual.brain.scroll_speed, 2.0);
         assert!(complaint.unwrap().contains("Line 1"));
 
         // Whatever kind of text an editor makes of it.
@@ -180,16 +209,16 @@ mod tests {
             .collect();
         write(&utf16, 5);
         let mut files = files.clone();
-        assert_eq!(files.new_settings().unwrap().0.brain.scroll_speed, 3.0);
+        assert_eq!(files.new_settings().unwrap().0.usual.brain.scroll_speed, 3.0);
         let the_other: Vec<u8> = [0xFE, 0xFF]
             .into_iter()
             .chain("scroll speed = 4".encode_utf16().flat_map(u16::to_be_bytes))
             .collect();
         write(&the_other, 7);
-        assert_eq!(files.new_settings().unwrap().0.brain.scroll_speed, 4.0);
+        assert_eq!(files.new_settings().unwrap().0.usual.brain.scroll_speed, 4.0);
         write(&[0x80, 0xFE, 0x00, 0x9F], 10);
         let (settings, complaint) = files.new_settings().unwrap();
-        assert_eq!(settings.brain.scroll_speed, 4.0, "garbage changes nothing");
+        assert_eq!(settings.usual.brain.scroll_speed, 4.0, "garbage changes nothing");
         assert!(complaint.is_some());
         write(b"rumble = maybe", 15);
 
@@ -199,6 +228,17 @@ mod tests {
         assert_eq!(files.new_settings(), None);
         drop(held);
         assert!(files.new_settings().is_some(), "it is read as soon as that works");
+
+        // What was learned comes and goes.
+        assert!(files.habits().is_empty());
+        let learned = Habits::from_text("habits 1\npushes 0.5 0 0 0 0 0\nprogram a\noften b 2\n").unwrap();
+        files.keep_habits(&learned).unwrap();
+        assert_eq!(files.habits(), learned);
+        files.keep_habits(&Habits::default()).unwrap();
+        files.keep_habits(&Habits::default()).unwrap();
+        assert!(!files.learned().exists());
+        fs::write(files.learned(), "garbage").unwrap();
+        assert!(files.habits().is_empty());
 
         // A second start leaves the person's settings alone.
         drop(Files::at(folder.clone()));

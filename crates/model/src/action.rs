@@ -49,11 +49,23 @@ pub enum PcKey {
     Period,
     H,
     W,
+    Backspace,
+    C,
+    D,
+    T,
+    V,
+    Z,
+    F5,
+    F11,
+    NextTrack,
+    PreviousTrack,
+    Forward,
+    F,
 }
 
 impl PcKey {
     /// Every key, in the order of their numbers.
-    pub const ALL: [Self; 23] = [
+    pub const ALL: [Self; 35] = [
         Self::MouseLeft,
         Self::MouseRight,
         Self::MouseMiddle,
@@ -77,6 +89,18 @@ impl PcKey {
         Self::Period,
         Self::H,
         Self::W,
+        Self::Backspace,
+        Self::C,
+        Self::D,
+        Self::T,
+        Self::V,
+        Self::Z,
+        Self::F5,
+        Self::F11,
+        Self::NextTrack,
+        Self::PreviousTrack,
+        Self::Forward,
+        Self::F,
     ];
 }
 
@@ -100,6 +124,10 @@ mod tests {
         for (i, key) in PcKey::ALL.into_iter().enumerate() {
             assert_eq!(key as usize, i, "{key:?}");
         }
-        assert_eq!(PcKey::W as usize + 1, PcKey::ALL.len(), "a new last key belongs in the list too");
+        assert_eq!(
+            PcKey::F as usize + 1,
+            PcKey::ALL.len(),
+            "a new last key belongs in the list too"
+        );
     }
 }

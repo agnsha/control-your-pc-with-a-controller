@@ -1,4 +1,5 @@
 use super::*;
+use crate::layout::Does;
 use model::{TargetKind, TextEdit};
 use motion::Motion;
 use pretend::PadScript;
@@ -51,6 +52,15 @@ impl Pc {
         pc
     }
 
+    /// The top button opens the app's own keyboard, as somebody can choose.
+    fn that_types(pad: PadAbilities) -> Self {
+        let mut pc = Self::with(pad);
+        let mut wishes = Preferences::default();
+        wishes.layout.set(Button::Top, Does::Keyboard);
+        pc.brain.set_preferences(wishes);
+        pc
+    }
+
     fn tell(&mut self, news: News) -> &mut Self {
         let decision = self.brain.happened(news);
         self.apply(decision);
@@ -61,7 +71,7 @@ impl Pc {
         write(&mut self.script);
         for record in self.script.take() {
             let tilted = record.motion.map_or(Vec2::ZERO, |m| self.motion.step(&m, record.time_us));
-            let desk = Desk { pointer: self.pointer, screen: SCREEN, targets: &self.targets };
+            let desk = Desk { pointer: self.pointer, screen: SCREEN, targets: &self.targets, program: 0 };
             let decision = self.brain.step(&record, tilted, &desk);
             self.apply(decision);
         }
@@ -127,7 +137,7 @@ fn each_button_does_what_the_plan_says_while_moving() {
 fn options_presses_the_windows_key_alone_when_let_go() {
     let mut pc = Pc::with(SONY);
     let record = |buttons| PadRecord { buttons, ..PadRecord::at_rest(model::PadId(1), 90_000_000) };
-    let desk = Desk { pointer: Vec2::ZERO, screen: SCREEN, targets: &[] };
+    let desk = Desk { pointer: Vec2::ZERO, screen: SCREEN, targets: &[], program: 0 };
     let down = pc.brain.step(&record(ButtonSet::EMPTY.with(Button::Options)), Vec2::ZERO, &desk);
     assert_eq!(down.actions, []);
     let up = pc.brain.step(&record(ButtonSet::EMPTY), Vec2::ZERO, &desk);
@@ -145,7 +155,7 @@ fn holding_the_right_button_goes_back_once_instead_of_esc() {
 fn pulling_the_trigger_and_moving_drags_without_jumping() {
     let mut pc = Pc::with(SONY);
     let far = Area::new(900.0, 480.0, 960.0, 520.0);
-    pc.targets = vec![Target { area: far, kind: TargetKind::Click }];
+    pc.targets = vec![Target::new(far, TargetKind::Click)];
     pc.play(|s| s.pull_right());
     assert_eq!(pc.held.iter().collect::<Vec<_>>(), [&PcKey::MouseLeft]);
     pc.play(|s| s.sticks(Vec2::ZERO, Vec2::new(1.0, 0.0)).wait_ms(40).sticks(Vec2::ZERO, Vec2::ZERO));
@@ -158,7 +168,7 @@ fn pulling_the_trigger_and_moving_drags_without_jumping() {
 fn a_flick_lands_on_a_button_and_a_click_then_hits_it() {
     let mut pc = Pc::with(SONY);
     let target = Area::new(880.0, 485.0, 960.0, 515.0);
-    pc.targets = vec![Target { area: target, kind: TargetKind::Click }];
+    pc.targets = vec![Target::new(target, TargetKind::Click)];
     // Clicked while the pointer is still gliding.
     pc.play(|s| {
         s.sticks(Vec2::ZERO, Vec2::new(1.0, 0.0)).sticks(Vec2::ZERO, Vec2::ZERO).down(Button::Bottom)
@@ -277,7 +287,7 @@ fn sliding_on_the_touchpad_turns_the_volume_in_quick_actions() {
 
 #[test]
 fn the_keyboard_opens_types_and_closes() {
-    let mut pc = Pc::with(SONY);
+    let mut pc = Pc::that_types(SONY);
     assert_eq!(pc.brain.keyboard(), None);
     pc.play(|s| s.down(Button::Top));
     assert_eq!(pc.brain.mode(), Mode::Typing);
@@ -293,7 +303,7 @@ fn the_keyboard_opens_types_and_closes() {
 
 #[test]
 fn typing_follows_whatever_the_hands_use() {
-    let mut pc = Pc::with(SONY);
+    let mut pc = Pc::that_types(SONY);
     pc.play(|s| s.tap(Button::Top));
     let lit = |pc: &Pc| pc.brain.keyboard().unwrap().lit.len();
     assert_eq!(lit(&pc), 1, "a gyro pad starts with one pointer");
@@ -309,14 +319,14 @@ fn typing_follows_whatever_the_hands_use() {
 
 #[test]
 fn a_pad_without_a_gyro_types_with_two_sticks() {
-    let mut pc = Pc::with(PadAbilities::default());
+    let mut pc = Pc::that_types(PadAbilities::default());
     pc.play(|s| s.tap(Button::Top).pull_right().release_right());
     assert_eq!(pc.text, "k");
 }
 
 #[test]
 fn typing_has_its_own_extras() {
-    let mut pc = Pc::with(SONY);
+    let mut pc = Pc::that_types(SONY);
     pc.play(|s| s.tap(Button::Top));
     assert_eq!(pc.pressed(|s| s.tap(Button::LeftStick)), ["Windows+Period"]);
     assert_eq!(pc.pressed(|s| s.tap(Button::Share)), ["Windows+H"]);
@@ -325,7 +335,7 @@ fn typing_has_its_own_extras() {
 
 #[test]
 fn after_moving_the_cursor_no_guess_replaces_what_stood_there() {
-    let mut pc = Pc::with(SONY);
+    let mut pc = Pc::that_types(SONY);
     let offer = |pc: &mut Pc| {
         let id = pc.asks.last().unwrap().id;
         let decision = pc.brain.answer(Guess { id, words: vec!["hello".into()], next: None });
@@ -342,7 +352,7 @@ fn after_moving_the_cursor_no_guess_replaces_what_stood_there() {
 
 #[test]
 fn another_window_in_front_drops_the_half_made_word() {
-    let mut pc = Pc::with(SONY);
+    let mut pc = Pc::that_types(SONY);
     pc.play(|s| s.tap(Button::Top).pull_right().aim_by(Vec2::new(12.0, 0.0), 300));
     pc.asks.clear();
     pc.tell(News::OtherWindow);
@@ -353,7 +363,7 @@ fn another_window_in_front_drops_the_half_made_word() {
 
 #[test]
 fn share_and_options_held_for_a_second_switch_everything_off_and_on() {
-    let mut pc = Pc::with(SONY);
+    let mut pc = Pc::that_types(SONY);
     let hold = |pc: &mut Pc, ms: u64| {
         pc.play(|s| {
             s.down(Button::Share).down(Button::Options).wait_ms(ms).up(Button::Options).up(Button::Share)
@@ -379,7 +389,7 @@ fn share_and_options_held_for_a_second_switch_everything_off_and_on() {
 
 #[test]
 fn it_stays_off_until_every_reason_is_gone() {
-    let mut pc = Pc::with(SONY);
+    let mut pc = Pc::that_types(SONY);
     pc.tell(News::Game(true));
     assert_eq!(pc.brain.mode(), Mode::Off(OffReason::Game));
     pc.tell(News::PadLost);
@@ -396,7 +406,7 @@ fn it_stays_off_until_every_reason_is_gone() {
 
 #[test]
 fn the_person_can_switch_it_on_in_a_game() {
-    let mut pc = Pc::with(SONY);
+    let mut pc = Pc::that_types(SONY);
     pc.tell(News::Game(true));
     let hold = |s: &mut PadScript| {
         s.down(Button::Share).down(Button::Options).wait_ms(1_100).up(Button::Options).up(Button::Share);
@@ -416,7 +426,7 @@ fn the_person_can_switch_it_on_in_a_game() {
 #[test]
 fn speeds_can_be_set() {
     let run = |speed: f32| {
-        let mut pc = Pc::with(PadAbilities::default());
+        let mut pc = Pc::that_types(PadAbilities::default());
         pc.brain.set_preferences(Preferences {
             pointer_speed: speed,
             scroll_speed: speed,
@@ -434,7 +444,7 @@ fn speeds_can_be_set() {
 
 #[test]
 fn buttons_held_when_the_pad_comes_back_are_not_new_presses() {
-    let mut pc = Pc::with(SONY);
+    let mut pc = Pc::that_types(SONY);
     pc.play(|s| s.down(Button::Bottom));
     pc.tell(News::PadLost);
     assert!(pc.held.is_empty());
@@ -447,7 +457,7 @@ fn buttons_held_when_the_pad_comes_back_are_not_new_presses() {
 
 #[test]
 fn another_controller_taking_over_lets_go_of_everything() {
-    let mut pc = Pc::with(SONY);
+    let mut pc = Pc::that_types(SONY);
     pc.play(|s| s.pull_right());
     pc.tell(News::PadBack(PadAbilities::default()));
     assert!(pc.held.is_empty());
@@ -455,7 +465,7 @@ fn another_controller_taking_over_lets_go_of_everything() {
 
 #[test]
 fn the_light_shows_the_mode() {
-    let mut pc = Pc::with(SONY);
+    let mut pc = Pc::that_types(SONY);
     pc.lights.clear();
     pc.play(|s| s.tap(Button::Top).tap(Button::Right).down(Button::L1).up(Button::L1));
     let lights: Vec<&Feel> = pc.lights.iter().filter(|f| matches!(f, Feel::Light(..))).collect();
@@ -465,8 +475,8 @@ fn the_light_shows_the_mode() {
 
 #[test]
 fn a_gap_in_the_signal_never_makes_the_pointer_jump() {
-    let mut pc = Pc::with(SONY);
-    let desk = Desk { pointer: Vec2::ZERO, screen: SCREEN, targets: &[] };
+    let mut pc = Pc::that_types(SONY);
+    let desk = Desk { pointer: Vec2::ZERO, screen: SCREEN, targets: &[], program: 0 };
     let push = |time_us| PadRecord {
         right_stick: Vec2::new(1.0, 0.0),
         ..PadRecord::at_rest(model::PadId(1), time_us)
@@ -478,7 +488,7 @@ fn a_gap_in_the_signal_never_makes_the_pointer_jump() {
 
 #[test]
 fn letting_go_of_a_button_in_another_mode_does_nothing() {
-    let mut pc = Pc::with(SONY);
+    let mut pc = Pc::that_types(SONY);
     // Options goes down while typing and comes up after the keyboard closed.
     pc.play(|s| s.tap(Button::Top).down(Button::Options).tap(Button::Right));
     assert_eq!(pc.pressed(|s| s.up(Button::Options)), Vec::<String>::new());
@@ -489,6 +499,7 @@ fn letting_go_of_a_button_in_another_mode_does_nothing() {
 #[test]
 fn a_stick_still_pushed_after_quick_actions_waits_for_a_rest() {
     let mut pc = Pc::with(SONY);
+    pc.brain.set_preferences(Preferences { swipes: false, ..Preferences::default() });
     let up = Vec2::new(0.0, -1.0);
     pc.play(|s| s.down(Button::L1).sticks(Vec2::new(1.0, 0.3), up).wait_ms(100));
     let (pointer, wheel) = (pc.pointer, pc.wheel);
@@ -501,6 +512,7 @@ fn a_stick_still_pushed_after_quick_actions_waits_for_a_rest() {
 #[test]
 fn a_stick_pushed_before_quick_actions_waits_too() {
     let mut pc = Pc::with(SONY);
+    pc.brain.set_preferences(Preferences { swipes: false, ..Preferences::default() });
     let keys = pc
         .pressed(|s| s.sticks(Vec2::ZERO, Vec2::new(0.0, -1.0)).down(Button::L1).wait_ms(500).up(Button::L1));
     assert_eq!(keys, Vec::<String>::new(), "moving the pointer up is not turning the volume up");
@@ -508,7 +520,7 @@ fn a_stick_pushed_before_quick_actions_waits_too() {
 
 #[test]
 fn an_arrow_still_held_after_quick_actions_waits_for_a_new_press() {
-    let mut pc = Pc::with(SONY);
+    let mut pc = Pc::that_types(SONY);
     pc.play(|s| s.down(Button::L1).down(Button::DpadLeft));
     let keys = pc.pressed(|s| s.up(Button::L1).wait_ms(900).up(Button::DpadLeft));
     assert_eq!(keys, Vec::<String>::new());
@@ -517,7 +529,7 @@ fn an_arrow_still_held_after_quick_actions_waits_for_a_new_press() {
 
 #[test]
 fn the_second_finger_goes_on_when_the_first_is_lifted() {
-    let mut pc = Pc::with(SONY);
+    let mut pc = Pc::that_types(SONY);
     let (a, b) = (Vec2::new(0.2, 0.5), Vec2::new(0.7, 0.5));
     pc.play(|s| s.fingers(Some(a), Some(b)).fingers(None, Some(b)));
     let from = pc.pointer.x;
@@ -527,7 +539,7 @@ fn the_second_finger_goes_on_when_the_first_is_lifted() {
 
 #[test]
 fn lifting_one_of_two_fingers_does_not_turn_the_volume() {
-    let mut pc = Pc::with(SONY);
+    let mut pc = Pc::that_types(SONY);
     pc.play(|s| s.down(Button::L1));
     pc.log.clear();
     let other = Some(Vec2::new(0.9, 0.5));
@@ -537,9 +549,215 @@ fn lifting_one_of_two_fingers_does_not_turn_the_volume() {
 
 #[test]
 fn a_pad_that_comes_back_with_both_buttons_held_is_not_switched_off() {
-    let mut pc = Pc::with(SONY);
+    let mut pc = Pc::that_types(SONY);
     pc.play(|s| s.down(Button::Share).down(Button::Options));
     pc.tell(News::PadLost).tell(News::PadBack(SONY));
     pc.play(|s| s.wait_ms(1_500));
     assert_eq!(pc.brain.mode(), Mode::Moving);
+}
+
+#[test]
+fn one_button_starts_and_stops_windows_voice_typing() {
+    let mut pc = Pc::with(SONY);
+    assert_eq!(pc.pressed(|s| s.tap(Button::Top)), ["Windows+H"]);
+    assert_eq!(pc.brain.mode(), Mode::Writing { listening: true });
+    let pointer = pc.pointer;
+    let keys = pc.pressed(|s| s.tap(Button::Left).tap(Button::R1).tap(Button::Bottom).tap(Button::DpadLeft));
+    assert_eq!(keys, ["Backspace", "Enter", "MouseLeft", "Left"], "the text can be put right on the way");
+    pc.play(|s| s.sticks(Vec2::ZERO, Vec2::new(1.0, 0.0)).wait_ms(400).sticks(Vec2::ZERO, Vec2::ZERO));
+    assert!(pc.pointer.x > pointer.x, "the pointer still moves");
+    assert_eq!(pc.pressed(|s| s.tap(Button::Top)), ["Windows+H"]);
+    assert_eq!(pc.brain.mode(), Mode::Writing { listening: false });
+    assert_eq!(
+        pc.pressed(|s| s.down(Button::Left).wait_ms(700).up(Button::Left)).len(),
+        8,
+        "erasing repeats"
+    );
+    pc.play(|s| s.wait_ms(11_000));
+    assert_eq!(pc.brain.mode(), Mode::Moving, "it closes by itself");
+    assert_eq!(pc.pressed(|s| s.tap(Button::Left)), ["MouseRight"]);
+}
+
+#[test]
+fn leaving_never_leaves_windows_listening() {
+    let quit: [fn(&mut Pc); 4] = [
+        |pc| _ = pc.play(|s| s.tap(Button::Right)),
+        |pc| _ = pc.play(|s| s.down(Button::L1)),
+        |pc| _ = pc.tell(News::OffOrOn),
+        |pc| _ = pc.tell(News::PadLost),
+    ];
+    for quit in quit {
+        let mut pc = Pc::with(SONY);
+        pc.play(|s| s.tap(Button::Top).wait_ms(30_000));
+        assert_eq!(pc.brain.mode(), Mode::Writing { listening: true }, "a long pause is no reason");
+        pc.log.clear();
+        quit(&mut pc);
+        assert_eq!(pc.log, ["Windows+H"]);
+        assert_ne!(pc.brain.mode(), Mode::Writing { listening: true });
+        assert!(pc.held.is_empty());
+    }
+    // It may also have stopped by itself.
+    let mut pc = Pc::with(SONY);
+    pc.play(|s| s.tap(Button::Top)).tell(News::Listening(false));
+    assert_eq!(pc.pressed(|s| s.tap(Button::Right)), Vec::<String>::new(), "that is not Esc either");
+}
+
+fn flick(pc: &mut Pc, y: f32) {
+    pc.play(|s| s.sticks(Vec2::ZERO, Vec2::new(0.0, y)).sticks(Vec2::ZERO, Vec2::ZERO).wait_ms(30));
+}
+
+#[test]
+fn very_fast_flicks_open_the_windows_and_the_taskbar() {
+    for (y, opened, row) in [(-1.0, "Tab+Windows", Row::Windows), (1.0, "Windows+T", Row::Taskbar)] {
+        let mut pc = Pc::with(SONY);
+        pc.log.clear();
+        flick(&mut pc, y);
+        assert_eq!(pc.log, [opened]);
+        assert_eq!(pc.brain.mode(), Mode::Picking(row));
+        // It brings its own window to the front.
+        pc.tell(News::OtherWindow);
+        let at = pc.pointer;
+        let right = Vec2::new(1.0, 0.0);
+        let keys = pc.pressed(|s| {
+            s.sticks(Vec2::ZERO, right)
+                .sticks(Vec2::ZERO, Vec2::ZERO)
+                .tap(Button::DpadLeft)
+                .tap(Button::Bottom)
+        });
+        assert_eq!(keys, ["Right", "Left", "Enter"]);
+        assert_eq!(pc.pointer, at, "the pointer stays");
+        assert_eq!(pc.brain.mode(), Mode::Moving);
+    }
+}
+
+#[test]
+fn a_row_closes_with_the_right_button_by_itself_or_after_a_real_click() {
+    let mut pc = Pc::with(SONY);
+    flick(&mut pc, 1.0);
+    assert_eq!(pc.pressed(|s| s.tap(Button::Right)), ["Escape"]);
+    assert_eq!(pc.brain.mode(), Mode::Moving);
+    flick(&mut pc, 1.0);
+    assert_eq!(pc.pressed(|s| s.wait_ms(9_000)), Vec::<String>::new());
+    assert_eq!(pc.brain.mode(), Mode::Moving);
+    flick(&mut pc, 1.0);
+    pc.play(|s| s.wait_ms(1_500)).tell(News::OtherWindow);
+    assert_eq!(pc.brain.mode(), Mode::Moving);
+}
+
+#[test]
+fn very_fast_flicks_can_be_switched_off() {
+    let mut pc = Pc::with(SONY);
+    pc.brain.set_preferences(Preferences { swipes: false, ..Preferences::default() });
+    pc.log.clear();
+    flick(&mut pc, 1.0);
+    assert_eq!((pc.log.len(), pc.brain.mode()), (0, Mode::Moving));
+}
+
+#[test]
+fn every_button_can_do_everything_and_lets_go_again() {
+    for button in Layout::BUTTONS {
+        for does in Does::ALL {
+            let mut pc = Pc::with(SONY);
+            let mut wishes = Preferences::default();
+            wishes.layout.set(button, does);
+            pc.brain.set_preferences(wishes);
+            let keys = pc.pressed(|s| s.tap(button).wait_ms(50));
+            let quiet = matches!(does, Does::Nothing | Does::Middle | Does::Keyboard);
+            // The log leaves out the Windows key when it is alone.
+            let quiet = quiet || does == Does::StartMenu;
+            assert_eq!(keys.is_empty(), quiet, "{button:?} {does:?} {keys:?}");
+            assert!(pc.held.is_empty(), "{button:?} {does:?} left {:?} down", pc.held);
+        }
+    }
+}
+
+#[test]
+fn the_right_stick_skips_tracks_in_quick_actions() {
+    let mut pc = Pc::with(SONY);
+    pc.play(|s| s.down(Button::L1));
+    let keys = pc.pressed(|s| {
+        s.sticks(Vec2::ZERO, Vec2::new(1.0, 0.2)).wait_ms(100).sticks(Vec2::ZERO, Vec2::ZERO);
+        s.sticks(Vec2::ZERO, Vec2::new(-1.0, 0.0)).wait_ms(100).sticks(Vec2::ZERO, Vec2::ZERO)
+    });
+    assert_eq!(keys, ["NextTrack", "PreviousTrack"]);
+}
+
+#[test]
+fn clicks_teach_it_where_the_person_goes() {
+    let mut pc = Pc::with(SONY);
+    pc.targets = vec![Target::new(Area::new(900.0, 480.0, 980.0, 520.0), TargetKind::Click)];
+    assert!(pc.brain.habits().is_empty());
+    pc.play(|s| s.sticks(Vec2::ZERO, Vec2::new(1.0, 0.0)).wait_ms(60).sticks(Vec2::ZERO, Vec2::ZERO));
+    assert_eq!(pc.brain.aim(), Some(pc.targets[0].area), "it can be shown");
+    pc.play(|s| s.wait_ms(200).tap(Button::Bottom));
+    assert!(!pc.brain.habits().is_empty());
+    pc.play(|s| s.wait_ms(2_000));
+    assert_eq!(pc.brain.aim(), None);
+}
+
+#[test]
+fn a_button_that_changes_while_it_is_held_still_lets_go() {
+    let mut pc = Pc::with(SONY);
+    pc.play(|s| s.down(Button::Left));
+    assert_eq!(pc.held, BTreeSet::from([PcKey::MouseRight]));
+    let mut wishes = Preferences::default();
+    wishes.layout.set(Button::Left, Does::Copy);
+    pc.brain.set_preferences(wishes);
+    pc.play(|s| s.up(Button::Left));
+    assert!(pc.held.is_empty());
+}
+
+/// Moves both fingers in a straight line, over `ms`.
+fn fingers(pc: &mut Pc, from: [Vec2; 2], to: [Vec2; 2], ms: u64) {
+    let steps = (ms / 4).max(1);
+    let start = pc.brain.before.unwrap().time_us;
+    for i in 0..=steps + 1 {
+        let along = i.min(steps) as f32 / steps as f32;
+        let touch = |k: usize| Some(model::Touch { at: from[k].lerp(to[k], along) });
+        let touches = if i > steps { [None, None] } else { [touch(0), touch(1)] };
+        let time_us = start + (i + 1) * 4_000;
+        let record = PadRecord { touches, ..PadRecord::at_rest(model::PadId(1), time_us) };
+        let desk = Desk { pointer: pc.pointer, screen: SCREEN, targets: &[], program: 0 };
+        let decision = pc.brain.step(&record, Vec2::ZERO, &desk);
+        pc.apply(decision);
+    }
+}
+
+#[test]
+fn two_fingers_scroll_zoom_and_go_back_and_forward() {
+    let at = |x: f32, y: f32| Vec2::new(x, y);
+    let apart = [at(0.4, 0.5), at(0.6, 0.5)];
+    let mut pc = Pc::with(SONY);
+    fingers(&mut pc, apart, [at(0.4, 0.2), at(0.6, 0.2)], 300);
+    assert!(pc.wheel.y > 2.0, "pushing the page up shows what is below: {:?}", pc.wheel);
+
+    let mut pc = Pc::with(SONY);
+    fingers(&mut pc, apart, [at(0.25, 0.5), at(0.75, 0.5)], 300);
+    assert_eq!(pc.wheel, Vec2::new(0.0, -5.0), "apart is larger");
+    let mut pc = Pc::with(SONY);
+    fingers(&mut pc, [at(0.2, 0.5), at(0.8, 0.5)], [at(0.35, 0.5), at(0.65, 0.5)], 300);
+    assert!((4.0..=6.0).contains(&pc.wheel.y), "together is smaller: {:?}", pc.wheel);
+
+    for (by, wanted) in [(0.35, "Back"), (-0.35, "Forward")] {
+        let mut pc = Pc::with(SONY);
+        fingers(&mut pc, apart, [at(0.4 + by, 0.5), at(0.6 + by, 0.5)], 150);
+        assert_eq!(pc.log, [wanted]);
+        assert_eq!(pc.wheel, Vec2::ZERO);
+        // The same way but slowly is scrolling sideways.
+        let mut pc = Pc::with(SONY);
+        fingers(&mut pc, apart, [at(0.4 + by, 0.5), at(0.6 + by, 0.5)], 900);
+        assert!(pc.log.is_empty() && pc.wheel.x != 0.0);
+    }
+}
+
+#[test]
+fn the_layout_for_videos_leaves_the_trigger_and_other_buttons_alone() {
+    let mut pc = Pc::with(SONY);
+    let layout = Layout::default().for_video();
+    pc.brain.set_preferences(Preferences { layout, ..Preferences::default() });
+    let keys = pc.pressed(|s| {
+        s.tap(Button::Bottom).tap(Button::Left).tap(Button::DpadRight).tap(Button::Right);
+        s.pull_right().release_right()
+    });
+    assert_eq!(keys, ["PlayPause", "F", "Right", "Escape", "MouseLeft"]);
 }

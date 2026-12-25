@@ -137,7 +137,7 @@ mod tests {
     impl Look for Slow {
         fn look(&mut self, screen: Area) -> Vec<Target> {
             self.0.recv().unwrap();
-            vec![Target { area: screen, kind: TargetKind::Click }]
+            vec![Target::new(screen, TargetKind::Click)]
         }
     }
 

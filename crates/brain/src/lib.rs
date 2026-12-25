@@ -6,13 +6,18 @@
 mod aim;
 #[allow(clippy::module_inception)]
 mod brain;
+mod habits;
+mod layout;
 mod lock_on;
+mod meant;
 mod moving;
 mod repeat;
 mod text;
 mod trigger;
 mod typist;
 
-pub use brain::{Brain, Decision, Desk, Mode, News, OffReason, Preferences};
+pub use brain::{Brain, Decision, Desk, Mode, News, OffReason, Preferences, Row};
+pub use habits::Habits;
+pub use layout::{Does, Layout};
 pub use text::{Offers, Shift, Slot};
 pub use typist::{Method, Output, Typist, View};

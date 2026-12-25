@@ -1,10 +1,12 @@
 //! The settings file: plain text, one setting a line.
 
-use brain::Preferences;
+use brain::{Does, Layout, Preferences};
+use model::Button;
 use model::tuning::typing;
+use std::collections::BTreeMap;
 use support::Flip;
 
-/// What the person can change.
+/// What counts at this moment, in the program that is in front.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Settings {
     /// Speeds, and whether the pointer locks on.
@@ -15,79 +17,229 @@ pub struct Settings {
     pub rumble: bool,
     /// Switch off by itself while a game is in front.
     pub leave_games_alone: bool,
+    /// A thin frame around the thing the pointer goes to.
+    pub frame: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { brain: Preferences::default(), flip: Flip::Off, rumble: true, leave_games_alone: true }
+        Self {
+            brain: Preferences::default(),
+            flip: Flip::Off,
+            rumble: true,
+            leave_games_alone: true,
+            frame: true,
+        }
     }
 }
 
-/// Slowest and fastest that can be set, times the usual speed.
-const SPEEDS: std::ops::RangeInclusive<f32> = 0.2..=5.0;
+/// Everything the person has set.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Choices {
+    /// What counts everywhere.
+    pub usual: Settings,
+    /// What is different in some programs, by the name of their file.
+    pub programs: BTreeMap<String, Own>,
+}
 
-impl Settings {
+/// What is different in one program.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Own {
+    /// Locking on to buttons.
+    pub lock_on: Option<bool>,
+    /// Buttons that do something else here.
+    pub buttons: Vec<(Button, Does)>,
+}
+
+/// Slowest and fastest that can be set, times the usual speed.
+pub const SPEEDS: std::ops::RangeInclusive<f32> = 0.2..=5.0;
+/// Least and most that can be set, in percent.
+pub const PERCENT: std::ops::RangeInclusive<f32> = 0.0..=100.0;
+/// Programs that can have their own settings.
+const PROGRAMS: usize = 200;
+
+/// What a button is called in the file, whatever is printed on it.
+const fn place(button: Button) -> &'static str {
+    match button {
+        Button::Bottom => "bottom button",
+        Button::Right => "right button",
+        Button::Left => "left button",
+        Button::Top => "top button",
+        Button::R1 => "right shoulder",
+        Button::LeftStick => "left stick press",
+        Button::RightStick => "right stick press",
+        Button::Share => "share",
+        Button::Options => "options",
+        Button::L1
+        | Button::Home
+        | Button::Up
+        | Button::Down
+        | Button::DpadLeft
+        | Button::DpadRight
+        | Button::Touchpad
+        | Button::Mute => "",
+    }
+}
+
+fn button_at(name: &str) -> Option<Button> {
+    Layout::BUTTONS.into_iter().find(|b| place(*b) == name)
+}
+
+const fn on(yes: bool) -> &'static str {
+    if yes { "on" } else { "off" }
+}
+
+fn switch(value: &str) -> Option<bool> {
+    match value {
+        "on" => Some(true),
+        "off" => Some(false),
+        _ => None,
+    }
+}
+
+fn number(value: &str, allowed: std::ops::RangeInclusive<f32>) -> Option<f32> {
+    // Some languages write 1,5 for 1.5.
+    value.replace(',', ".").parse().ok().filter(|v| allowed.contains(v))
+}
+
+impl Choices {
+    /// What counts while this program is in front.
+    #[must_use]
+    pub fn within(&self, program: &str) -> Settings {
+        let mut settings = self.usual;
+        if let Some(own) = self.programs.get(program) {
+            settings.brain.lock_on = own.lock_on.unwrap_or(settings.brain.lock_on);
+            own.buttons.iter().for_each(|(button, does)| settings.brain.layout.set(*button, *does));
+        }
+        settings
+    }
+
+    /// Changes what a button does, everywhere or in one program.
+    pub fn set_button(&mut self, program: Option<&str>, button: Button, does: Does) {
+        let Some(program) = program else {
+            self.usual.brain.layout.set(button, does);
+            return;
+        };
+        let own = self.programs.entry(program.to_owned()).or_default();
+        own.buttons.retain(|(b, _)| *b != button);
+        // The same as everywhere is nothing of its own.
+        if self.usual.brain.layout.of(button) != does {
+            own.buttons.push((button, does));
+        }
+        if *own == Own::default() {
+            self.programs.remove(program);
+        }
+    }
+
     /// Writes the file.
     #[must_use]
-    pub fn to_text(self) -> String {
-        let on = |yes: bool| if yes { "on" } else { "off" };
-        [
-            "Settings of the controller app. Save this file and they count at once.".to_owned(),
+    pub fn to_text(&self) -> String {
+        let (all, brain) = (&self.usual, &self.usual.brain);
+        let percent = |share: f32| (share * 100.0).round();
+        let mut lines = vec![
+            "Settings of the controller app. The app's window changes them too.".to_owned(),
+            "Save this file and they count at once.".to_owned(),
             String::new(),
-            format!("lock on to buttons = {}", on(self.brain.lock_on)),
-            format!("pointer speed = {}", self.brain.pointer_speed),
-            format!("scroll speed = {}", self.brain.scroll_speed),
+            format!("lock on to buttons = {}", on(brain.lock_on)),
+            format!("frame around the button = {}", on(all.frame)),
+            format!("fast flicks up and down = {}", on(brain.swipes)),
             String::new(),
-            format!("The next one goes from 1 to {}.", typing::DEGREES_PER_KEY.len()),
-            format!("aim speed when typing = {}", self.brain.aim_speed + 1),
+            "From 0 to 100. More holds on more firmly.".to_owned(),
+            format!("stickiness = {}", percent(brain.stickiness)),
             String::new(),
+            "1 is the usual speed or distance, 2 is twice as much.".to_owned(),
+            format!("jump distance = {}", brain.reach),
+            format!("pointer speed = {}", brain.pointer_speed),
+            format!("scroll speed = {}", brain.scroll_speed),
+            String::new(),
+            format!("rumble = {}", on(all.rumble)),
+            format!("leave games alone = {}", on(all.leave_games_alone)),
+            String::new(),
+            "What the buttons do. Any of these:".to_owned(),
+        ];
+        let names: Vec<&str> = Does::ALL.iter().map(|d| d.name()).collect();
+        lines.extend(names.chunks(6).map(|some| format!("  {}", some.join("; "))));
+        lines.extend(brain.layout.each().map(|(b, does)| format!("{} = {}", place(b), does.name())));
+        lines.extend([
+            String::new(),
+            "For one program only, begin the line with its name, like \"in chrome.exe:\".".to_owned(),
+        ]);
+        for (program, own) in &self.programs {
+            lines.extend(own.lock_on.map(|yes| format!("in {program}: lock on to buttons = {}", on(yes))));
+            let buttons = own.buttons.iter();
+            lines.extend(buttons.map(|(b, does)| format!("in {program}: {} = {}", place(*b), does.name())));
+        }
+        lines.extend([
+            String::new(),
+            "Only for the app's own keyboard, if a button opens it.".to_owned(),
+            format!("The first one goes from 1 to {}.", typing::DEGREES_PER_KEY.len()),
+            format!("aim speed when typing = {}", brain.aim_speed + 1),
             "off, left-right, up-down or both:".to_owned(),
-            format!("flip aiming = {}", self.flip.name()),
+            format!("flip aiming = {}", all.flip.name()),
             String::new(),
-            format!("rumble = {}", on(self.rumble)),
-            format!("leave games alone = {}", on(self.leave_games_alone)),
-            String::new(),
-        ]
-        .join("\r\n")
+        ]);
+        lines.join("\r\n")
     }
 
     /// Reads the file. Lines without "=" are only words. Settings that are
     /// missing or make no sense keep their last good value, and the numbers of
-    /// wrong lines are returned.
+    /// wrong lines are returned. For single programs only what is there
+    /// counts.
     #[must_use]
-    pub fn from_text(text: &str, last_good: Self) -> (Self, Vec<usize>) {
-        let mut settings = last_good;
+    pub fn from_text(text: &str, last_good: &Self) -> (Self, Vec<usize>) {
+        let mut all = Self { usual: last_good.usual, programs: BTreeMap::new() };
         let wrong = text
             .to_lowercase()
             .lines()
             .enumerate()
             .filter_map(|(i, line)| line.split_once('=').map(|(name, value)| (i, name.trim(), value.trim())))
-            .filter(|(_, name, value)| settings.take(name, value).is_none())
+            .filter(|(_, name, value)| {
+                match name.strip_prefix("in ").and_then(|rest| rest.split_once(':')) {
+                    Some((program, name)) => all.take_own(program.trim(), name.trim(), value),
+                    None => all.usual.take(name, value),
+                }
+                .is_none()
+            })
             .map(|(i, ..)| i + 1)
             .collect();
-        (settings, wrong)
+        (all, wrong)
     }
 
+    fn take_own(&mut self, program: &str, name: &str, value: &str) -> Option<()> {
+        if program.is_empty() || (self.programs.len() >= PROGRAMS && !self.programs.contains_key(program)) {
+            return None;
+        }
+        if name == "lock on to buttons" {
+            let yes = switch(value)?;
+            self.programs.entry(program.to_owned()).or_default().lock_on = Some(yes);
+        } else {
+            let (button, does) = (button_at(name)?, Does::named(value)?);
+            let own = self.programs.entry(program.to_owned()).or_default();
+            own.buttons.retain(|(b, _)| *b != button);
+            own.buttons.push((button, does));
+        }
+        Some(())
+    }
+}
+
+impl Settings {
     fn take(&mut self, name: &str, value: &str) -> Option<()> {
-        let switch = || match value {
-            "on" => Some(true),
-            "off" => Some(false),
-            _ => None,
-        };
-        // Some languages write 1,5 for 1.5.
-        let speed = || value.replace(',', ".").parse().ok().filter(|v| SPEEDS.contains(v));
         match name {
-            "lock on to buttons" => self.brain.lock_on = switch()?,
-            "pointer speed" => self.brain.pointer_speed = speed()?,
-            "scroll speed" => self.brain.scroll_speed = speed()?,
+            "lock on to buttons" => self.brain.lock_on = switch(value)?,
+            "frame around the button" => self.frame = switch(value)?,
+            "fast flicks up and down" => self.brain.swipes = switch(value)?,
+            "stickiness" => self.brain.stickiness = number(value, PERCENT)? / 100.0,
+            "jump distance" => self.brain.reach = number(value, SPEEDS)?,
+            "pointer speed" => self.brain.pointer_speed = number(value, SPEEDS)?,
+            "scroll speed" => self.brain.scroll_speed = number(value, SPEEDS)?,
             "aim speed when typing" => {
                 let speeds = 1..=typing::DEGREES_PER_KEY.len();
                 self.brain.aim_speed = value.parse().ok().filter(|v| speeds.contains(v))? - 1;
             }
             "flip aiming" => self.flip = Flip::ALL.into_iter().find(|f| f.name() == value)?,
-            "rumble" => self.rumble = switch()?,
-            "leave games alone" => self.leave_games_alone = switch()?,
-            _ => return None,
+            "rumble" => self.rumble = switch(value)?,
+            "leave games alone" => self.leave_games_alone = switch(value)?,
+            _ => self.brain.layout.set(button_at(name)?, Does::named(value)?),
         }
         Some(())
     }
@@ -97,43 +249,97 @@ impl Settings {
 mod tests {
     use super::*;
 
+    fn read(text: &str) -> (Choices, Vec<usize>) {
+        Choices::from_text(text, &Choices::default())
+    }
+
     #[test]
     fn settings_read_back_as_they_were_written() {
-        let settings = Settings {
-            brain: Preferences { aim_speed: 4, lock_on: false, pointer_speed: 1.25, scroll_speed: 0.5 },
+        let mut layout = Layout::default();
+        layout.set(Button::Top, Does::Keyboard);
+        layout.set(Button::Share, Does::Nothing);
+        let usual = Settings {
+            brain: Preferences {
+                aim_speed: 4,
+                lock_on: false,
+                pointer_speed: 1.25,
+                scroll_speed: 0.5,
+                stickiness: 0.35,
+                reach: 1.5,
+                swipes: false,
+                layout,
+            },
             flip: Flip::Both,
             rumble: false,
             leave_games_alone: false,
+            frame: false,
         };
-        assert_eq!(Settings::from_text(&settings.to_text(), Settings::default()), (settings, vec![]));
+        let mut choices = Choices { usual, programs: BTreeMap::new() };
+        choices.set_button(Some("chrome.exe"), Button::Top, Does::Refresh);
+        choices.programs.insert("game.exe".into(), Own { lock_on: Some(true), buttons: vec![] });
+        assert_eq!(read(&choices.to_text()), (choices.clone(), vec![]));
         assert_eq!(
-            Settings::from_text(&Settings::default().to_text(), settings),
-            (Settings::default(), vec![])
+            Choices::from_text(&Choices::default().to_text(), &choices),
+            (Choices::default(), vec![]),
+            "programs that are gone from the file are gone"
         );
     }
 
     #[test]
+    fn the_file_of_the_version_before_still_counts() {
+        let text = "lock on to buttons = off\r\npointer speed = 1.5\r\nscroll speed = 1\r\n\r\n\
+            aim speed when typing = 3\r\nflip aiming = off\r\nrumble = on\r\nleave games alone = on\r\n";
+        let (choices, wrong) = read(text);
+        assert_eq!(wrong, Vec::<usize>::new());
+        assert!(!choices.usual.brain.lock_on);
+        assert_eq!(choices.usual.brain.layout, Layout::default(), "the top button now speaks");
+    }
+
+    #[test]
+    fn a_program_changes_only_what_is_its_own() {
+        let (choices, wrong) =
+            read("rumble = off\nIn Chrome.exe: Top button = Enter\nin chrome.exe: lock on to buttons = off");
+        assert_eq!(wrong, Vec::<usize>::new());
+        let there = choices.within("chrome.exe");
+        assert_eq!(there.brain.layout.of(Button::Top), Does::Enter);
+        assert_eq!(there.brain.layout.of(Button::Bottom), Does::Click);
+        assert!(!there.brain.lock_on && !there.rumble);
+        assert_eq!(choices.within("notepad.exe"), choices.usual);
+        assert_eq!(read("in : top button = enter\nin a.exe: top button = fly").1, [1, 2]);
+    }
+
+    #[test]
+    fn a_button_set_back_to_the_usual_leaves_nothing_behind() {
+        let mut choices = Choices::default();
+        choices.set_button(Some("a.exe"), Button::Top, Does::Enter);
+        assert_eq!(choices.programs.len(), 1);
+        choices.set_button(Some("a.exe"), Button::Top, Does::Speak);
+        assert_eq!(choices, Choices::default());
+        choices.set_button(None, Button::Top, Does::Enter);
+        assert_eq!(choices.within("a.exe").brain.layout.of(Button::Top), Does::Enter);
+    }
+
+    #[test]
     fn a_mistake_keeps_the_last_good_value() {
-        let slow = Settings {
-            brain: Preferences { pointer_speed: 0.5, ..Preferences::default() },
-            ..Settings::default()
-        };
-        assert_eq!(Settings::from_text("pointer speed = fast", slow), (slow, vec![1]));
-        assert_eq!(Settings::from_text("", slow), (slow, vec![]));
+        let mut slow = Choices::default();
+        slow.usual.brain.pointer_speed = 0.5;
+        assert_eq!(Choices::from_text("pointer speed = fast", &slow), (slow.clone(), vec![1]));
+        assert_eq!(Choices::from_text("", &slow), (slow, vec![]));
     }
 
     #[test]
     fn a_wrong_line_is_named_and_the_rest_still_counts() {
         let text = "hello\npointer speed = 900\nscroll speed = 1,5\nrumble = perhaps\naim speed when typing = 0\nx = 1";
-        let (settings, wrong) = Settings::from_text(text, Settings::default());
-        assert_eq!(settings.brain.scroll_speed, 1.5);
-        assert_eq!(settings, Settings { brain: settings.brain, ..Settings::default() });
+        let (choices, wrong) = read(text);
+        assert_eq!(choices.usual.brain.scroll_speed, 1.5);
+        let usual = Settings { brain: choices.usual.brain, ..Settings::default() };
+        assert_eq!(choices, Choices { usual, ..Choices::default() });
         assert_eq!(wrong, [2, 4, 5, 6]);
     }
 
     #[test]
     fn capital_letters_make_no_difference() {
-        let (settings, wrong) = Settings::from_text("Rumble = Off\nFLIP AIMING = Both", Settings::default());
-        assert_eq!((settings.rumble, settings.flip, wrong), (false, Flip::Both, vec![]));
+        let (choices, wrong) = read("Rumble = Off\nFLIP AIMING = Both");
+        assert_eq!((choices.usual.rumble, choices.usual.flip, wrong), (false, Flip::Both, vec![]));
     }
 }

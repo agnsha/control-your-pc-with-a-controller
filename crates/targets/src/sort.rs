@@ -50,7 +50,14 @@ pub fn worth_looking<Id: Copy>(front_to_back: &[Frame<Id>], screen: Area) -> Vec
 }
 
 /// Keeps what can be seen and clicked, cut to its window and the screen.
-pub fn tidy<Id: Copy>(found: &[Found], front_to_back: &[Frame<Id>], screen: Area) -> Vec<Target> {
+/// `front` is the place of the window in use. That is not always the first:
+/// the taskbar floats above it.
+pub fn tidy<Id: Copy>(
+    found: &[Found],
+    front_to_back: &[Frame<Id>],
+    front: usize,
+    screen: Area,
+) -> Vec<Target> {
     let mut targets: Vec<Target> = Vec::new();
     for thing in found {
         let Some(frame) = front_to_back.get(thing.window) else { continue };
@@ -68,7 +75,12 @@ pub fn tidy<Id: Copy>(found: &[Found], front_to_back: &[Frame<Id>], screen: Area
         if targets.last().is_some_and(|t| t.area == area) {
             continue;
         }
-        targets.push(Target { area, kind: thing.kind });
+        targets.push(Target {
+            area,
+            kind: thing.kind,
+            in_front: thing.window == front,
+            mark: Target::mark_of(thing.area, thing.kind, frame.area),
+        });
         if targets.len() == tune::MOST {
             break;
         }
@@ -117,16 +129,20 @@ mod tests {
             found(1, 20.0, 20.0, 80.0, 50.0),
             found(0, 250.0, 250.0, 300.0, 280.0),
         ];
-        let left: Vec<f32> = tidy(&things, &windows, SCREEN).iter().map(|t| t.area.min.x).collect();
+        let left: Vec<f32> = tidy(&things, &windows, 0, SCREEN).iter().map(|t| t.area.min.x).collect();
         assert_eq!(left, [20.0, 250.0]);
     }
 
     #[test]
     fn a_half_scrolled_line_is_cut_to_what_can_be_seen() {
         let windows = [frame(1, 0.0, 100.0, 500.0, 300.0)];
-        let line = tidy(&[found(0, 0.0, 280.0, 900.0, 330.0)], &windows, SCREEN);
+        let line = tidy(&[found(0, 0.0, 280.0, 900.0, 330.0)], &windows, 0, SCREEN);
         assert_eq!(line[0].area, Area::new(0.0, 280.0, 500.0, 300.0));
-        assert_eq!(tidy(&[found(0, 0.0, 297.0, 900.0, 330.0)], &windows, SCREEN), [], "too thin to aim at");
+        assert_eq!(
+            tidy(&[found(0, 0.0, 297.0, 900.0, 330.0)], &windows, 0, SCREEN),
+            [],
+            "too thin to aim at"
+        );
     }
 
     #[test]
@@ -139,9 +155,29 @@ mod tests {
             found(0, f32::NAN, 0.0, 50.0, 50.0),
             found(9, 100.0, 100.0, 200.0, 200.0),
         ];
-        let kept = tidy(&things, &windows, SCREEN);
+        let kept = tidy(&things, &windows, 0, SCREEN);
         assert_eq!(kept.first().map(|t| t.area), Some(Area::new(10.0, 10.0, 60.0, 40.0)));
         assert!(kept.iter().all(|t| t.area.min.is_finite() && SCREEN.contains(t.area.middle())), "{kept:?}");
         assert!(kept.len() <= 2);
+    }
+
+    #[test]
+    fn the_taskbar_above_the_window_in_use_does_not_count_as_in_front() {
+        let windows = [frame(1, 0.0, 760.0, 1000.0, 800.0), frame(2, 0.0, 0.0, 1000.0, 760.0)];
+        let things = [found(0, 0.0, 760.0, 40.0, 800.0), found(1, 100.0, 100.0, 200.0, 130.0)];
+        let in_front: Vec<bool> = tidy(&things, &windows, 1, SCREEN).iter().map(|t| t.in_front).collect();
+        assert_eq!(in_front, [false, true]);
+    }
+
+    #[test]
+    fn a_thing_keeps_its_mark_when_its_window_moves() {
+        let mark = |x: f32, y: f32| {
+            let windows = [frame(1, x, y, x + 500.0, y + 400.0)];
+            tidy(&[found(0, x + 60.0, y + 48.0, x + 160.0, y + 78.0)], &windows, 0, SCREEN)[0].mark
+        };
+        assert_eq!(mark(0.0, 0.0), mark(220.0, 130.0));
+        let windows = [frame(1, 0.0, 0.0, 500.0, 400.0)];
+        let other = tidy(&[found(0, 200.0, 48.0, 300.0, 78.0)], &windows, 0, SCREEN)[0].mark;
+        assert_ne!(mark(0.0, 0.0), other);
     }
 }

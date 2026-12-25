@@ -1,6 +1,6 @@
 //! Thousands of random readings: nothing may crash, get stuck or lose count.
 
-use brain::{Brain, Desk, Method, Mode, News, Output, Preferences, Typist};
+use brain::{Brain, Desk, Does, Layout, Method, Mode, News, Output, Preferences, Typist};
 use model::{
     Action, Area, ButtonSet, PadAbilities, PadId, PadRecord, PcKey, Target, TargetKind, TextEdit, Touch, Vec2,
 };
@@ -160,6 +160,7 @@ fn news() -> impl Strategy<Value = News> {
         any::<bool>().prop_map(News::Game),
         any::<bool>().prop_map(News::Locked),
         Just(News::OffOrOn),
+        any::<bool>().prop_map(News::Listening),
     ]
 }
 
@@ -173,6 +174,7 @@ struct Pc {
 
 impl Pc {
     fn apply(&mut self, actions: &[Action], mode: Mode, screen: Area) {
+        let mut let_go = false;
         for action in actions {
             let fine = match action {
                 Action::Down(key) => self.held.insert(*key),
@@ -196,7 +198,11 @@ impl Pc {
                 Action::Feel(_) => continue,
                 Action::Edit(_) => mode == Mode::Typing,
             };
-            let quiet = !matches!(mode, Mode::Off(_)) || matches!(action, Action::ReleaseAll);
+            // The last thing before it goes off may be to stop Windows from
+            // listening. After letting go of everything nothing may follow.
+            let ending = matches!(action, Action::Down(PcKey::Windows | PcKey::H) | Action::Up(_)) && !let_go;
+            let_go |= *action == Action::ReleaseAll;
+            let quiet = !matches!(mode, Mode::Off(_)) || *action == Action::ReleaseAll || ending;
             if !fine || !quiet {
                 self.wrong.get_or_insert(format!("{action:?} in {mode:?}"));
             }
@@ -212,14 +218,20 @@ proptest! {
         happenings in proptest::collection::vec(
             prop_oneof![9 => reading().prop_map(Ok), 1 => news().prop_map(Err)], 1..150),
         lock_on in any::<bool>(),
+        layout in proptest::collection::vec(0..Does::ALL.len(), 9),
+        usual in any::<bool>(),
         places in proptest::collection::vec((0.0..1800.0_f32, 0.0..1000.0_f32, 1.0..120.0_f32, 1.0..80.0_f32), 0..12),
     ) {
         let screen = Area::new(0.0, 0.0, 1920.0, 1080.0);
         let targets: Vec<Target> = places
             .into_iter()
-            .map(|(x, y, w, h)| Target { area: Area::new(x, y, x + w, y + h), kind: TargetKind::Click })
+            .map(|(x, y, w, h)| Target::new(Area::new(x, y, x + w, y + h), TargetKind::Click))
             .collect();
-        let mut brain = Brain::new(Preferences { lock_on, ..Preferences::default() });
+        let mut wishes = Preferences { lock_on, ..Preferences::default() };
+        for (button, does) in Layout::BUTTONS.into_iter().zip(layout).filter(|_| !usual) {
+            wishes.layout.set(button, Does::ALL[does]);
+        }
+        let mut brain = Brain::new(wishes);
         let mut pc = Pc::default();
         let mut time_us = 0;
         brain.happened(News::PadBack(PadAbilities { gyro: true, touchpad: true, ..PadAbilities::default() }));
@@ -228,7 +240,7 @@ proptest! {
                 Ok(Happening::Reading { mut record, moved }) => {
                     time_us += record.time_us;
                     record.time_us = time_us;
-                    let desk = Desk { pointer: pc.pointer, screen, targets: &targets };
+                    let desk = Desk { pointer: pc.pointer, screen, targets: &targets, program: 0 };
                     brain.step(&record, moved, &desk)
                 }
                 Ok(_) => continue,
@@ -239,7 +251,7 @@ proptest! {
             prop_assert!(!matches!(brain.mode(), Mode::Off(_)) || pc.held.is_empty(), "off, but holding keys");
         }
         // With the thumbs off the controller nothing can stay down.
-        let desk = Desk { pointer: pc.pointer, screen, targets: &targets };
+        let desk = Desk { pointer: pc.pointer, screen, targets: &targets, program: 0 };
         let rest = PadRecord::at_rest(PadId(1), time_us + 1);
         let decision = brain.step(&rest, Vec2::ZERO, &desk);
         pc.apply(&decision.actions, brain.mode(), screen);

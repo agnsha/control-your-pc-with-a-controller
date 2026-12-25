@@ -1,0 +1,256 @@
+//! What each button does. The person can change it, also for one program.
+
+use model::{Button, PcKey};
+
+/// Something a button can do.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[allow(missing_docs)] // `name` says what each of them is.
+pub enum Does {
+    Click,
+    RightClick,
+    MiddleClick,
+    Speak,
+    Enter,
+    Escape,
+    Erase,
+    Tab,
+    Copy,
+    Paste,
+    Undo,
+    Middle,
+    StartMenu,
+    Windows,
+    Taskbar,
+    Desktop,
+    Screenshot,
+    NextTab,
+    CloseTab,
+    Refresh,
+    FullScreen,
+    VideoFullScreen,
+    Back,
+    Forward,
+    PlayPause,
+    NextTrack,
+    PreviousTrack,
+    Keyboard,
+    Nothing,
+}
+
+/// What stands for what a button does, once it is known not to need more.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Way {
+    /// Down as long as the button is.
+    Hold(PcKey),
+    /// Pressed once, with others held around it.
+    Press(&'static [PcKey], PcKey),
+    /// Needs the rest of the brain.
+    Special,
+}
+
+impl Does {
+    /// All of them, in the order of the list to pick from.
+    pub const ALL: [Self; 29] = [
+        Self::Click,
+        Self::RightClick,
+        Self::MiddleClick,
+        Self::Speak,
+        Self::Enter,
+        Self::Escape,
+        Self::Erase,
+        Self::Tab,
+        Self::Copy,
+        Self::Paste,
+        Self::Undo,
+        Self::Middle,
+        Self::StartMenu,
+        Self::Windows,
+        Self::Taskbar,
+        Self::Desktop,
+        Self::Screenshot,
+        Self::NextTab,
+        Self::CloseTab,
+        Self::Refresh,
+        Self::FullScreen,
+        Self::VideoFullScreen,
+        Self::Back,
+        Self::Forward,
+        Self::PlayPause,
+        Self::NextTrack,
+        Self::PreviousTrack,
+        Self::Keyboard,
+        Self::Nothing,
+    ];
+
+    /// What it is called, in the window and in the settings file.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Click => "Click",
+            Self::RightClick => "Right click",
+            Self::MiddleClick => "Middle click",
+            Self::Speak => "Speak to type",
+            Self::Enter => "Enter",
+            Self::Escape => "Escape, hold for back",
+            Self::Erase => "Erase",
+            Self::Tab => "Tab",
+            Self::Copy => "Copy",
+            Self::Paste => "Paste",
+            Self::Undo => "Undo",
+            Self::Middle => "Pointer to the middle",
+            Self::StartMenu => "Start menu",
+            Self::Windows => "Open windows",
+            Self::Taskbar => "Taskbar",
+            Self::Desktop => "Show the desktop",
+            Self::Screenshot => "Screenshot",
+            Self::NextTab => "Next tab",
+            Self::CloseTab => "Close tab",
+            Self::Refresh => "Refresh",
+            Self::FullScreen => "Full screen",
+            Self::VideoFullScreen => "Video full screen",
+            Self::Back => "Back",
+            Self::Forward => "Forward",
+            Self::PlayPause => "Play or pause",
+            Self::NextTrack => "Next track",
+            Self::PreviousTrack => "Previous track",
+            Self::Keyboard => "Controller keyboard",
+            Self::Nothing => "Nothing",
+        }
+    }
+
+    /// Finds one by its name, in capital or small letters.
+    #[must_use]
+    pub fn named(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|d| d.name().eq_ignore_ascii_case(name))
+    }
+
+    pub(crate) const fn way(self) -> Way {
+        match self {
+            Self::Click => Way::Hold(PcKey::MouseLeft),
+            Self::RightClick => Way::Hold(PcKey::MouseRight),
+            Self::MiddleClick => Way::Hold(PcKey::MouseMiddle),
+            Self::Enter => Way::Press(&[], PcKey::Enter),
+            Self::Tab => Way::Press(&[], PcKey::Tab),
+            Self::Copy => Way::Press(&[PcKey::Ctrl], PcKey::C),
+            Self::Paste => Way::Press(&[PcKey::Ctrl], PcKey::V),
+            Self::Undo => Way::Press(&[PcKey::Ctrl], PcKey::Z),
+            Self::StartMenu => Way::Press(&[], PcKey::Windows),
+            Self::Desktop => Way::Press(&[PcKey::Windows], PcKey::D),
+            Self::Screenshot => Way::Press(&[PcKey::Windows], PcKey::PrintScreen),
+            Self::NextTab => Way::Press(&[PcKey::Ctrl], PcKey::Tab),
+            Self::CloseTab => Way::Press(&[PcKey::Ctrl], PcKey::W),
+            Self::Refresh => Way::Press(&[], PcKey::F5),
+            Self::FullScreen => Way::Press(&[], PcKey::F11),
+            // What video sites and most players use.
+            Self::VideoFullScreen => Way::Press(&[], PcKey::F),
+            Self::Back => Way::Press(&[], PcKey::Back),
+            Self::Forward => Way::Press(&[], PcKey::Forward),
+            Self::PlayPause => Way::Press(&[], PcKey::PlayPause),
+            Self::NextTrack => Way::Press(&[], PcKey::NextTrack),
+            Self::PreviousTrack => Way::Press(&[], PcKey::PreviousTrack),
+            Self::Speak
+            | Self::Escape
+            | Self::Erase
+            | Self::Middle
+            | Self::Windows
+            | Self::Taskbar
+            | Self::Keyboard
+            | Self::Nothing => Way::Special,
+        }
+    }
+}
+
+/// What the buttons do that can be changed. The triggers, L1 and the D-pad
+/// always do the same.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Layout([Does; 9]);
+
+impl Default for Layout {
+    fn default() -> Self {
+        Self([
+            Does::Click,
+            Does::Escape,
+            Does::RightClick,
+            Does::Speak,
+            Does::Enter,
+            Does::MiddleClick,
+            Does::Middle,
+            Does::Screenshot,
+            Does::StartMenu,
+        ])
+    }
+}
+
+impl Layout {
+    /// The buttons that can be changed.
+    pub const BUTTONS: [Button; 9] = [
+        Button::Bottom,
+        Button::Right,
+        Button::Left,
+        Button::Top,
+        Button::R1,
+        Button::LeftStick,
+        Button::RightStick,
+        Button::Share,
+        Button::Options,
+    ];
+
+    /// What a button does. `Nothing` for one that can't be changed.
+    #[must_use]
+    pub fn of(&self, button: Button) -> Does {
+        self.each().find_map(|(b, does)| (b == button).then_some(does)).unwrap_or(Does::Nothing)
+    }
+
+    /// Every button that can be changed, and what it does.
+    pub fn each(&self) -> impl Iterator<Item = (Button, Does)> {
+        Self::BUTTONS.into_iter().zip(self.0)
+    }
+
+    /// For a video that fills the screen. The right trigger still clicks.
+    #[must_use]
+    pub fn for_video(mut self) -> Self {
+        for (button, does) in [
+            (Button::Bottom, Does::PlayPause),
+            (Button::Left, Does::VideoFullScreen),
+            (Button::Right, Does::Escape),
+            (Button::R1, Does::NextTrack),
+        ] {
+            self.set(button, does);
+        }
+        self
+    }
+
+    /// Gives a button something else to do. Ignores one that can't be
+    /// changed.
+    pub fn set(&mut self, button: Button, does: Does) {
+        if let Some(place) = Self::BUTTONS.iter().position(|b| *b == button).and_then(|i| self.0.get_mut(i)) {
+            *place = does;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_name_finds_its_own_action() {
+        for (i, does) in Does::ALL.into_iter().enumerate() {
+            assert_eq!(does as usize, i, "{does:?} is in the wrong place of the list");
+            assert_eq!(Does::named(&does.name().to_lowercase()), Some(does));
+        }
+        assert_eq!(Does::Nothing as usize + 1, Does::ALL.len());
+        assert_eq!(Does::named("fly"), None);
+    }
+
+    #[test]
+    fn a_button_gets_what_it_was_given_and_the_others_keep_theirs() {
+        let mut layout = Layout::default();
+        layout.set(Button::Top, Does::Paste);
+        layout.set(Button::L1, Does::Paste);
+        assert_eq!(layout.of(Button::Top), Does::Paste);
+        assert_eq!(layout.of(Button::L1), Does::Nothing, "this one is not for changing");
+        let changed = layout.each().zip(Layout::default().each()).filter(|(a, b)| a != b).count();
+        assert_eq!(changed, 1);
+    }
+}

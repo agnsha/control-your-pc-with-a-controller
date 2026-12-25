@@ -1,6 +1,8 @@
 //! The modes, and what moves between them.
 
-use crate::moving::{Arrows, Moment, Moving, Quick, chord};
+use crate::habits::Habits;
+use crate::layout::Layout;
+use crate::moving::{Arrows, Asked, Moment, Moving, Pick, Picking, Quick, chord};
 use crate::trigger::{Edge, Trigger};
 use crate::typist::{Method, Output, Typist, View};
 use model::tuning::moving as tune;
@@ -16,6 +18,8 @@ pub struct Desk<'a> {
     pub screen: Area,
     /// Things worth pointing at. May be empty.
     pub targets: &'a [Target],
+    /// Tells the program in front from others. Zero when it isn't known.
+    pub program: u64,
 }
 
 /// Which mode the app is in.
@@ -29,6 +33,23 @@ pub enum Mode {
     Typing,
     /// Quick actions, while L1 is held.
     Quick,
+    /// Windows types what the person says. Moving goes on, and some buttons
+    /// help with the text.
+    Writing {
+        /// It should be hearing the person now.
+        listening: bool,
+    },
+    /// Going along a row to pick from.
+    Picking(Row),
+}
+
+/// Something to pick from, shown by Windows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Row {
+    /// All open windows.
+    Windows,
+    /// The apps on the taskbar.
+    Taskbar,
 }
 
 /// Why nothing is sent.
@@ -57,6 +78,8 @@ pub enum News {
     Game(bool),
     /// The PC was locked or sent to sleep, or came back.
     Locked(bool),
+    /// Windows began or stopped typing what it hears.
+    Listening(bool),
     /// The person asked for off, or for on again, from outside the controller.
     OffOrOn,
 }
@@ -72,6 +95,14 @@ pub struct Preferences {
     pub pointer_speed: f32,
     /// Times the usual speed of scrolling.
     pub scroll_speed: f32,
+    /// How firmly the pointer holds on to a button, from 0 to 1.
+    pub stickiness: f32,
+    /// Times the usual distance of a jump.
+    pub reach: f32,
+    /// Very fast flicks up and down open the windows and the taskbar.
+    pub swipes: bool,
+    /// What the buttons do.
+    pub layout: Layout,
 }
 
 impl Default for Preferences {
@@ -81,6 +112,10 @@ impl Default for Preferences {
             lock_on: true,
             pointer_speed: 1.0,
             scroll_speed: 1.0,
+            stickiness: 0.6,
+            reach: 1.0,
+            swipes: true,
+            layout: Layout::default(),
         }
     }
 }
@@ -98,12 +133,17 @@ pub struct Decision {
 #[derive(Clone, Debug)]
 pub struct Brain {
     preferences: Preferences,
+    habits: Habits,
     pad: PadAbilities,
     /// Reasons to be off: person, pad lost, game, locked.
     off: [bool; 4],
     mode: Mode,
     moving: Moving,
     quick: Quick,
+    picking: Picking,
+    /// When writing or picking was last used, or began.
+    used_us: u64,
+    began_us: u64,
     typing: Typing,
     before: Option<Before>,
     rested: Rested,
@@ -170,11 +210,15 @@ impl Brain {
     pub fn new(preferences: Preferences) -> Self {
         Self {
             preferences,
+            habits: Habits::default(),
             pad: PadAbilities::default(),
             off: [false, true, false, false],
             mode: Mode::Off(OffReason::PadLost),
             moving: Moving::default(),
             quick: Quick::default(),
+            picking: Picking::default(),
+            used_us: 0,
+            began_us: 0,
             typing: Typing {
                 typist: Typist::new(Method::TwoSticks, preferences.aim_speed),
                 arrows: Arrows::default(),
@@ -197,6 +241,35 @@ impl Brain {
     #[must_use]
     pub const fn mode(&self) -> Mode {
         self.mode
+    }
+
+    /// The colour of this mode.
+    #[must_use]
+    pub const fn light(&self) -> Feel {
+        match self.mode {
+            Mode::Off(_) => Feel::Light(90, 0, 0),
+            Mode::Moving => Feel::Light(0, 60, 160),
+            Mode::Typing | Mode::Writing { .. } => Feel::Light(0, 130, 40),
+            Mode::Quick | Mode::Picking(_) => Feel::Light(170, 90, 0),
+        }
+    }
+
+    /// What was learned from the person's clicks.
+    #[must_use]
+    pub const fn habits(&self) -> &Habits {
+        &self.habits
+    }
+
+    /// Goes on with what was learned earlier, or with nothing.
+    pub fn set_habits(&mut self, habits: Habits) {
+        self.habits = habits;
+    }
+
+    /// The thing the pointer holds on to or is going to, for a moment after
+    /// the stick was used.
+    #[must_use]
+    pub fn aim(&self) -> Option<Area> {
+        self.before.and_then(|b| self.moving.aim(b.time_us))
     }
 
     /// What the keyboard looks like, while it is open.
@@ -232,6 +305,20 @@ impl Brain {
                 if self.mode == Mode::Typing {
                     out.ask = self.typing.typist.start_fresh().ask;
                 }
+                // Opening the row brings its own window to the front, right
+                // away. Later it means that something was picked with a mouse.
+                let now_us = self.before.map_or(0, |b| b.time_us);
+                let settled = now_us.saturating_sub(self.began_us) >= tune::ROW_OPENS_US;
+                if matches!(self.mode, Mode::Picking(_)) && settled {
+                    self.enter(Mode::Moving, &mut out);
+                }
+                return out;
+            }
+            News::Listening(is) => {
+                if let Mode::Writing { listening } = &mut self.mode {
+                    *listening = is;
+                    self.used_us = self.before.map_or(0, |b| b.time_us);
+                }
                 return out;
             }
         }
@@ -259,6 +346,7 @@ impl Brain {
         let seconds = record.time_us.saturating_sub(before.time_us) as f32 / 1_000_000.0;
         let was_pressing = before.right.is_down() || before.buttons.has(Button::Bottom);
         let left = before.left.step(record.left_trigger, record.time_us);
+        let was_pulled = before.right.is_down();
         before.right.step(record.right_trigger, record.time_us);
         let pressing = before.right.is_down() || record.buttons.has(Button::Bottom);
         let now = Moment {
@@ -268,6 +356,7 @@ impl Brain {
             pressed: record.buttons.newly_down(before.buttons),
             let_go: before.buttons.newly_down(record.buttons),
             press: (pressing != was_pressing).then_some(pressing),
+            pull: (before.right.is_down() != was_pulled).then_some(before.right.is_down()),
             left_pressed: left == Edge::Down,
             left_down: before.left.is_down(),
             calm: before.right.steadies(record.time_us),
@@ -290,7 +379,8 @@ impl Brain {
         }
         match self.mode {
             Mode::Off(_) => {}
-            Mode::Moving => self.move_around(&now, may_act, desk, &mut out),
+            Mode::Moving | Mode::Writing { .. } => self.move_around(&now, may_act, desk, &mut out),
+            Mode::Picking(_) => self.pick(&now, &mut out),
             Mode::Typing => self.type_on(&now, may_act, &mut out),
             Mode::Quick => {
                 if now.let_go.has(Button::L1) {
@@ -353,16 +443,24 @@ impl Brain {
             (Some(reason), Mode::Off(shown)) if reason == shown => {}
             (Some(reason), _) => self.enter(Mode::Off(reason), out),
             (None, Mode::Off(_)) => self.enter(Mode::Moving, out),
-            (None, Mode::Moving | Mode::Typing | Mode::Quick) => {}
+            (None, Mode::Moving | Mode::Typing | Mode::Quick | Mode::Writing { .. } | Mode::Picking(_)) => {}
         }
     }
 
     /// Every change of mode lets go of everything first.
     fn enter(&mut self, mode: Mode, out: &mut Decision) {
+        // Windows must not go on typing what is said later. While the PC is
+        // locked it does not listen, and can't be told anything.
+        if self.mode == (Mode::Writing { listening: true }) && mode != Mode::Off(OffReason::Locked) {
+            chord(&[PcKey::Windows], PcKey::H, &mut out.actions);
+        }
         out.actions.push(Action::ReleaseAll);
         self.mode = mode;
         self.moving = Moving::default();
         self.quick = Quick::default();
+        self.picking = Picking::default();
+        let now_us = self.before.map_or(0, |b| b.time_us);
+        (self.used_us, self.began_us) = (now_us, now_us);
         self.typing.arrows = Arrows::default();
         self.typing.tilted = 0.0;
         self.typing.typist.drop_input();
@@ -374,13 +472,7 @@ impl Brain {
             self.typing.typist.set_method(self.usual_method());
             out.ask = self.typing.typist.start_fresh().ask;
         }
-        let (r, g, b) = match mode {
-            Mode::Off(_) => (90, 0, 0),
-            Mode::Moving => (0, 60, 160),
-            Mode::Typing => (0, 130, 40),
-            Mode::Quick => (170, 90, 0),
-        };
-        out.actions.push(Action::Feel(Feel::Light(r, g, b)));
+        out.actions.push(Action::Feel(self.light()));
     }
 
     const fn usual_method(&self) -> Method {
@@ -388,20 +480,84 @@ impl Brain {
     }
 
     fn move_around(&mut self, now: &Moment<'_>, may_act: bool, desk: &Desk<'_>, out: &mut Decision) {
-        if now.pressed.has(Button::Top) {
-            self.enter(Mode::Typing, out);
-            return;
-        }
         if now.pressed.has(Button::L1) {
             self.enter(Mode::Quick, out);
             return;
         }
-        self.moving.step(now, desk, &self.preferences, &mut out.actions);
-        if may_act && now.let_go.has(Button::Share) {
-            chord(&[PcKey::Windows], PcKey::PrintScreen, &mut out.actions);
+        let writing = matches!(self.mode, Mode::Writing { .. });
+        let before = out.actions.len();
+        let asked = self.moving.step(
+            now,
+            desk,
+            &self.preferences,
+            &mut self.habits,
+            may_act,
+            writing,
+            &mut out.actions,
+        );
+        match asked {
+            Some(Asked::Speak) => self.speak(out),
+            Some(Asked::Keyboard) => {
+                self.enter(Mode::Typing, out);
+            }
+            Some(Asked::Row(row)) => {
+                self.open_row(row, out);
+            }
+            Some(Asked::Done) => {
+                self.enter(Mode::Moving, out);
+            }
+            None => {
+                let time_us = now.record.time_us;
+                if out.actions.len() > before || now.record.buttons != ButtonSet::EMPTY {
+                    self.used_us = time_us;
+                }
+                let idle = time_us.saturating_sub(self.used_us) >= tune::WRITING_CLOSES_US;
+                if self.mode == (Mode::Writing { listening: false }) && idle {
+                    self.enter(Mode::Moving, out);
+                }
+            }
         }
-        if may_act && now.let_go.has(Button::Options) {
-            chord(&[], PcKey::Windows, &mut out.actions);
+    }
+
+    /// The same button starts and stops Windows voice typing.
+    fn speak(&mut self, out: &mut Decision) {
+        let listening = matches!(self.mode, Mode::Writing { listening: true });
+        if matches!(self.mode, Mode::Writing { .. }) {
+            self.used_us = self.before.map_or(0, |b| b.time_us);
+            self.mode = Mode::Writing { listening: !listening };
+        } else {
+            self.enter(Mode::Writing { listening: true }, out);
+        }
+        chord(&[PcKey::Windows], PcKey::H, &mut out.actions);
+    }
+
+    fn open_row(&mut self, row: Row, out: &mut Decision) {
+        self.enter(Mode::Picking(row), out);
+        let key = match row {
+            Row::Windows => PcKey::Tab,
+            Row::Taskbar => PcKey::T,
+        };
+        chord(&[PcKey::Windows], key, &mut out.actions);
+        out.actions.push(Action::Feel(Feel::Tick));
+    }
+
+    fn pick(&mut self, now: &Moment<'_>, out: &mut Decision) {
+        // The pointer stays usable: a finger on the touchpad or the left
+        // trigger means that the person wants it back.
+        if now.record.touches.iter().any(Option::is_some) {
+            self.enter(Mode::Moving, out);
+            return;
+        }
+        match self.picking.step(now, &mut out.actions) {
+            Pick::Moved => {
+                self.used_us = now.record.time_us;
+                out.actions.push(Action::Feel(Feel::Tick));
+            }
+            Pick::Over => self.enter(Mode::Moving, out),
+            Pick::Waits if now.record.time_us.saturating_sub(self.used_us) >= tune::ROW_CLOSES_US => {
+                self.enter(Mode::Moving, out);
+            }
+            Pick::Waits => {}
         }
     }
 

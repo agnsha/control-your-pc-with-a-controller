@@ -2,9 +2,11 @@
 #![allow(unsafe_code, non_upper_case_globals)] // Windows' own names.
 
 use crate::board::Look;
+use crate::own::OwnWindow;
 use crate::sort::{Found, Frame, tidy, worth_looking};
 use model::tuning::looking as tune;
 use model::{Area, Target, TargetKind};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{HWND, LPARAM, RECT};
 use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
@@ -15,8 +17,8 @@ use windows::Win32::System::Threading::GetCurrentProcessId;
 use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::*;
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GWL_EXSTYLE, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, IsIconic,
-    IsWindowVisible, WS_EX_TRANSPARENT,
+    EnumWindows, GWL_EXSTYLE, GetForegroundWindow, GetWindowLongPtrW, GetWindowRect,
+    GetWindowThreadProcessId, IsIconic, IsWindowVisible, WS_EX_TRANSPARENT,
 };
 use windows::core::{BOOL, Error, Interface, Result};
 
@@ -26,6 +28,7 @@ pub struct WindowsLook {
     automation: IUIAutomation,
     wanted: IUIAutomationCondition,
     details: IUIAutomationCacheRequest,
+    own: Arc<OwnWindow>,
     trouble: Option<Error>,
 }
 
@@ -49,11 +52,11 @@ const CLICKED: [UIA_CONTROLTYPE_ID; 15] = [
 ];
 
 impl WindowsLook {
-    /// Connects to UI Automation.
+    /// Connects to UI Automation. `own` tells about the app's own window.
     ///
     /// # Errors
     /// If this Windows has none, or it does not work.
-    pub fn new() -> Result<Self> {
+    pub fn new(own: Arc<OwnWindow>) -> Result<Self> {
         // SAFETY: plain COM calls on objects that live as long as they are
         // used; this thread belongs to the finder alone.
         unsafe {
@@ -100,7 +103,7 @@ impl WindowsLook {
             if details.SetAutomationElementMode(AutomationElementMode_None).is_err() {
                 // Slower, but it works.
             }
-            Ok(Self { automation, wanted, details, trouble: None })
+            Ok(Self { automation, wanted, details, own, trouble: None })
         }
     }
 
@@ -148,7 +151,8 @@ impl Look for WindowsLook {
     fn look(&mut self, screen: Area) -> Vec<Target> {
         let began = Instant::now();
         self.trouble = None;
-        let windows = visible_windows();
+        let own = self.own.known();
+        let windows = visible_windows(own.as_ref().map_or(0, |o| o.id));
         let mut found = Vec::new();
         for place in worth_looking(&windows, screen) {
             if began.elapsed() > Duration::from_millis(tune::LONGEST_MS) {
@@ -158,41 +162,50 @@ impl Look for WindowsLook {
             // It closed, hangs or describes nothing. The others still count.
             // Some have nothing to describe, and an empty answer is an error
             // here that says "success".
+            if let Some(own) = own.as_ref().filter(|own| own.id == frame.id.0 as usize) {
+                let things = own.things.iter();
+                found.extend(things.map(|(area, kind)| Found { window: place, area: *area, kind: *kind }));
+                continue;
+            }
             if let Err(e) = self.look_into(frame.id, place, &mut found)
                 && e.code().is_err()
             {
                 self.trouble = Some(e);
             }
         }
-        tidy(&found, &windows, screen)
+        // SAFETY: a plain question.
+        let front = unsafe { GetForegroundWindow() };
+        let front = windows.iter().position(|w| w.id == front).unwrap_or(usize::MAX);
+        tidy(&found, &windows, front, screen)
     }
 }
 
 /// Every window a person can see, from the front to the back.
-fn visible_windows() -> Vec<Frame<HWND>> {
-    let mut frames: Vec<Frame<HWND>> = Vec::new();
+/// Of this app's own windows only `own` counts.
+fn visible_windows(own: usize) -> Vec<Frame<HWND>> {
+    let mut list = (Vec::new(), own);
     // SAFETY: the callback gets back the pointer given here and runs only
-    // during this call, while `frames` is alive and not used elsewhere.
-    let all = unsafe { EnumWindows(Some(add_window), LPARAM((&raw mut frames) as isize)) };
+    // during this call, while `list` is alive and not used elsewhere.
+    let all = unsafe { EnumWindows(Some(add_window), LPARAM((&raw mut list) as isize)) };
     if all.is_err() {
         // Fewer windows are fine.
     }
-    frames
+    list.0
 }
 
 /// # Safety
-/// Only for `EnumWindows`, with a pointer to a list of frames.
+/// Only for `EnumWindows`, with a pointer to a list of frames and a number.
 unsafe extern "system" fn add_window(window: HWND, list: LPARAM) -> BOOL {
     // SAFETY: `visible_windows` passes a pointer to its own list.
-    let frames = unsafe { &mut *(list.0 as *mut Vec<Frame<HWND>>) };
-    if let Some(area) = seen_area(window) {
+    let (frames, own) = unsafe { &mut *(list.0 as *mut (Vec<Frame<HWND>>, usize)) };
+    if let Some(area) = seen_area(window, *own) {
         frames.push(Frame { id: window, area });
     }
     true.into()
 }
 
 /// Where a window is, or `None` when nobody can see or click it.
-fn seen_area(window: HWND) -> Option<Area> {
+fn seen_area(window: HWND, own: usize) -> Option<Area> {
     // SAFETY: a window that has closed since makes these calls fail, which
     // is handled; every pointer is to a local of the size given.
     unsafe {
@@ -205,7 +218,7 @@ fn seen_area(window: HWND) -> Option<Area> {
         }
         let mut owner = 0;
         GetWindowThreadProcessId(window, Some(&raw mut owner));
-        if owner == GetCurrentProcessId() {
+        if owner == GetCurrentProcessId() && window.0 as usize != own {
             return None;
         }
         // Windows keeps closed Store apps and other desktops "visible".

@@ -10,9 +10,10 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     MOUSEEVENTF_HWHEEL, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_MIDDLEDOWN,
     MOUSEEVENTF_MIDDLEUP, MOUSEEVENTF_MOVE, MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP,
     MOUSEEVENTF_VIRTUALDESK, MOUSEEVENTF_WHEEL, MOUSEINPUT, MapVirtualKeyW, SendInput, VIRTUAL_KEY, VK_BACK,
-    VK_BROWSER_BACK, VK_CONTROL, VK_DOWN, VK_ESCAPE, VK_H, VK_LEFT, VK_LWIN, VK_MEDIA_PLAY_PAUSE, VK_MENU,
-    VK_OEM_PERIOD, VK_RETURN, VK_RIGHT, VK_SHIFT, VK_SNAPSHOT, VK_TAB, VK_UP, VK_VOLUME_DOWN, VK_VOLUME_MUTE,
-    VK_VOLUME_UP, VK_W,
+    VK_BROWSER_BACK, VK_BROWSER_FORWARD, VK_F, VK_C, VK_CONTROL, VK_D, VK_DOWN, VK_ESCAPE, VK_F5, VK_F11, VK_H, VK_LEFT, VK_LWIN,
+    VK_MEDIA_NEXT_TRACK, VK_MEDIA_PLAY_PAUSE, VK_MEDIA_PREV_TRACK, VK_MENU, VK_OEM_PERIOD, VK_RETURN,
+    VK_RIGHT, VK_SHIFT, VK_SNAPSHOT, VK_T, VK_TAB, VK_UP, VK_V, VK_VOLUME_DOWN, VK_VOLUME_MUTE, VK_VOLUME_UP,
+    VK_W, VK_Z,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     GetCursorPos, GetSystemMetrics, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_SWAPBUTTON, SM_XVIRTUALSCREEN,
@@ -143,5 +144,17 @@ fn key_code(key: PcKey) -> (VIRTUAL_KEY, bool) {
         PcKey::Period => (VK_OEM_PERIOD, false),
         PcKey::H => (VK_H, false),
         PcKey::W => (VK_W, false),
+        PcKey::Backspace => (VK_BACK, false),
+        PcKey::C => (VK_C, false),
+        PcKey::D => (VK_D, false),
+        PcKey::T => (VK_T, false),
+        PcKey::V => (VK_V, false),
+        PcKey::Z => (VK_Z, false),
+        PcKey::F5 => (VK_F5, false),
+        PcKey::F11 => (VK_F11, false),
+        PcKey::Forward => (VK_BROWSER_FORWARD, true),
+        PcKey::F => (VK_F, false),
+        PcKey::NextTrack => (VK_MEDIA_NEXT_TRACK, true),
+        PcKey::PreviousTrack => (VK_MEDIA_PREV_TRACK, true),
     }
 }

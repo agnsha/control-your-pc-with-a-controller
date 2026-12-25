@@ -3,9 +3,9 @@
 //! Everything here runs on the input thread, and nothing here waits.
 
 use crate::settings::Settings;
-use brain::{Brain, Decision, Desk, Mode, News, OffReason, View};
+use brain::{Brain, Decision, Desk, Does, Habits, Mode, News, OffReason, View};
 use model::tuning::{reading, showing as tune};
-use model::{Action, Area, Feel, PadEvent, PadId, PadInfo, PadRecord, PcKey, Vec2};
+use model::{Action, Area, ButtonSet, Feel, Link, PadEvent, PadId, PadInfo, PadRecord, PcKey, Vec2};
 use motion::{HoldStillState, Motion};
 use screen::{ButtonNames, Mood};
 use sender::{Outlet, Sender};
@@ -44,6 +44,53 @@ pub struct Show {
     pub at_top: bool,
     /// The controller and its battery, for the menu.
     pub pad: String,
+    /// The thing the pointer goes to or holds on to.
+    pub aim: Option<Area>,
+    /// The controller, while there is one.
+    pub device: Option<Device>,
+    /// What is pressed and pushed, while the app's window wants to know.
+    pub live: Option<Live>,
+}
+
+/// A controller, as the window shows it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Device {
+    /// What it calls itself.
+    pub name: String,
+    /// By cable or not.
+    pub link: Link,
+    /// Percent, and whether it is charging.
+    pub battery: Option<(u8, bool)>,
+    /// It has motion sensors.
+    pub gyro: bool,
+}
+
+/// The hands on the controller.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Live {
+    /// Buttons that are down.
+    pub buttons: ButtonSet,
+    /// The left and the right stick.
+    pub sticks: [Vec2; 2],
+    /// The left and the right trigger, from 0 to 1.
+    pub triggers: [f32; 2],
+    /// Fingers on the touchpad.
+    pub touches: [Option<Vec2>; 2],
+}
+
+impl Live {
+    /// In steps that can be seen, so that a trembling sensor alone does not
+    /// draw the window again.
+    fn of(record: &PadRecord) -> Self {
+        let step = |v: f32| (v * 50.0).round() / 50.0;
+        let round = |v: Vec2| Vec2::new(step(v.x), step(v.y));
+        Self {
+            buttons: record.buttons,
+            sticks: [round(record.left_stick), round(record.right_stick)],
+            triggers: [step(record.left_trigger), step(record.right_trigger)],
+            touches: record.touches.map(|t| t.map(|t| round(t.at))),
+        }
+    }
 }
 
 /// Something for the session to know.
@@ -65,6 +112,12 @@ pub enum Told {
     Settings(Settings),
     /// A line to show.
     Say(String, Mood),
+    /// Another program is in front. The number stands for its name.
+    Program(u64),
+    /// The app's window opened or closed.
+    Window(bool),
+    /// What was learned earlier, or nothing, to start over.
+    Habits(Box<Habits>),
 }
 
 /// What the session wants from the thread around it.
@@ -92,6 +145,9 @@ const SIGNS_WAITING: usize = 4;
 
 /// Battery levels that get a warning.
 const LOW: [u8; 2] = [20, 10];
+
+/// The colour of the light with a nearly empty battery.
+const LOW_LIGHT: Feel = Feel::Light(255, 40, 0);
 
 /// Where the measuring of a resting controller stands.
 #[derive(Clone, Copy, Debug)]
@@ -130,6 +186,11 @@ pub struct Session<O: Outlet> {
     typing_at: Option<Vec2>,
     at_top: bool,
     now_us: u64,
+    program: u64,
+    window_open: bool,
+    /// When the person clicked something, until what was learned is kept.
+    learned_us: Option<u64>,
+    shows_low: bool,
 }
 
 impl<O: Outlet> Session<O> {
@@ -161,6 +222,10 @@ impl<O: Outlet> Session<O> {
             typing_at: None,
             at_top: false,
             now_us: 0,
+            program: 0,
+            window_open: false,
+            learned_us: None,
+            shows_low: false,
         }
     }
 
@@ -177,7 +242,10 @@ impl<O: Outlet> Session<O> {
             Told::Pad(PadEvent::Connected(info)) => self.connected(info, &mut wishes),
             Told::Pad(PadEvent::Lost(pad)) => self.lost(pad, &mut wishes),
             Told::Pad(PadEvent::Record(record)) => self.reading(&record, &mut wishes),
-            Told::Pad(PadEvent::Battery { pad, percent, charging }) => self.battery(pad, percent, charging),
+            Told::Pad(PadEvent::Battery { pad, percent, charging }) => {
+                self.battery(pad, percent, charging);
+                self.warn_with_light(&mut wishes);
+            }
             Told::Pad(PadEvent::Trouble(what)) => {
                 wishes.push(Wish::Log(what.clone()));
                 self.say(what, Mood::Warning);
@@ -212,14 +280,27 @@ impl<O: Outlet> Session<O> {
                 }
             }
             Told::Say(text, mood) => self.say(text, mood),
+            Told::Program(program) => self.program = program,
+            Told::Window(open) => self.window_open = open,
+            Told::Habits(habits) => {
+                self.brain.set_habits(*habits);
+                self.learned_us = None;
+            }
         }
         wishes
+    }
+
+    /// What was learned since the last time, now and then or `at_once`.
+    pub fn learned(&mut self, now_us: u64, at_once: bool) -> Option<Habits> {
+        let due = |since: &mut u64| at_once || now_us.saturating_sub(*since) >= tune::KEEP_LEARNED_US;
+        self.learned_us.take_if(due).map(|_| self.brain.habits().clone())
     }
 
     /// Asks for a new look at the screen when it is time.
     pub fn look_around(&mut self, now_us: u64) {
         self.sender.make_up();
-        if self.settings.brain.lock_on && self.brain.mode() == Mode::Moving && self.when.due(now_us) {
+        let moving = matches!(self.brain.mode(), Mode::Moving | Mode::Writing { .. });
+        if self.settings.brain.lock_on && moving && self.when.due(now_us) {
             self.board.ask(self.place.all);
         }
     }
@@ -243,6 +324,14 @@ impl<O: Outlet> Session<O> {
             place: self.place,
             at_top: self.at_top,
             pad: pad.map_or_else(|| "No controller".into(), Pad::describe),
+            aim: self.brain.aim().filter(|_| self.settings.frame),
+            device: pad.map(|p| Device {
+                name: p.info.name.clone(),
+                link: p.info.link,
+                battery: p.battery,
+                gyro: p.info.abilities.gyro,
+            }),
+            live: self.before.as_ref().filter(|_| self.window_open).map(Live::of),
         }
     }
 
@@ -301,8 +390,10 @@ impl<O: Outlet> Session<O> {
         self.carry_out(decision, wishes);
         if self.brain.mode() == Mode::Moving {
             let names = self.names();
-            let (top, l1) = (names.of(model::Button::Top), names.of(model::Button::L1));
-            self.say(format!("{name} is on. {top} types, hold {l1} for more."), Mood::Moving);
+            let speaks = self.settings.brain.layout.each().find(|(_, does)| *does == Does::Speak);
+            let speaks = speaks.map_or(String::new(), |(b, _)| format!("{} to speak, ", names.of(b)));
+            let l1 = names.of(model::Button::L1);
+            self.say(format!("{name} is on. {speaks}hold {l1} for more."), Mood::Moving);
         }
     }
 
@@ -341,7 +432,7 @@ impl<O: Outlet> Session<O> {
             self.find_screen();
         }
         let targets = self.board.targets();
-        let desk = Desk { pointer, screen: self.place.all, targets: &targets };
+        let desk = Desk { pointer, screen: self.place.all, targets: &targets, program: self.program };
         let decision = self.brain.step(record, self.settings.flip.turn(turned), &desk);
         self.carry_out(decision, wishes);
         self.check_mouse(pointer, wishes);
@@ -427,6 +518,25 @@ impl<O: Outlet> Session<O> {
         }
     }
 
+    /// The light says the mode, or that the battery is nearly empty. Being
+    /// off comes first, because then pressing does nothing.
+    fn colour(&self, feel: Feel) -> Feel {
+        let is_light = matches!(feel, Feel::Light(..));
+        let is_off = matches!(self.brain.mode(), Mode::Off(_));
+        let low = self.active.and_then(|id| self.pads.get(&id)).is_some_and(Pad::is_low);
+        if is_light && low && !is_off { LOW_LIGHT } else { feel }
+    }
+
+    /// Changes the light when the battery gets low, or is charged again.
+    fn warn_with_light(&mut self, wishes: &mut Vec<Wish>) {
+        let Some(id) = self.active else { return };
+        let is = self.pads.get(&id).is_some_and(Pad::is_low);
+        if std::mem::replace(&mut self.shows_low, is) != is {
+            let light = self.colour(self.brain.light());
+            wishes.push(Wish::Feel(id, light));
+        }
+    }
+
     fn battery(&mut self, id: PadId, percent: u8, charging: bool) {
         let Some(pad) = self.pads.get_mut(&id) else { return };
         pad.battery = Some((percent, charging));
@@ -470,12 +580,18 @@ impl<O: Outlet> Session<O> {
                     self.board.wipe();
                     self.when.scrolled(self.now_us);
                 }
-                Action::Down(_) | Action::Up(_) => self.when.changed(self.now_us),
+                Action::Down(key) => {
+                    self.when.changed(self.now_us);
+                    if matches!(key, PcKey::MouseLeft | PcKey::MouseRight) {
+                        self.learned_us.get_or_insert(self.now_us);
+                    }
+                }
+                Action::Up(_) => self.when.changed(self.now_us),
                 Action::ReleaseAll => self.entered(mode),
                 Action::Feel(feel) => {
                     let wanted = self.settings.rumble || matches!(feel, Feel::Light(..));
                     if let (Some(pad), true) = (self.active, wanted) {
-                        wishes.push(Wish::Feel(pad, *feel));
+                        wishes.push(Wish::Feel(pad, self.colour(*feel)));
                     }
                 }
                 Action::Edit(_) | Action::MoveBy(_) | Action::MoveTo(_) => {}
@@ -491,6 +607,7 @@ impl<O: Outlet> Session<O> {
         match mode {
             Mode::Typing => self.choose_side(),
             Mode::Quick => self.quick_since_us = Some(self.now_us),
+            Mode::Writing { .. } | Mode::Picking(_) => {}
             Mode::Moving => {
                 if !was_quick {
                     self.when.changed(self.now_us);
@@ -549,6 +666,10 @@ impl Signal {
 }
 
 impl Pad {
+    fn is_low(&self) -> bool {
+        self.battery.is_some_and(|(percent, charging)| !charging && percent <= LOW[1])
+    }
+
     fn describe(&self) -> String {
         match self.battery {
             Some((percent, true)) => format!("{}, charging, {percent} percent", self.info.name),

@@ -235,6 +235,8 @@ pub mod trial {
 
 /// Showing pictures.
 pub mod showing {
+    /// Microseconds from a click until what was learned is written down.
+    pub const KEEP_LEARNED_US: u64 = 20_000_000;
     /// Pixels, before enlarging. A real mouse that moves this far while typing
     /// was moved on purpose; a bump against the desk moves it less.
     pub const MOUSE_MOVED: f32 = 24.0;
@@ -264,7 +266,7 @@ pub mod moving {
     /// Seconds. A longer gap between readings moves nothing.
     pub const LONGEST_GAP: f32 = 0.05;
     /// Stick travel ignored around the middle, 0 to 1.
-    pub const STICK_DEAD: f32 = 0.14;
+    pub const STICK_DEAD: f32 = 0.12;
     /// Stick travel that counts as let go after a change of mode. A little
     /// more than the dead zone, so that a worn stick still works.
     pub const STICK_RESTS: f32 = 0.2;
@@ -283,6 +285,15 @@ pub mod moving {
     pub const TOUCH_ACROSS: f32 = 0.8;
     /// Wheel notches for one slide with two fingers from top to bottom.
     pub const TOUCH_SCROLL: f32 = 12.0;
+    /// Shares of the touchpad's width. Two fingers that moved this far show
+    /// what they are up to.
+    pub const GESTURE_KNOWN: f32 = 0.03;
+    /// Share of the width that two fingers move apart for one step of zoom.
+    pub const ZOOM_STEP: f32 = 0.05;
+    /// Share of the width that a swipe back or forward needs.
+    pub const SWIPE_ACROSS: f32 = 0.2;
+    /// Microseconds after which moving sideways is scrolling and not a swipe.
+    pub const SWIPE_WITHIN_US: u64 = 260_000;
 
     /// Microseconds the right button is held to mean Back instead of Esc.
     pub const HOLD_FOR_BACK_US: u64 = 500_000;
@@ -300,6 +311,17 @@ pub mod moving {
     pub const SWITCH_AFTER_US: u64 = 500_000;
     /// Microseconds between windows while the stick is held.
     pub const SWITCH_EVERY_US: u64 = 260_000;
+    /// Microseconds between tracks while the stick is held. Nobody wants to
+    /// skip more than one by accident.
+    pub const TRACK_EVERY_US: u64 = 900_000;
+    /// Microseconds between steps along a row of windows or apps.
+    pub const PICK_EVERY_US: u64 = 160_000;
+    /// Microseconds within which such a row has opened, also on a slow PC.
+    pub const ROW_OPENS_US: u64 = 1_200_000;
+    /// Microseconds without use after which the sticks move the pointer again.
+    pub const ROW_CLOSES_US: u64 = 8_000_000;
+    /// Microseconds without use after which speaking is over.
+    pub const WRITING_CLOSES_US: u64 = 10_000_000;
     /// Stick travel, 0 to 1, that counts as a push in quick actions.
     pub const PUSH: f32 = 0.6;
 
@@ -316,40 +338,133 @@ pub mod moving {
 /// The pointer locking on to things.
 pub mod lock_on {
     /// Stick travel, 0 to 1, where a push begins. Above the dead zone, so a
-    /// worn stick never jumps by itself.
-    pub const PUSH_STARTS: f32 = 0.22;
-    /// Stick travel at which a push has shown its speed.
-    pub const PUSH_SEEN: f32 = 0.85;
-    /// Stick travel that a flick must have reached if it is over before it
-    /// could be judged. A released stick swings back past the middle by up to
-    /// about 0.35.
-    pub const FLICK_LEAST: f32 = 0.45;
+    /// worn stick never moves anything by itself.
+    pub const PUSH_STARTS: f32 = 0.18;
+    /// Stick travel that counts as the rim. A push that got there is judged at
+    /// once, because it can't go further.
+    pub const RIM: f32 = 0.96;
+    /// Stick travel. Falling this far back from the furthest point means the
+    /// flick is over.
+    pub const FALLS: f32 = 0.05;
     /// Microseconds after which a push is judged as it is. Longer would be
     /// felt as lag.
-    pub const JUDGE_AFTER_US: u64 = 70_000;
-    /// Stick travel a second. This slow or slower goes to the nearest thing.
-    pub const SLOW_PUSH: f32 = 7.0;
-    /// Stick travel a second. This fast or faster goes the furthest.
-    pub const FAST_PUSH: f32 = 45.0;
-    /// Screen widths of the furthest jump.
-    pub const FURTHEST: f32 = 0.7;
-    /// Below 1, middling pushes stay closer. Above, they go further.
-    pub const REACH_CURVE: f32 = 1.4;
-    /// Things further off the pushed direction than this are not meant.
-    /// Written as the cosine of 42 degrees.
-    pub const NARROWEST: f32 = 0.743;
-    /// How many pixels along the push one pixel beside it is worth.
-    pub const BESIDE_COSTS: f32 = 2.2;
+    pub const JUDGE_AFTER_US: u64 = 90_000;
+    /// Microseconds without rising after which a push has settled.
+    pub const STALLED_US: u64 = 14_000;
+    /// Microseconds over which the speed of the stick is measured. A single
+    /// reading is too short: its steps are coarse.
+    pub const SPEED_OVER_US: u64 = 7_000;
+
+    /// Stick travel that leaves a button, without and with all stickiness.
+    pub const CLEAR_PUSH: (f32, f32) = (0.30, 0.86);
+    /// The same for a flick that is over at once. A released stick swings
+    /// back past the middle by up to about 0.35, so never below that.
+    pub const CLEAR_FLICK: (f32, f32) = (0.40, 0.60);
+
+    /// Stick travel a second of a slow push, and of the fastest one that still
+    /// means a jump.
+    pub const SPEEDS: (f32, f32) = (9.0, 62.0);
+    /// Stick travel of the lightest and of the fullest jump.
+    pub const TILTS: (f32, f32) = (0.66, 0.98);
+    /// How much the speed says about the distance. The rest is said by how far
+    /// the stick is pushed.
+    pub const SPEED_SHARE: f32 = 0.55;
+    /// Screen widths that the lightest and the hardest push ask for.
+    pub const REACH: (f32, f32) = (0.028, 0.72);
+
+    /// Radians. How far off the direction of a flick usually is.
+    pub const ANGLE_SPREAD: f32 = 0.13;
+    /// Radians. Further off than this is not meant.
+    pub const ANGLE_LIMIT: f32 = 0.85;
+    /// How far off the distance usually is, as a power of e: 0.42 is about a
+    /// third too short or half too long.
+    pub const REACH_SPREAD: f32 = 0.42;
+    /// The part of a thing somebody looks at is this share of its size away
+    /// from its middle, usually.
+    pub const PART: f32 = 0.15;
+    /// Pixels added to distances, so that near things are not told apart by a
+    /// hair.
+    pub const NEAR: f32 = 24.0;
+    /// What it costs to be out of the window in front.
+    pub const BEHIND_COSTS: f32 = 0.5;
+    /// What it costs to be a whole page or list, and not a thing on it.
+    pub const SCROLL_COSTS: f32 = 1.6;
+    /// Pixels, before enlarging. Smaller things are aimed at less often.
+    pub const USUAL_SIZE: f32 = 26.0;
+    /// What it costs to be half of that size.
+    pub const SMALL_COSTS: f32 = 0.35;
+    /// What it costs to have been landed on and left a moment ago.
+    pub const PASSED_COSTS: f32 = 2.0;
+    /// The most that habit counts. About as much as being one and a half
+    /// spreads off.
+    pub const HABIT_MOST: f32 = 1.2;
+
+    /// Microseconds. A push that is over sooner was a flick, however light.
+    pub const FLICK_US: u64 = 260_000;
+
     /// Microseconds the pointer glides to its target. Seen, not waited for.
     pub const GLIDE_US: u64 = 80_000;
-    /// Microseconds a stick is held after a jump before the pointer moves
-    /// freely.
-    pub const FREE_AFTER_US: u64 = 240_000;
-    /// Screen widths. Letting go this close to something settles on it.
-    pub const SETTLE_WITHIN: f32 = 0.014;
+    /// Microseconds at the rim before the pointer moves freely, without and
+    /// with all stickiness.
+    pub const FREE_AFTER_US: (f32, f32) = (240_000.0, 650_000.0);
+    /// Microseconds until free movement has its full speed.
+    pub const FREE_RAMP_US: f32 = 350_000.0;
+    /// Stick travel that is at the rim for this.
+    pub const HELD_AT_RIM: f32 = 0.9;
+    /// Share of the speed left over a button, with all stickiness.
+    pub const FRICTION: f32 = 0.35;
+    /// Screen widths a second at the largest small push.
+    pub const FINE_SPEED: f32 = 0.10;
+    /// Microseconds a stick has to be steady before a held push counts as
+    /// changed on purpose.
+    pub const STEADY_US: u64 = 40_000;
+    /// Stick travel that is a change on purpose.
+    pub const CHANGED: f32 = 0.11;
+    /// Strength that a held stick gains with all its travel. Enough to go from
+    /// a near thing to the far side with the last third of it.
+    pub const HELD_TILT: f32 = 2.0;
+    /// Screen widths, without and with all stickiness. Letting go this close
+    /// to something settles on it.
+    pub const SETTLE_WITHIN: (f32, f32) = (0.008, 0.028);
     /// Targets wider than this many times their height are aimed at beside
     /// the pointer instead of in their middle.
     pub const WIDE: f32 = 4.0;
+    /// Shares of the screen. Larger things do not hold the pointer.
+    pub const HOLDS_UP_TO: f32 = 0.3;
+
+    /// Stick travel a second of a very fast flick, for the taskbar and the
+    /// open windows. Clearly faster than the longest jump needs.
+    pub const SWIPE_SPEED: f32 = 72.0;
+    /// Cosine of 16 degrees. Such a flick has to be this straight.
+    pub const SWIPE_STRAIGHT: f32 = 0.961;
+}
+
+/// Learning what somebody means.
+pub mod habits {
+    /// Microseconds between flicks and the click that belong together.
+    pub const TOGETHER_US: u64 = 2_000_000;
+    /// How much one click changes what is known about the person's pushes.
+    pub const LEARNS: f32 = 0.12;
+    /// The most that distances are corrected, as a power of e: 0.9 is two and
+    /// a half times.
+    pub const GAIN_MOST: f32 = 0.9;
+    /// The same for the difference between light and hard pushes.
+    pub const SPAN_MOST: f32 = 1.5;
+    /// Radians. The most that directions are corrected.
+    pub const TURN_MOST: f32 = 0.25;
+    /// Radians. A click further off says nothing about the flick.
+    pub const TURN_COUNTS: f32 = 0.6;
+    /// Weight of things that are clicked often.
+    pub const OFTEN: f32 = 0.35;
+    /// Weight of things that are usually clicked after the last one.
+    pub const NEXT: f32 = 0.55;
+    /// Microseconds. Going on from a thing sooner than this without a click
+    /// means that it was not the one.
+    pub const NOT_THIS_US: u64 = 700_000;
+    /// Programs remembered at most.
+    pub const PROGRAMS: usize = 60;
+    /// Things remembered in each at most.
+    pub const THINGS: usize = 250;
 }
 
 /// Sending to Windows.

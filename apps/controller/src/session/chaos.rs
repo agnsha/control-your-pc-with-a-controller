@@ -2,6 +2,7 @@
 //! games, changed settings, late guesses and a desktop that takes no input.
 
 use super::*;
+use crate::settings::Choices;
 use model::{
     Button, ButtonSet, Link, MotionSample, PadAbilities, PadFamily, Target, TargetKind, Touch, Vec3,
 };
@@ -55,10 +56,7 @@ impl Look for Rows {
         let kinds = [TargetKind::Click, TargetKind::Text, TargetKind::Scroll];
         let at = |i: usize| screen.min + Vec2::new((i % 8) as f32 * 150.0, (i / 8) as f32 * 90.0);
         (0..60)
-            .map(|i| Target {
-                area: Area { min: at(i), max: at(i) + Vec2::new(90.0, 30.0) },
-                kind: kinds[i % 3],
-            })
+            .map(|i| Target::new(Area { min: at(i), max: at(i) + Vec2::new(90.0, 30.0) }, kinds[i % 3]))
             .collect()
     }
 }
@@ -183,7 +181,7 @@ impl Storm {
 
     fn surprise(&mut self) {
         let id = self.chance.below(2);
-        let told = match self.chance.below(14) {
+        let told = match self.chance.below(18) {
             0 => Told::Pad(PadEvent::Lost(PadId(id as u32))),
             1 | 2 => return self.connect(id),
             3 => Told::News(News::Locked(self.one_in(3))),
@@ -194,19 +192,39 @@ impl Storm {
             8 => Told::ScreensChanged,
             9 => Told::HoldStill,
             10 => {
+                let mut layout = brain::Layout::default();
+                for button in brain::Layout::BUTTONS {
+                    // The keyboard takes most of the hands' work, so the top
+                    // button often opens it.
+                    let does = brain::Does::ALL[self.chance.below(brain::Does::ALL.len())];
+                    let keyboard = button == Button::Top && self.one_in(2);
+                    layout.set(button, if keyboard { brain::Does::Keyboard } else { does });
+                }
                 let brain = brain::Preferences {
+                    layout,
+                    stickiness: self.chance.unit(),
+                    reach: 0.2 + self.chance.unit() * 4.8,
+                    swipes: self.one_in(2),
                     aim_speed: self.chance.below(12),
                     lock_on: self.one_in(2),
                     pointer_speed: 0.2 + self.chance.unit() * 4.8,
                     scroll_speed: 0.2 + self.chance.unit() * 4.8,
                 };
-                Told::Settings(Settings { brain, ..Settings::default() })
+                Told::Settings(Settings { brain, frame: self.one_in(2), ..Settings::default() })
             }
             11 => {
                 let percent = self.chance.below(101) as u8;
                 Told::Pad(PadEvent::Battery { pad: PadId(id as u32), percent, charging: self.one_in(2) })
             }
             12 => Told::Pad(PadEvent::Trouble("odd".into())),
+            13 => Told::News(News::Listening(self.one_in(2))),
+            14 => Told::Program(self.chance.below(5) as u64),
+            15 => Told::Window(self.one_in(2)),
+            16 => {
+                let habits = self.session.learned(self.now_us, true).unwrap_or_default();
+                assert_eq!(brain::Habits::from_text(&habits.to_text()).unwrap().to_text(), habits.to_text());
+                Told::Habits(Box::new(habits))
+            }
             _ => {
                 let deaf = self.one_in(3);
                 self.pc.0.deaf.set(deaf);
@@ -287,6 +305,7 @@ impl Storm {
         for id in 0..2 {
             self.tell(Told::Pad(PadEvent::Lost(PadId(id))));
         }
+        self.tell(Told::Settings(Settings::default()));
         self.connect(0);
         self.tell(Told::OutOfReach(false));
         self.tell(Told::News(News::Locked(false)));
@@ -303,8 +322,8 @@ impl Storm {
         assert_eq!(*self.pc.0.down.borrow(), BTreeSet::from([PcKey::MouseLeft]));
         self.hold(&[], 40);
         self.pc.0.pointer.set((500, 500));
-        self.hands[0].right_stick = Vec2::new(0.0, 1.0);
-        self.hold(&[], 500);
+        self.hands[0].right_stick = Vec2::new(0.6, 0.8);
+        self.hold(&[], 1_000);
         assert!(self.pc.0.pointer.get().1 > 520, "the stick moves the pointer");
         self.calm();
     }
@@ -372,7 +391,7 @@ fn a_working_day_needs_no_more_memory_at_the_end() {
 
 /// Lines from pieces that could mean something, and pieces that can't.
 fn garbage(chance: &mut Chance) -> String {
-    const PIECES: [&str; 24] = [
+    const PIECES: &[&str] = &[
         "=",
         " ",
         "\n",
@@ -391,6 +410,20 @@ fn garbage(chance: &mut Chance) -> String {
         "rumble",
         "on",
         "both",
+        "in a.exe:",
+        "in ",
+        ":",
+        "top button",
+        "share",
+        "speak to type",
+        "enter",
+        "stickiness",
+        "jump distance",
+        "habits 1",
+        "\nprogram ",
+        "\noften ",
+        "\nnext ",
+        "\npushes ",
         "holding",
         "problem",
         "0",
@@ -408,10 +441,10 @@ fn damaged_files_and_lines_are_only_refused() {
     let good = recorder::write(&script.into_iter().map(recorder::Entry::Reading).collect::<Vec<_>>());
     for _ in 0..3_000 {
         let text = garbage(&mut chance);
-        let (settings, _) = Settings::from_text(&text, Settings::default());
-        let brain = settings.brain;
+        let (settings, _) = Choices::from_text(&text, &Choices::default());
+        let brain = settings.usual.brain;
         assert!((0.2..=5.0).contains(&brain.pointer_speed) && (0.2..=5.0).contains(&brain.scroll_speed));
-        assert_eq!(Settings::from_text(&settings.to_text(), Settings::default()), (settings, vec![]));
+        assert_eq!(Choices::from_text(&settings.to_text(), &Choices::default()), (settings, vec![]));
 
         let mut bytes = good.clone().into_bytes();
         for _ in 0..=chance.below(4) {
@@ -423,6 +456,9 @@ fn damaged_files_and_lines_are_only_refused() {
             assert_eq!(recorder::read(&recorder::write(&entries)).unwrap(), entries);
         }
         assert!(recorder::read(&text).is_err(), "it has no first line");
+        if let Some(habits) = brain::Habits::from_text(&text) {
+            assert_eq!(brain::Habits::from_text(&habits.to_text()), Some(habits));
+        }
     }
     for _ in 0..300 {
         let text = garbage(&mut chance);
