@@ -19,6 +19,9 @@ struct Pc {
     pointer: Cell<(i32, i32)>,
     deaf: Cell<bool>,
     strokes: Cell<u64>,
+    /// Letters and lines that were typed, and how many were taken back.
+    typed: Cell<usize>,
+    erased: Cell<usize>,
 }
 
 #[derive(Clone, Default)]
@@ -33,7 +36,10 @@ impl Outlet for Wire {
         for stroke in strokes {
             match *stroke {
                 Stroke::MoveTo(x, y) => self.0.pointer.set((x.clamp(-1280, 1919), y.clamp(0, 1079))),
+                Stroke::Letter(_, true) => self.0.typed.set(self.0.typed.get() + 1),
+                Stroke::Backspace(true) => self.0.erased.set(self.0.erased.get() + 1),
                 Stroke::Key(key, true) => {
+                    self.0.typed.set(self.0.typed.get() + usize::from(key == PcKey::Enter));
                     self.0.down.borrow_mut().insert(key);
                 }
                 Stroke::Key(key, false) => {
@@ -184,9 +190,56 @@ impl Storm {
         self.tell(Told::Pad(PadEvent::Record(record)));
     }
 
+    /// Speaks a few times, with other things in between. What is taken back
+    /// is always exactly what was dictated last, and only if nothing happened
+    /// since that may have put the typing somewhere else.
+    fn dictate(&mut self) {
+        const SAID: [&str; 9] = [
+            "Hello there.",
+            "Scratch that.",
+            "scratch that",
+            "One. New line. Two.",
+            "New paragraph.",
+            "नमस्ते, कैसे हो?",
+            "Um, uh.",
+            "...",
+            "",
+        ];
+        self.pc.0.deaf.set(false);
+        self.tell(Told::Run(brain::Does::Speak));
+        self.tell(Told::News(News::Listening(false)));
+        let mut last = 0;
+        for _ in 0..self.chance.below(12) {
+            match self.chance.below(8) {
+                0 => {
+                    let program = 10 + self.chance.below(1_000_000) as u64;
+                    self.tell(Told::Program(program));
+                }
+                1 => {
+                    let (x, y) = self.pc.0.pointer.get();
+                    self.pc.0.pointer.set((if x > 900 { x - 300 } else { x + 300 }, y));
+                }
+                2 => self.now_us += 61_000_000,
+                _ => {
+                    let pc = Rc::clone(&self.pc.0);
+                    let (typed, erased) = (pc.typed.get(), pc.erased.get());
+                    let said = SAID[self.chance.below(SAID.len())];
+                    self.tell(Told::Dictated(said.to_owned()));
+                    let (typed, erased) = (pc.typed.get() - typed, pc.erased.get() - erased);
+                    assert!(erased == 0 || (erased == last && typed == 0), "{erased} of {last} taken back");
+                    if typed + erased > 0 {
+                        last = typed;
+                    }
+                    continue;
+                }
+            }
+            last = 0;
+        }
+    }
+
     fn surprise(&mut self) {
         let id = self.chance.below(2);
-        let told = match self.chance.below(21) {
+        let told = match self.chance.below(23) {
             0 => Told::Pad(PadEvent::Lost(PadId(id as u32))),
             1 | 2 => return self.connect(id),
             3 => Told::News(News::Locked(self.one_in(3))),
@@ -252,6 +305,7 @@ impl Storm {
                 assert_eq!(brain::Habits::from_text(&habits.to_text()).unwrap().to_text(), habits.to_text());
                 Told::Habits(Box::new(habits))
             }
+            21 | 22 => return self.dictate(),
             19 | 20 => Told::Run(brain::Does::ALL[self.chance.below(brain::Does::ALL.len())]),
             _ => {
                 let deaf = self.one_in(3);
