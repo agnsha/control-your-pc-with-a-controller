@@ -814,7 +814,12 @@ fn scratch_that_takes_back_only_what_was_just_dictated() {
     rig.play(|s| s.tap(Button::Right).tap(Button::Bottom));
     say(&mut rig, "Scratch that.");
     assert_eq!(rig.text(), "Hello. Again. ");
+    // The real mouse went somewhere else, most likely to click there.
+    say(&mut rig, "More.");
+    rig.screen.0.borrow_mut().pointer.0 += 200;
+    say(&mut rig, "Scratch that.");
+    assert_eq!(rig.text(), "Hello. Again. More. ");
     say(&mut rig, "One. New line. Two.");
-    assert_eq!(rig.text(), "Hello. Again. One.Two. ");
+    assert_eq!(rig.text(), "Hello. Again. More. One.Two. ");
     assert!(rig.screen.0.borrow().keys.ends_with(&[PcKey::Shift, PcKey::Enter]));
 }

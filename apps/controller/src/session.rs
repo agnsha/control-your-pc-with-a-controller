@@ -379,11 +379,13 @@ impl<O: Outlet> Session<O> {
 
     /// Types what was dictated, or takes back what was typed before.
     fn write(&mut self, heard: &str) {
+        let pointer = self.sender.pointer();
         let actions = match dictation(heard, self.settings.no_fillers) {
             Dictation::Nothing => return,
             Dictation::ScratchLast => {
                 let fresh = |typed: &Typed| {
                     typed.program == self.program
+                        && typed.pointer.distance(pointer) <= tune::MOUSE_MOVED * self.place.zoom
                         && self.now_us.saturating_sub(typed.at_us) < hearing::SCRATCH_WITHIN_US
                 };
                 let Some(typed) = self.typed.take().filter(fresh) else {
@@ -393,8 +395,12 @@ impl<O: Outlet> Session<O> {
                 vec![Action::Edit(TextEdit::Erase(typed.letters))]
             }
             Dictation::Type(text) => {
-                let typed =
-                    Typed { letters: text.chars().count(), at_us: self.now_us, program: self.program };
+                let typed = Typed {
+                    letters: text.chars().count(),
+                    at_us: self.now_us,
+                    program: self.program,
+                    pointer,
+                };
                 self.typed = Some(typed);
                 let mut actions = Vec::new();
                 for (i, line) in text.split('\n').enumerate() {
@@ -862,6 +868,8 @@ struct Typed {
     letters: usize,
     at_us: u64,
     program: u64,
+    /// Where the pointer was. If it moved, the typing may go elsewhere now.
+    pointer: Vec2,
 }
 
 /// Is the controller in somebody's hands?
