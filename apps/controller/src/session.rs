@@ -377,8 +377,14 @@ impl<O: Outlet> Session<O> {
         self.sender.make_up();
         let moving = matches!(self.brain.mode(), Mode::Moving | Mode::Writing { .. });
         if self.settings.brain.lock_on && moving && self.when.due(now_us) {
+            self.when.found(self.board.targets());
             self.board.ask(self.place.all);
         }
+    }
+
+    /// Nobody has touched the controller for a while.
+    pub const fn rests(&self, now_us: u64) -> bool {
+        self.when.resting(now_us)
     }
 
     /// What should float on the desktop now.

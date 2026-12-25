@@ -174,6 +174,10 @@ pub mod typing {
 pub mod reading {
     /// Milliseconds the reader sleeps at most before it looks again.
     pub const WAIT_MS: i32 = 2;
+    /// Milliseconds it sleeps at once while nobody touches the controller.
+    /// The library's own waiting wakes up every millisecond. What the pad
+    /// sends meanwhile is kept, so nothing is lost, only late by this much.
+    pub const REST_NAP_MS: u64 = 8;
     /// Microseconds. A controller with nothing new to say is reported again
     /// this often, so held buttons can repeat.
     pub const HEARTBEAT_US: u64 = 8_000;
@@ -544,8 +548,9 @@ pub mod looking {
     /// Microseconds after the last bit of scrolling.
     pub const AFTER_SCROLL_US: u64 = 150_000;
     /// Microseconds between looks while the controller is in use, for things
-    /// that change by themselves.
-    pub const EVERY_US: u64 = 700_000;
+    /// that change by themselves. The next step is taken each time a look
+    /// finds what the one before found.
+    pub const EVERY_US: [u64; 3] = [700_000, 1_500_000, 3_000_000];
     /// Microseconds without a touch after which looking stops.
     pub const RESTS_AFTER_US: u64 = 3_000_000;
     /// After a look that took this long, the pause is at least twice as long,
