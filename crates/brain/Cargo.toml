@@ -1,0 +1,21 @@
+[package]
+name = "brain"
+description = "Decides what every press, tilt and swipe means"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+model.workspace = true
+keys.workspace = true
+words.workspace = true
+
+[dev-dependencies]
+motion.workspace = true
+pretend.workspace = true
+proptest.workspace = true

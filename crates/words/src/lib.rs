@@ -11,7 +11,6 @@ pub use data::BadWordList;
 use data::WordList;
 use keys::Key;
 use model::Vec2;
-use model::tuning::guess as tune;
 
 /// Letters of the alphabet.
 pub const LETTERS: usize = 26;
@@ -55,7 +54,7 @@ pub struct Press {
 pub struct Guess {
     /// The number of the question.
     pub id: u64,
-    /// Best first, at most [`tune::OFFERED`].
+    /// Best first, at most [`model::tuning::guess::OFFERED`].
     pub words: Vec<String>,
     /// How likely each letter is to come next, adding up to 1. Only for
     /// presses, and only when the word so far is a known beginning.

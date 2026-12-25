@@ -1,0 +1,385 @@
+//! Typing: aiming at keys, pressing them and swiping words.
+
+use crate::aim;
+use crate::text::{Composer, Offers, Shift, Slot};
+use crate::trigger::{Edge, Trigger};
+use keys::{Half, Key, Layer};
+use model::tuning::typing as tune;
+use model::{Action, Button, ButtonSet, PadRecord, Vec2};
+use words::{Guess, Press, Request};
+
+/// The ways to type.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Method {
+    /// Tilt to aim, press for each letter.
+    GyroPress,
+    /// Tilt to aim, hold and move to swipe whole words. Presses work too.
+    GyroSwipe,
+    /// Swipe whole words with a finger on the touchpad.
+    TouchpadSwipe,
+    /// Each stick picks keys on its own half.
+    TwoSticks,
+}
+
+/// What one reading led to.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Output {
+    /// Changes to the text, in order.
+    pub actions: Vec<Action>,
+    /// A question for the word guesser. Replaces any unanswered one.
+    pub ask: Option<Request>,
+}
+
+/// Everything the screen needs to draw the keyboard.
+#[derive(Clone, Debug, PartialEq)]
+pub struct View {
+    /// What the keys type right now.
+    pub layer: Layer,
+    /// The pointer, in key widths. `None` when there is nothing to point.
+    pub pointer: Option<Vec2>,
+    /// Highlighted keys: one for a pointer, one per thumb for sticks.
+    pub lit: Vec<Key>,
+    /// The swipe being made.
+    pub trail: Vec<Vec2>,
+    /// Guesses on show.
+    pub offers: Offers,
+    /// Capitals.
+    pub shift: Shift,
+    /// The pointer is frozen by the left trigger.
+    pub frozen: bool,
+    /// The last swipe matched no word.
+    pub missed: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+enum Step {
+    Aiming,
+    /// A letter is held down. It may still become a swipe.
+    Pressing { key: Key, from: Vec2 },
+    Swiping,
+    /// The press or touch has done its work; waiting for it to end.
+    Spent,
+}
+
+/// Typing with one controller.
+#[derive(Clone, Debug)]
+pub struct Typist {
+    method: Method,
+    keys_per_degree: f32,
+    pointer: Vec2,
+    hover: Key,
+    thumbs: [Key; 2],
+    finger_down: bool,
+    step: Step,
+    trail: Vec<Vec2>,
+    text: Composer,
+    symbols: bool,
+    frozen: bool,
+    before: Option<Before>,
+    repeat_at_us: Option<u64>,
+}
+
+/// How the pad looked in the last reading.
+#[derive(Clone, Copy, Debug)]
+struct Before {
+    buttons: ButtonSet,
+    left: Trigger,
+    right: Trigger,
+    /// Options was pressed together with Share, so it is not Enter.
+    options_spoiled: bool,
+}
+
+impl Typist {
+    /// Starts with an empty text and the pointer in the middle.
+    /// `aim_speed` picks from [`tune::DEGREES_PER_KEY`].
+    #[must_use]
+    pub fn new(method: Method, aim_speed: usize) -> Self {
+        let last = tune::DEGREES_PER_KEY.len() - 1;
+        let degrees = tune::DEGREES_PER_KEY.get(aim_speed.min(last)).copied().unwrap_or(1.0);
+        Self {
+            method,
+            keys_per_degree: 1.0 / degrees,
+            pointer: keys::middle(),
+            hover: keys::nearest(keys::middle()),
+            thumbs: [keys::home(Half::Left), keys::home(Half::Right)],
+            finger_down: false,
+            step: Step::Aiming,
+            trail: Vec::new(),
+            text: Composer::default(),
+            symbols: false,
+            frozen: false,
+            before: None,
+            repeat_at_us: None,
+        }
+    }
+
+    /// Forgets the text and any half-made swipe. Buttons held right now do
+    /// nothing until they are let go.
+    pub fn start_fresh(&mut self) -> Output {
+        let mut out = Output::default();
+        self.drop_input();
+        self.text.start_fresh(&mut out);
+        out
+    }
+
+    /// Lets go of everything, as when the controller goes away.
+    pub fn drop_input(&mut self) {
+        self.before = None;
+        self.step = Step::Aiming;
+        self.trail.clear();
+        self.finger_down = false;
+        self.repeat_at_us = None;
+        self.symbols = false;
+        self.frozen = false;
+    }
+
+    /// Takes in one reading, with how far the aim moved in degrees.
+    pub fn step(&mut self, record: &PadRecord, moved: Vec2) -> Output {
+        let mut out = Output::default();
+        let Some(mut before) = self.before else {
+            self.before = Some(Before {
+                buttons: record.buttons,
+                left: Trigger::resume(record.left_trigger),
+                right: Trigger::resume(record.right_trigger),
+                options_spoiled: true,
+            });
+            return out;
+        };
+        let pressed = record.buttons.newly_down(before.buttons);
+        let let_go = before.buttons.newly_down(record.buttons);
+        let left = before.left.step(record.left_trigger, record.time_us);
+        let was_pressing = before.right.is_down() || before.buttons.has(Button::Bottom);
+        before.right.step(record.right_trigger, record.time_us);
+
+        self.symbols = record.buttons.has(Button::L1);
+        self.edit(record, pressed, &mut out);
+        let both = |b: ButtonSet| b.has(Button::Share) && b.has(Button::Options);
+        if both(record.buttons) {
+            before.options_spoiled = true;
+        } else if pressed.has(Button::Options) {
+            before.options_spoiled = false;
+        }
+        if let_go.has(Button::Options) && !before.options_spoiled {
+            self.text.enter(&mut out);
+        }
+
+        // The bottom button and the right trigger are one and the same press.
+        let press = match (was_pressing, before.right.is_down() || record.buttons.has(Button::Bottom)) {
+            (false, true) => Edge::Down,
+            (true, false) => Edge::Up,
+            (false, false) | (true, true) => Edge::None,
+        };
+
+        match self.method {
+            Method::GyroPress | Method::GyroSwipe => {
+                self.frozen = before.left.is_down();
+                let calm = before.right.steadies(record.time_us);
+                self.aim_by_tilt(moved, calm, pressed);
+                self.press_or_swipe(press, &mut out);
+            }
+            Method::TouchpadSwipe => {
+                self.aim_by_finger(record, pressed, press, &mut out);
+            }
+            Method::TwoSticks => {
+                let calm = [before.left.steadies(record.time_us), before.right.steadies(record.time_us)];
+                self.aim_by_sticks(record, calm);
+                let [left_key, right_key] = self.thumbs;
+                if left == Edge::Down {
+                    self.type_key(left_key, left_key.center(), &mut out);
+                }
+                if press == Edge::Down {
+                    self.type_key(right_key, right_key.center(), &mut out);
+                }
+            }
+        }
+        before.buttons = record.buttons;
+        self.before = Some(before);
+        out
+    }
+
+    /// Takes in an answer from the word guesser.
+    pub fn answer(&mut self, guess: Guess) -> Output {
+        let mut out = Output::default();
+        self.text.answer(guess, &mut out);
+        self.find_hover();
+        out
+    }
+
+    /// What to draw.
+    #[must_use]
+    pub fn view(&self) -> View {
+        let (pointer, lit) = match self.method {
+            Method::GyroPress | Method::GyroSwipe => (Some(self.pointer), vec![self.hover]),
+            Method::TouchpadSwipe if self.finger_down => (Some(self.pointer), vec![self.hover]),
+            Method::TouchpadSwipe => (None, Vec::new()),
+            Method::TwoSticks => (None, self.thumbs.to_vec()),
+        };
+        View {
+            layer: self.layer(),
+            pointer,
+            lit,
+            trail: if self.step == Step::Swiping { self.trail.clone() } else { Vec::new() },
+            offers: self.text.offers().clone(),
+            shift: self.text.shift(),
+            frozen: self.frozen,
+            missed: self.text.missed(),
+        }
+    }
+
+    fn layer(&self) -> Layer {
+        match (self.symbols, self.text.shift()) {
+            (true, _) => Layer::Symbols,
+            (false, Shift::Off) => Layer::Letters,
+            (false, Shift::Once | Shift::Caps) => Layer::Capitals,
+        }
+    }
+
+    /// Buttons that change the text without aiming.
+    fn edit(&mut self, record: &PadRecord, pressed: ButtonSet, out: &mut Output) {
+        if pressed.has(Button::Left) {
+            self.text.backspace(out);
+            self.repeat_at_us = Some(record.time_us + tune::REPEAT_AFTER_US);
+        } else if !record.buttons.has(Button::Left) {
+            self.repeat_at_us = None;
+        } else if self.repeat_at_us.is_some_and(|at| record.time_us >= at) {
+            self.text.repeat_backspace(out);
+            self.repeat_at_us = Some(record.time_us + tune::REPEAT_EVERY_US);
+        }
+        if pressed.has(Button::Top) {
+            self.text.space(out);
+        }
+        if pressed.has(Button::R1) {
+            self.text.cycle_shift();
+        }
+        if self.symbols {
+            return;
+        }
+        for (button, slot) in
+            [(Button::DpadLeft, Slot::Left), (Button::Up, Slot::Middle), (Button::DpadRight, Slot::Right)]
+        {
+            if pressed.has(button) {
+                self.text.pick(slot, out);
+            }
+        }
+        if pressed.has(Button::Down) {
+            self.text.undo(out);
+        }
+    }
+
+    fn aim_by_tilt(&mut self, moved: Vec2, calm: bool, pressed: ButtonSet) {
+        if pressed.has(Button::RightStick) {
+            self.pointer = keys::middle();
+        }
+        if !self.frozen && moved.is_finite() {
+            let share = if calm { tune::STEADY_SHARE } else { 1.0 };
+            self.pointer = keys::keep_inside(self.pointer + moved * (self.keys_per_degree * share));
+        }
+        self.find_hover();
+    }
+
+    fn find_hover(&mut self) {
+        let next = if self.symbols { None } else { self.text.next_letters() };
+        self.hover = aim::hovered(self.pointer, Some(self.hover), next);
+    }
+
+    fn press_or_swipe(&mut self, press: Edge, out: &mut Output) {
+        match (&self.step, press) {
+            (Step::Aiming, Edge::Down) if self.method == Method::GyroPress || self.symbols => {
+                self.type_key(self.hover, self.pointer, out);
+                self.step = Step::Spent;
+            }
+            (Step::Aiming, Edge::Down) => {
+                self.trail.clear();
+                self.trail.push(self.pointer);
+                self.step = Step::Pressing { key: self.hover, from: self.pointer };
+            }
+            (Step::Pressing { key, from }, Edge::Up) => {
+                let (key, from) = (*key, *from);
+                self.type_key(key, from, out);
+                self.step = Step::Aiming;
+            }
+            (Step::Pressing { from, .. }, _) => {
+                if self.pointer.distance(*from) > tune::SWIPE_STARTS_AFTER {
+                    self.step = Step::Swiping;
+                }
+                self.follow_trail();
+            }
+            (Step::Swiping, Edge::Up) => {
+                self.follow_trail();
+                self.finish_swipe(false, out);
+                self.step = Step::Aiming;
+            }
+            (Step::Swiping, _) => self.follow_trail(),
+            (Step::Spent, Edge::Up) => self.step = Step::Aiming,
+            (Step::Aiming | Step::Spent, _) => {}
+        }
+    }
+
+    fn aim_by_finger(&mut self, record: &PadRecord, pressed: ButtonSet, press: Edge, out: &mut Output) {
+        let finger = record.touches.iter().flatten().next().map(|t| aim::touched(t.at));
+        let Some(at) = finger else {
+            if self.finger_down && self.step == Step::Swiping && self.trail_length() >= tune::TOUCH_SWIPE_LEAST {
+                self.finish_swipe(true, out);
+            }
+            self.finger_down = false;
+            self.step = Step::Aiming;
+            self.trail.clear();
+            return;
+        };
+        self.pointer = at;
+        self.find_hover();
+        if !self.finger_down {
+            self.finger_down = true;
+            self.trail.clear();
+            self.trail.push(at);
+            self.step = Step::Swiping;
+        } else if self.step == Step::Swiping {
+            self.follow_trail();
+        }
+        let clicked = pressed.has(Button::Touchpad) || press == Edge::Down;
+        if clicked && (self.step != Step::Swiping || self.trail_length() < tune::TOUCH_SWIPE_LEAST) {
+            self.type_key(self.hover, self.pointer, out);
+            self.step = Step::Spent;
+        }
+    }
+
+    fn aim_by_sticks(&mut self, record: &PadRecord, calm: [bool; 2]) {
+        let sticks = [(Half::Left, record.left_stick), (Half::Right, record.right_stick)];
+        for ((thumb, calm), (half, stick)) in self.thumbs.iter_mut().zip(calm).zip(sticks) {
+            // Squeezing a trigger makes the thumb slip, so the key holds.
+            if !calm {
+                *thumb = aim::pointed(half, stick, *thumb);
+            }
+        }
+    }
+
+    fn type_key(&mut self, key: Key, at: Vec2, out: &mut Output) {
+        self.text.letter(key.types(self.layer()), Press { at, key }, out);
+    }
+
+    fn follow_trail(&mut self) {
+        if self.trail.last().is_some_and(|last| last.distance(self.pointer) < tune::TRAIL_STEP) {
+            return;
+        }
+        if self.trail.len() >= tune::TRAIL_MOST {
+            let mut keep = false;
+            self.trail.retain(|_| {
+                keep = !keep;
+                keep
+            });
+        }
+        self.trail.push(self.pointer);
+    }
+
+    fn trail_length(&self) -> f32 {
+        self.trail.windows(2).map(|w| if let [a, b] = w { a.distance(*b) } else { 0.0 }).sum()
+    }
+
+    fn finish_swipe(&mut self, blind: bool, out: &mut Output) {
+        let path = std::mem::take(&mut self.trail);
+        self.text.swiped(path, blind, out);
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -104,3 +104,61 @@ pub mod guess {
     /// always be typed.
     pub const LETTER_FLOOR: f32 = 0.02;
 }
+
+/// Typing with the pad.
+pub mod typing {
+    /// Trigger travel, 0 to 1. A light pull that steadies the pointer.
+    pub const TRIGGER_TOUCHED: f32 = 0.08;
+    /// Trigger travel that counts as a press.
+    pub const TRIGGER_PRESS: f32 = 0.5;
+    /// Trigger travel that ends a press. Lower than the press point, so a
+    /// finger resting near it does not chatter.
+    pub const TRIGGER_RELEASE: f32 = 0.35;
+    /// Microseconds. How long a light pull keeps the pointer steady. Long
+    /// enough for any real press, short enough that a resting finger does not
+    /// leave the pointer stuck.
+    pub const STEADY_US: u64 = 220_000;
+    /// Microseconds after a press while its jolt still moves the pad.
+    pub const JOLT_US: u64 = 45_000;
+    /// Share of movement let through while steadying.
+    pub const STEADY_SHARE: f32 = 0.12;
+
+    /// Degrees of turning for each key width, slowest to fastest. The middle
+    /// one crosses the keyboard in about 27 degrees, an easy wrist turn.
+    pub const DEGREES_PER_KEY: [f32; 5] = [4.2, 3.2, 2.5, 1.9, 1.45];
+    /// The middle of [`DEGREES_PER_KEY`].
+    pub const DEFAULT_AIM_SPEED: usize = 2;
+    /// Key widths the pointer must favour a new key by before the highlight
+    /// moves, so it does not flicker on a border.
+    pub const HOVER_STICKINESS: f32 = 0.08;
+
+    /// Key widths from the first letter before a press becomes a swipe.
+    pub const SWIPE_STARTS_AFTER: f32 = 0.7;
+    /// Key widths. A finger that moved less than this on the touchpad was
+    /// only looking for its place.
+    pub const TOUCH_SWIPE_LEAST: f32 = 0.9;
+    /// Key widths between remembered points of a swipe.
+    pub const TRAIL_STEP: f32 = 0.04;
+    /// Points. A longer swipe drops every second point, so it never grows.
+    pub const TRAIL_MOST: usize = 2048;
+    /// Key widths of slack around the keyboard on the touchpad's edges, so
+    /// the outer keys are not right at the rim.
+    pub const TOUCH_MARGIN: f32 = 0.35;
+
+    /// Stick travel ignored around the middle, 0 to 1. Worn sticks rest at
+    /// up to about 0.1.
+    pub const STICK_DEAD: f32 = 0.14;
+    /// Stretches the round stick area so its diagonals reach corner keys.
+    pub const STICK_REACH: f32 = 1.3;
+    /// Key widths a stick must favour a new key by. Larger than for the
+    /// pointer, because thumbs wobble on a spring.
+    pub const STICK_STICKINESS: f32 = 0.22;
+
+    /// Microseconds before a held Backspace starts repeating.
+    pub const REPEAT_AFTER_US: u64 = 450_000;
+    /// Microseconds between repeats.
+    pub const REPEAT_EVERY_US: u64 = 70_000;
+
+    /// Characters of typed text kept in memory, to know the word before.
+    pub const REMEMBERED_TEXT: usize = 200;
+}

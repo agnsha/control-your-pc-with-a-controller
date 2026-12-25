@@ -79,6 +79,13 @@ impl Key {
         Vec2::new(self.column() as f32 + shift + 0.5, self.row() as f32 + 0.5)
     }
 
+    /// Column and row, without the shift of each row. Thumbs on sticks feel
+    /// a square grid, not a staggered keyboard.
+    #[must_use]
+    pub fn on_grid(self) -> Vec2 {
+        Vec2::new(self.column() as f32, self.row() as f32)
+    }
+
     /// Which thumb covers it.
     #[must_use]
     pub const fn half(self) -> Half {
@@ -106,18 +113,18 @@ impl Key {
 /// The key nearest to a point, wherever the point is.
 #[must_use]
 pub fn nearest(at: Vec2) -> Key {
-    nearest_of(Key::all(), at)
-}
-
-/// The nearest key on one half of the keyboard.
-#[must_use]
-pub fn nearest_in(half: Half, at: Vec2) -> Key {
-    nearest_of(Key::all().filter(move |k| k.half() == half), at)
-}
-
-fn nearest_of(keys: impl Iterator<Item = Key>, at: Vec2) -> Key {
-    keys.min_by(|a, b| a.center().distance(at).total_cmp(&b.center().distance(at)))
+    Key::all()
+        .min_by(|a, b| a.center().distance(at).total_cmp(&b.center().distance(at)))
         .unwrap_or(MIDDLE_LEFT)
+}
+
+/// The key nearest to a point of the square grid, on one half only.
+#[must_use]
+pub fn nearest_on_grid(half: Half, at: Vec2) -> Key {
+    Key::all()
+        .filter(|k| k.half() == half)
+        .min_by(|a, b| a.on_grid().distance(at).total_cmp(&b.on_grid().distance(at)))
+        .unwrap_or_else(|| home(half))
 }
 
 const MIDDLE_LEFT: Key = Key(12);
@@ -176,8 +183,8 @@ mod tests {
 
     #[test]
     fn a_half_only_ever_picks_its_own_keys() {
-        let far_right = Vec2::new(WIDTH, 0.0);
-        assert_eq!(nearest_in(Half::Left, far_right).types(Layer::Letters), 't');
+        let far_right = Vec2::new(9.0, 0.0);
+        assert_eq!(nearest_on_grid(Half::Left, far_right).types(Layer::Letters), 't');
     }
 
     #[test]
