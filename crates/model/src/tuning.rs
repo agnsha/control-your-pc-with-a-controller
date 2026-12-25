@@ -580,3 +580,29 @@ pub mod feeling {
     /// same blue as on a PlayStation.
     pub const USUAL_LIGHT: [u8; 3] = [0, 0, 64];
 }
+
+/// Typing what is said, on this PC.
+pub mod hearing {
+    /// Seconds after which listening stops by itself.
+    pub const LONGEST_S: u64 = 60;
+    /// Seconds without use after which the model leaves memory again.
+    pub const KEEP_MODEL_S: u64 = 300;
+    /// Loudness, 0 to 1 (root of the mean square), below which nobody spoke.
+    /// A quiet room gives about 0.001, speech near a headset 0.05.
+    pub const QUIET: f32 = 0.006;
+    /// Loudness below which "Thank you." and the like were most likely made
+    /// up by the model.
+    pub const FAINT: f32 = 0.018;
+    /// Samples that loudness is measured over: 0.1 s at 16 kHz.
+    pub const PIECE: usize = 1_600;
+    /// Processor cores left for everything else.
+    pub const SPARE_CORES: usize = 2;
+    /// Threads at most; more do not make it faster.
+    pub const MOST_THREADS: usize = 8;
+    /// The model reads 30 s at once, in 1500 pieces, however short the
+    /// sentence. Reading only about what was said is several times faster.
+    /// Below this many pieces (15 s) it may begin to repeat itself.
+    pub const LEAST_PIECES: usize = 768;
+    /// Pieces read beyond the end of what was said.
+    pub const SPARE_PIECES: usize = 128;
+}

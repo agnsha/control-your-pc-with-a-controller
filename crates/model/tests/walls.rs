@@ -9,7 +9,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 /// The parts that touch the system.
-const SYSTEM: [&str; 4] = ["reader", "sender", "desktop", "targets"];
+const SYSTEM: [&str; 5] = ["reader", "sender", "desktop", "targets", "hears"];
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -69,10 +69,23 @@ fn only_parts_that_touch_the_system_talk_to_windows() {
     }
 }
 
+/// The one thing that is ever fetched is the voice model, by Windows' own
+/// curl, when the person clicks the button for it. That is all in one file of
+/// `hears`; nothing else may name an address or a way to get there.
 #[test]
-fn nothing_goes_online() {
-    for (name, _, source) in parts() {
-        for way in ["std::net", "TcpStream", "UdpSocket", "WinHttp", "Networking"] {
+fn only_the_voice_model_download_goes_online() {
+    let download = fs::read_to_string(root().join("crates/hears/src/get.rs")).unwrap();
+    assert_eq!(download.matches("https://").count(), 1, "one address");
+    for (name, _, mut source) in parts() {
+        for way in ["std::net", "TcpStream", "UdpSocket", "WinHttp", "WinInet", "URLDownload", "Networking"] {
+            assert!(!source.contains(way), "{name} uses {way}");
+        }
+        if name == "hears" {
+            let all = source.len();
+            source = source.replace(&download, "");
+            assert!(source.len() < all, "the download was not found");
+        }
+        for way in ["curl", "https://", "http://"] {
             assert!(!source.contains(way), "{name} uses {way}");
         }
     }
