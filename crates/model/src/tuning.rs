@@ -220,8 +220,6 @@ pub mod showing {
     /// Microseconds between pictures at least. Faster than most screens, and
     /// it leaves the processor alone in between.
     pub const PICTURE_EVERY_US: u64 = 7_000;
-    /// Steps of the progress bar. Smaller changes are not worth a picture.
-    pub const PROGRESS_STEPS: f32 = 500.0;
     /// Microseconds that L1 is held before the list of quick actions shows.
     /// Whoever knows them by heart never sees it.
     pub const QUICK_AFTER_US: u64 = 350_000;
