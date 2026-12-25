@@ -208,7 +208,7 @@ pub(crate) fn aim(w: &mut Window, facts: &Facts) {
             Switch::LockOn,
             "zap",
             "Jump with a flick",
-            "Flick the right stick and let go. The pointer lands on a button.",
+            "Flick the right stick and let go: lightly for near, all the way for far.",
         ),
         (
             Switch::Frame,

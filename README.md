@@ -5,7 +5,7 @@ A Windows app that lets you use your whole PC with a game controller: point, cli
 ## What it does
 
 - A small push of the stick moves the pointer slowly and exactly; a push to the edge hurries.
-- Flick the stick towards a button and let go, and the pointer lands on it. It learns how your thumb does that.
+- Flick the stick towards a button and let go, and the pointer lands on it: a light flick goes near, a full one far. It learns how your thumb does that.
 - Predicts your next click, shows it with a faint outline, and a right-stick press goes there.
 - Speak to type. At first Windows' own voice typing does it. After one 190 MB download that you start yourself, Whisper does it on your PC, with no internet and no account, in English, Hindi and about 100 other languages. It needs a processor with AVX2 (most since 2013).
 - Hold actions: a button can do a second thing when it is held.
