@@ -6,12 +6,23 @@ use model::{Action, PcKey, TextEdit, Vec2};
 use sender::{Outlet, Sender, WindowsOutlet};
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{HWND, RECT};
+use windows::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext};
 use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{PCWSTR, w};
 
 /// They all use the one mouse and keyboard.
 static ALONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Waits for the others, and counts pixels as the app does on scaled screens.
+fn alone() -> impl Drop {
+    static AWARE: std::sync::Once = std::sync::Once::new();
+    // SAFETY: a plain call, before the first window.
+    AWARE.call_once(|| {
+        unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) }.unwrap();
+    });
+    ALONE.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
 
 /// Handles window messages for a moment.
 fn let_windows_work() {
@@ -40,7 +51,7 @@ fn text_of(window: HWND) -> String {
 
 #[test]
 fn a_click_types_scrolls_and_lands_on_the_right_pixel() {
-    let _alone = ALONE.lock();
+    let _alone = alone();
     // SAFETY: plain window calls on one thread with constant names.
     let edit = unsafe {
         let make = |class: PCWSTR, style, (x, y, w, h), parent| {
@@ -95,7 +106,7 @@ fn keys_that_act_everywhere_go_down_and_up_too() {
 const EVERYWHERE: [i32; 10] = [0x5B, 0x2C, 0xA6, 0xA7, 0xAD, 0xAE, 0xAF, 0xB0, 0xB1, 0xB3];
 
 fn press_all(these: impl Fn(i32) -> bool) {
-    let _alone = ALONE.lock();
+    let _alone = alone();
     // The keys go to a window of this test, never to somebody's work.
     // SAFETY: plain window calls on one thread with constant names.
     let window = unsafe {
@@ -147,7 +158,7 @@ fn press_all(these: impl Fn(i32) -> bool) {
 
 #[test]
 fn the_window_in_front_is_moved_and_sized_and_never_lost() {
-    let _alone = ALONE.lock();
+    let _alone = alone();
     let make = |style: WINDOW_STYLE| {
         // SAFETY: plain window calls with constant names.
         unsafe {
