@@ -12,7 +12,7 @@ mod vector;
 /// Marks what this app sends, so it can tell its own strokes from others.
 pub const FROM_THIS_APP: usize = 0x5041_4431;
 
-pub use action::{Action, Feel, PcKey};
+pub use action::{Action, Feel, MenuStep, PcKey};
 pub use edit::TextEdit;
 pub use pad::{
     Button, ButtonSet, Link, MotionSample, PadAbilities, PadEvent, PadFamily, PadId, PadInfo, PadRecord,

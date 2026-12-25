@@ -21,6 +21,10 @@ pub enum Action {
     Open(u8),
     /// Put the pointer in the middle of the next screen.
     NextScreen,
+    /// One step of the quick menu, which the desktop side of the app shows.
+    Menu(MenuStep),
+    /// Ask the window in front to close, but never the desktop or taskbar.
+    CloseWindow,
     /// Move the window in front, and make it larger, both in pixels.
     Window {
         /// Right and down.
@@ -30,6 +34,29 @@ pub enum Action {
     },
     /// Let the person feel or see something on the controller.
     Feel(Feel),
+}
+
+/// What happens in the quick menu, in order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MenuStep {
+    /// Show it, from its beginning.
+    Open,
+    /// Go along it.
+    Up,
+    /// Go along it.
+    Down,
+    /// Go along it.
+    Left,
+    /// Go along it.
+    Right,
+    /// The group before this one.
+    GroupBefore,
+    /// The group after this one.
+    GroupAfter,
+    /// Do what is chosen. The menu closes right after.
+    Choose,
+    /// Put it away.
+    Close,
 }
 
 /// Keys and mouse buttons the app can hold down.

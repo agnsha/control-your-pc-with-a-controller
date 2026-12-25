@@ -45,6 +45,53 @@ impl Mood {
     }
 }
 
+/// One thing in the quick menu.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum MenuItem {
+    /// An open window: its title, and the number that Windows knows it by.
+    Window(String, usize),
+    /// A program in the Start menu, by name.
+    Program(String),
+    /// Something that a button can do.
+    Action(Does),
+}
+
+impl MenuItem {
+    /// The words for it.
+    #[must_use]
+    pub fn name(&self) -> &str {
+        match self {
+            Self::Window(name, _) | Self::Program(name) => name,
+            Self::Action(does) => does.name(),
+        }
+    }
+
+    const fn icon(&self) -> &'static str {
+        match self {
+            Self::Window(..) => "app-window",
+            Self::Program(_) => "rocket",
+            Self::Action(does) => does_icon(*does),
+        }
+    }
+}
+
+/// The part of the quick menu that is on the screen.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MenuView {
+    /// The group, and the ones that L1 and R1 go to.
+    pub groups: [&'static str; 3],
+    /// At most `MENU_ROWS` rows of two.
+    pub items: Vec<MenuItem>,
+    /// Which of them is chosen.
+    pub chosen: usize,
+    /// Where the chosen one is in the whole group, from 1, and how many
+    /// there are.
+    pub place: (usize, usize),
+}
+
+/// Rows of the quick menu that are seen at once, two things in each.
+pub const MENU_ROWS: usize = 7;
+
 /// What can float.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Float {
@@ -64,6 +111,8 @@ pub enum Float {
     Laser,
     /// The app's own keyboard, this many units wide.
     Keyboard(Box<View>, ButtonNames, f32),
+    /// The quick menu.
+    Menu(Box<MenuView>, ButtonNames),
 }
 
 /// Space around a picture for its shadow and its way in.
@@ -145,6 +194,7 @@ impl Floating {
             Float::Found => return self.found(zoom),
             Float::Laser => self.laser(zoom, there),
             Float::Keyboard(view, names, width) => self.keys(view, *names, *width, zoom, there),
+            Float::Menu(view, names) => self.menu(view, *names, zoom, there),
         }
         true
     }
@@ -341,6 +391,73 @@ impl Floating {
         self.end();
     }
 
+    /// Large enough to read from a couch.
+    fn menu(&mut self, view: &MenuView, names: ButtonNames, zoom: f32, there: f32) {
+        const WIDE: f32 = 920.0;
+        const TOP: f32 = 86.0;
+        const PITCH: f32 = 58.0;
+        let big = t::Type { size: 19.0, ..t::NAME };
+        let high = TOP + MENU_ROWS as f32 * PITCH + 56.0;
+        let whole = at(WIDE + 2.0 * AROUND, high + 2.0 * AROUND);
+        self.begin(whole, zoom);
+        self.coming(whole * 0.5, there, 14.0);
+        let inner = Area { min: at(AROUND, AROUND), max: whole - at(AROUND, AROUND) };
+        self.plate(inner, 26.0);
+        let [before, here, after] = view.groups;
+        let y = inner.min.y + 52.0;
+        self.canvas.text(here, at(inner.middle().x, y), t::TITLE, Align::Center, DARK.text);
+        for (button, name, x, align) in [
+            (Button::L1, before, inner.min.x + 24.0, Align::Left),
+            (Button::R1, after, inner.max.x - 24.0, Align::Right),
+        ] {
+            let key = names.of(button);
+            let wide = self.canvas.width(key, t::LABEL) + 18.0;
+            let (left, words) = match align {
+                Align::Left => (x, x + wide + 10.0),
+                Align::Right | Align::Center => (x - wide, x - wide - 10.0),
+            };
+            let box_ = Area::new(left, y - 21.0, left + wide, y + 3.0);
+            self.canvas.fill(box_, 8.0, DARK.raised);
+            self.canvas.text(key, box_.middle() + at(0.0, 4.5), t::LABEL, Align::Center, DARK.text);
+            self.canvas.text(name, at(words, y - 3.0), t::BODY, align, DARK.faint);
+        }
+        let column = (WIDE - 36.0) / 2.0;
+        for (i, item) in view.items.iter().enumerate() {
+            let min = inner.min + at(18.0 + (i % 2) as f32 * column, TOP + (i / 2) as f32 * PITCH);
+            let row = Area { min: min + at(4.0, 2.0), max: min + at(column - 4.0, PITCH - 4.0) };
+            let on = i == view.chosen;
+            let ink = if on { DARK.on_accent } else { DARK.text };
+            self.canvas.fill(row, 14.0, if on { DARK.accent } else { DARK.card });
+            let y = row.middle().y;
+            self.canvas.icon(item.icon(), at(row.min.x + 30.0, y), 24.0, if on { ink } else { DARK.soft });
+            self.canvas.short(
+                item.name(),
+                at(row.min.x + 58.0, y + 6.5),
+                big,
+                column - 84.0,
+                Align::Left,
+                ink,
+            );
+        }
+        if view.items.is_empty() {
+            let place = at(inner.middle().x, inner.min.y + TOP + 90.0);
+            self.canvas.text("Nothing here yet", place, big, Align::Center, DARK.soft);
+        }
+        let y = inner.max.y - 22.0;
+        let hints = format!(
+            "Left stick or arrows: move      {}: choose      {}: close",
+            names.of(Button::Bottom),
+            names.of(Button::Right)
+        );
+        self.canvas.text(&hints, at(inner.min.x + 26.0, y), t::BODY, Align::Left, DARK.soft);
+        let (at_, of) = view.place;
+        if of > 0 {
+            let count = format!("{at_} of {of}");
+            self.canvas.text(&count, at(inner.max.x - 26.0, y), t::BODY, Align::Right, DARK.soft);
+        }
+        self.end();
+    }
+
     /// Draws the icon: a controller, in the colour of the mood.
     pub fn icon(&mut self, side: u32, mood: Mood) {
         self.canvas.begin(side as f32 / 32.0, side, side);
@@ -371,11 +488,34 @@ mod tests {
 
     const NAMES: ButtonNames = ButtonNames(PadFamily::DualShock4);
 
+    fn menu() -> Float {
+        let window = |title: &str| MenuItem::Window(title.to_owned(), 0);
+        let items = vec![
+            window("Holiday photos - File Explorer"),
+            window("A very long title of a page in a browser that does not fit - Browser"),
+            MenuItem::Program("Calculator".to_owned()),
+            MenuItem::Action(Does::Paste),
+            MenuItem::Action(Does::SlowPointer),
+            MenuItem::Action(Does::MagnifyIn),
+            MenuItem::Action(Does::PlayPause),
+            MenuItem::Action(Does::CloseWindow),
+            MenuItem::Program("Paint".to_owned()),
+            MenuItem::Action(Does::Desktop),
+            MenuItem::Action(Does::PreviousDesktop),
+            MenuItem::Action(Does::Settings),
+            MenuItem::Action(Does::Keyboard),
+            MenuItem::Action(Does::DragLock),
+        ];
+        let groups = ["Yours", "Used most", "Open windows"];
+        Float::Menu(Box::new(MenuView { groups, items, chosen: 2, place: (3, 14) }), NAMES)
+    }
+
     fn everything() -> Vec<(&'static str, Float)> {
         let view = Typist::new(Method::GyroSwipe, 2).view();
         let hints = vec![("Triangle", "stop"), ("Square", "erase"), ("R1", "enter"), ("Circle", "close")];
         vec![
             ("sign", Float::Sign("The controller is on.".into(), Mood::Moving)),
+            ("menu", menu()),
             ("bar", Float::Bar("Listening. Say what you want to type.".into(), Mood::Typing, hints)),
             ("wheel", Float::Wheel(WHEEL, NAMES, Some(1))),
             ("frame", Float::Frame(180.0, 60.0)),

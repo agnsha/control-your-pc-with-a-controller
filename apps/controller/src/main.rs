@@ -9,6 +9,7 @@
 
 mod files;
 mod input;
+mod menu;
 mod panel;
 mod session;
 mod settings;

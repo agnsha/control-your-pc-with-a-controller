@@ -303,6 +303,11 @@ pub mod moving {
     pub const ROW_OPENS_US: u64 = 1_200_000;
     /// Microseconds without use after which the sticks move the pointer again.
     pub const ROW_CLOSES_US: u64 = 8_000_000;
+    /// The quick menu goes away after this long without use. Long, because
+    /// it is read from across the room.
+    pub const MENU_CLOSES_US: u64 = 60_000_000;
+    /// The longest that drag lock holds the mouse button down.
+    pub const DRAG_LOCK_US: u64 = 60_000_000;
     /// Microseconds without use after which speaking is over.
     pub const WRITING_CLOSES_US: u64 = 10_000_000;
     /// Stick travel, 0 to 1, that counts as a push in quick actions.

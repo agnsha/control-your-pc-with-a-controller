@@ -7,7 +7,7 @@ use brain::{Mode, OffReason, Row};
 use desktop::Layer;
 use model::tuning::showing as tune;
 use model::{Area, Button, Vec2};
-use screen::{AROUND, Float, Floating, LINE_ROOM, Mood};
+use screen::{AROUND, Float, Floating, LINE_ROOM, MenuView, Mood};
 use std::error::Error;
 use std::time::Instant;
 
@@ -123,6 +123,7 @@ pub struct Shelf {
     keyboard: Slot,
     sign: Slot,
     wheel: Slot,
+    menu: Slot,
     bar: Slot,
     line: Slot,
     next: Slot,
@@ -140,6 +141,7 @@ impl Shelf {
             keyboard: Slot::new()?,
             sign: Slot::new()?,
             wheel: Slot::new()?,
+            menu: Slot::new()?,
             bar: Slot::new()?,
             line: Slot::new()?,
             next: Slot::new()?,
@@ -172,12 +174,22 @@ impl Shelf {
 
     /// Something is on its way, so the next picture is due soon.
     pub fn is_moving(&self) -> bool {
-        let all = [&self.keyboard, &self.sign, &self.wheel, &self.bar, &self.line, &self.next];
-        self.searching || all.into_iter().chain([&self.ring, &self.dot]).any(Slot::is_moving)
+        let all = [
+            &self.keyboard,
+            &self.sign,
+            &self.wheel,
+            &self.menu,
+            &self.bar,
+            &self.line,
+            &self.next,
+            &self.ring,
+            &self.dot,
+        ];
+        self.searching || all.into_iter().any(Slot::is_moving)
     }
 
     /// Draws what has changed.
-    pub fn draw(&mut self, calm: bool, speaking: &Says<'_>, choices: &Choices) {
+    pub fn draw(&mut self, calm: bool, speaking: &Says<'_>, choices: &Choices, menu: Option<MenuView>) {
         let Some(now) = self.last.take() else { return };
         let (zoom, free) = (now.place.zoom, now.place.free);
         let now_s = self.began.elapsed().as_secs_f64();
@@ -193,6 +205,8 @@ impl Shelf {
             (Float::Sign(text.clone(), *mood), Spot::Down(if top { 0.0 } else { 1.0 }))
         });
         let wheel = now.quick.then_some((Float::Wheel(now.slices, now.names, now.slice), Spot::Down(0.5)));
+        // Made last, so it is in front of the rest.
+        let menu = menu.map(|view| (Float::Menu(Box::new(view), now.names), Spot::Down(0.5)));
         let bar = bar(&now, speaking, choices).map(|float| (float, Spot::Down(1.0)));
         let around = |area: Area, float: fn(f32, f32) -> Float| {
             let size = area.size() * (1.0 / zoom) + Vec2::new(2.0 * GAP, 2.0 * GAP);
@@ -206,6 +220,7 @@ impl Shelf {
         self.keyboard.follow(now_s, calm, keyboard, zoom, free);
         self.sign.follow(now_s, calm, sign, zoom, free);
         self.wheel.follow(now_s, calm, wheel, zoom, free);
+        self.menu.follow(now_s, calm, menu, zoom, free);
         self.bar.follow(now_s, calm, bar, zoom, free);
         self.line.follow(now_s, calm, line, zoom, free);
         self.next.follow(now_s, calm, next, zoom, free);
@@ -251,7 +266,7 @@ fn bar(now: &Show, speaking: &Says<'_>, choices: &Choices) -> Option<Float> {
             let hints = vec![("Right stick", "move"), ("Left stick", "size"), (of(Button::Bottom), "done")];
             ("Moving this window".to_owned(), Mood::Quick, hints)
         }
-        Mode::Off(_) | Mode::Moving | Mode::Typing | Mode::Quick => return None,
+        Mode::Off(_) | Mode::Moving | Mode::Typing | Mode::Quick | Mode::Menu => return None,
     };
     Some(Float::Bar(text, mood, hints))
 }

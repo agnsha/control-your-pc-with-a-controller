@@ -1,5 +1,6 @@
 //! The app's folder: settings, notes and the list of buttons.
 
+use crate::menu::Counts;
 use crate::settings::Choices;
 use crate::troubles::Trouble;
 use brain::Habits;
@@ -105,6 +106,22 @@ impl Files {
             };
         }
         support::replace_file(&self.learned(), &habits.to_text())
+    }
+
+    /// How often each thing in the quick menu was chosen.
+    fn menu(&self) -> PathBuf {
+        self.folder.join("what the menu shows first.txt")
+    }
+
+    #[must_use]
+    pub fn menu_used(&self) -> Counts {
+        Counts::from_text(&fs::read_to_string(self.menu()).unwrap_or_default())
+    }
+
+    pub fn keep_menu_used(&self, used: &Counts) {
+        if support::replace_file(&self.menu(), &used.to_text()).is_err() {
+            // The order is only a help.
+        }
     }
 
     /// Notes about controllers and speed, never about what was typed.

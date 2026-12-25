@@ -31,6 +31,9 @@ pub trait Outlet {
     fn pointer(&self) -> Option<(i32, i32)>;
     /// Moves the window in front and makes it larger, both in pixels.
     fn carry_window(&mut self, by: (i32, i32), grow: (i32, i32));
+    /// Asks the window in front to close, as its cross does, so it can still
+    /// ask about unsaved work. Never the desktop or the taskbar.
+    fn close_window(&mut self) {}
 }
 
 /// Carries out decisions and remembers what is down.
@@ -117,7 +120,8 @@ impl<O: Outlet> Sender<O> {
                 }
                 Action::ReleaseAll => self.let_go(),
                 // Both are the app's job.
-                Action::Open(_) | Action::NextScreen => {}
+                Action::Open(_) | Action::NextScreen | Action::Menu(_) => {}
+                Action::CloseWindow => self.outlet.close_window(),
                 // The reader does this one.
                 Action::Window { by, grow } => {
                     let whole = |v: Vec2| (v.x as i32, v.y as i32);

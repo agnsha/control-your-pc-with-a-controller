@@ -29,6 +29,10 @@ Ranked by how much they help how many people, and by how likely they are to get 
 | Own shortcuts | Your keyboard shortcuts on buttons |
 | More actions | More to choose from for every button |
 | Learning from the mouse | Optional, off at first |
+| Quick menu | One button (PS, Xbox or Home) for open windows, programs and every action, most used first |
+| Slow pointer | While a button you choose is held |
+| Drag lock | One press holds the left button, the next lets go |
+| Magnifier, search, settings, desktops | Plain actions for buttons, the wheel and the menu |
 
 ## From before
 

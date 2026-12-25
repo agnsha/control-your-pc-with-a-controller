@@ -4,7 +4,7 @@
 use crate::send::{Outlet, Stroke, as_set_up, share_of};
 use model::{FROM_THIS_APP, PcKey};
 use std::time::{Duration, Instant};
-use windows::Win32::Foundation::{HWND, POINT, RECT};
+use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT, WPARAM};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY,
     KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, MAPVK_VK_TO_VSC, MOUSE_EVENT_FLAGS, MOUSEEVENTF_ABSOLUTE,
@@ -18,9 +18,9 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     GWL_STYLE, GetClassNameW, GetCursorPos, GetForegroundWindow, GetSystemMetrics, GetWindowLongW,
-    GetWindowRect, IsZoomed, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_SWAPBUTTON, SM_XVIRTUALSCREEN,
-    SM_YVIRTUALSCREEN, SW_RESTORE, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOZORDER, SetWindowPos,
-    ShowWindow, WS_THICKFRAME,
+    GetWindowRect, IsZoomed, PostMessageW, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_SWAPBUTTON,
+    SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SW_RESTORE, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOZORDER,
+    SetWindowPos, ShowWindow, WM_CLOSE, WS_THICKFRAME,
 };
 
 /// Sends to Windows.
@@ -66,6 +66,17 @@ impl Outlet for WindowsOutlet {
         unsafe { GetCursorPos(&raw mut at) }.ok().map(|()| (at.x, at.y))
     }
 
+    // Not Alt+F4: on the desktop those keys ask to shut the PC down.
+    fn close_window(&mut self) {
+        // SAFETY: plain calls; a window that has gone ignores the message.
+        unsafe {
+            let window = GetForegroundWindow();
+            if !is_shell(window) && PostMessageW(Some(window), WM_CLOSE, WPARAM(0), LPARAM(0)).is_err() {
+                // Run by an administrator, or there is none; nothing closes.
+            }
+        }
+    }
+
     fn carry_window(&mut self, by: (i32, i32), grow: (i32, i32)) {
         // SAFETY: a plain question.
         let window = unsafe { GetForegroundWindow() };
@@ -89,15 +100,12 @@ impl Outlet for WindowsOutlet {
 /// Where a window is, if a person would call it one. The desktop and the
 /// taskbar stay where they are.
 fn can_be_carried(window: HWND) -> Option<RECT> {
-    let mut name = [0_u16; 64];
     let mut at = RECT::default();
+    if is_shell(window) {
+        return None;
+    }
     // SAFETY: the answers go to locals; a window that is gone gives none.
     unsafe {
-        let long = GetClassNameW(window, &mut name) as usize;
-        let name = String::from_utf16_lossy(name.get(..long)?);
-        if long == 0 || ["Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd"].contains(&&*name) {
-            return None;
-        }
         if IsZoomed(window).as_bool() {
             // As with a mouse: it leaves the edges when it is moved.
             let _was_visible = ShowWindow(window, SW_RESTORE);
@@ -105,6 +113,16 @@ fn can_be_carried(window: HWND) -> Option<RECT> {
         GetWindowRect(window, &raw mut at).ok()?;
     }
     Some(at)
+}
+
+/// The desktop, the taskbar, or no window at all.
+fn is_shell(window: HWND) -> bool {
+    let mut name = [0_u16; 64];
+    // SAFETY: the buffer is passed with its length.
+    let long = unsafe { GetClassNameW(window, &mut name) };
+    let long = usize::try_from(long).unwrap_or(0);
+    let name = String::from_utf16_lossy(name.get(..long).unwrap_or_default());
+    long == 0 || ["Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd"].contains(&&*name)
 }
 
 fn whole_desktop() -> RECT {

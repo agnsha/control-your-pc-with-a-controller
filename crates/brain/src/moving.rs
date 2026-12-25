@@ -6,7 +6,7 @@ use crate::repeat::Repeat;
 use crate::shortcut::Shortcut;
 use crate::{Desk, Does, Habits, Layout, Preferences, Row, WHEEL};
 use model::tuning::{moving as tune, typing};
-use model::{Action, Area, Button, ButtonSet, Feel, PadRecord, PcKey, Target, Touch, Vec2};
+use model::{Action, Area, Button, ButtonSet, Feel, MenuStep, PadRecord, PcKey, Target, Touch, Vec2};
 
 /// One reading, with what changed since the last one worked out.
 #[derive(Clone, Copy, Debug)]
@@ -89,6 +89,8 @@ pub(crate) struct Moving {
     hop: Repeat<Button>,
     /// Buttons with a second job that are down.
     waiting: [Option<Waiting>; Layout::BUTTONS.len()],
+    /// Since when drag lock holds the left button.
+    drag: Option<u64>,
 }
 
 /// A button with two jobs, while it is not yet clear which one is meant.
@@ -163,6 +165,7 @@ pub(crate) enum Asked {
     Done,
     Laser,
     Carry,
+    Menu,
     /// Where is the pointer?
     Find,
 }
@@ -170,11 +173,12 @@ pub(crate) enum Asked {
 /// Which mouse buttons are down, and what holds each of them. Two things can
 /// hold the same one, such as the trigger and the touchpad.
 #[derive(Clone, Copy, Debug, Default)]
-struct Clicks([Option<PcKey>; Layout::BUTTONS.len() + 2]);
+struct Clicks([Option<PcKey>; Layout::BUTTONS.len() + 3]);
 
 /// Places in [`Clicks`] after those of the buttons.
 const TRIGGER: usize = Layout::BUTTONS.len();
 const TOUCHPAD: usize = TRIGGER + 1;
+const DRAG: usize = TOUCHPAD + 1;
 
 impl Clicks {
     fn set(&mut self, holder: usize, key: Option<PcKey>, out: &mut Vec<Action>) {
@@ -196,6 +200,10 @@ impl Clicks {
         self.0.contains(&Some(key))
     }
 
+    fn count(&self, key: PcKey) -> usize {
+        self.0.iter().filter(|k| **k == Some(key)).count()
+    }
+
     fn any(&self) -> bool {
         self.0.iter().any(Option::is_some)
     }
@@ -215,8 +223,9 @@ impl Moving {
         writing: bool,
         out: &mut Vec<Action>,
     ) -> Option<Asked> {
-        let swipe = self.point(now, desk, wishes, habits, out);
-        self.touch(now, desk, wishes.gestures, out);
+        let slow = self.is_slow(now.record.buttons, &wishes.layout);
+        let swipe = self.point(now, desk, wishes, habits, slow, out);
+        self.touch(now, desk, wishes.gestures, slow, out);
         self.click(TRIGGER, now.pull, PcKey::MouseLeft, now, desk, habits, out);
 
         let speed = bend(now.record.left_stick, tune::STICK_DEAD, tune::SCROLL_CURVE)
@@ -322,7 +331,48 @@ impl Moving {
             chord(&[], PcKey::Backspace, out);
         }
         self.escape_or_back(now, out);
+        // A click while dragging drops what is carried, and a lock that was
+        // forgotten lets go by itself.
+        let clicked = now.press == Some(true) && self.clicks.count(PcKey::MouseLeft) > 1;
+        let forgotten =
+            self.drag.is_some_and(|at| now.record.time_us.saturating_sub(at) >= tune::DRAG_LOCK_US);
+        if clicked || forgotten {
+            self.drop_drag(out);
+        }
         asked
+    }
+
+    /// One press holds the left button down, the next lets it go.
+    pub(crate) fn drag_lock(&mut self, time_us: u64, out: &mut Vec<Action>) {
+        if self.drag.is_some() {
+            self.drop_drag(out);
+        } else {
+            self.drag = Some(time_us);
+            out.extend(self.lock.finish().map(Action::MoveTo));
+            self.clicks.set(DRAG, Some(PcKey::MouseLeft), out);
+        }
+    }
+
+    pub(crate) const fn dragging(&self) -> bool {
+        self.drag.is_some()
+    }
+
+    fn drop_drag(&mut self, out: &mut Vec<Action>) {
+        self.drag = None;
+        self.clicks.set(DRAG, None, out);
+    }
+
+    /// Is a button down that makes the pointer slow, as its job or as the
+    /// second one that it has begun?
+    fn is_slow(&self, down: ButtonSet, layout: &Layout) -> bool {
+        layout.each().zip(&self.waiting).any(|((button, does), waiting)| {
+            let now = match waiting {
+                Some(two) if two.held => two.hold,
+                Some(_) => Does::Nothing,
+                None => does,
+            };
+            now == Does::SlowPointer && down.has(button)
+        })
     }
 
     /// Does a job once, as for a short press of a button that has two.
@@ -405,6 +455,10 @@ impl Moving {
         } else if does == Does::NextScreen {
             self.lock.stop();
             out.push(Action::NextScreen);
+        } else if does == Does::DragLock {
+            self.drag_lock(now.record.time_us, out);
+        } else if does == Does::CloseWindow {
+            out.push(Action::CloseWindow);
         }
         [
             (Does::Speak, Asked::Speak),
@@ -413,6 +467,7 @@ impl Moving {
             (Does::Taskbar, Asked::Row(Row::Taskbar, None)),
             (Does::Laser, Asked::Laser),
             (Does::Carry, Asked::Carry),
+            (Does::QuickMenu, Asked::Menu),
         ]
         .into_iter()
         .find_map(|(what, asked)| (what == does).then_some(asked))
@@ -451,20 +506,22 @@ impl Moving {
         desk: &Desk<'_>,
         wishes: &Preferences,
         habits: &mut Habits,
+        slow: bool,
         out: &mut Vec<Action>,
     ) -> Option<Asked> {
+        let precise = if slow { tune::SLOWED } else { 1.0 };
         if now.has_gyro && now.left_down {
-            let calm = if now.calm { typing::STEADY_SHARE } else { 1.0 };
+            let calm = if now.calm { typing::STEADY_SHARE * precise } else { precise };
             let by = now.tilted * (desk.screen.size().x / tune::TILT_ACROSS * calm);
             if by.is_finite() && by != Vec2::ZERO {
                 self.lock.stop();
                 out.push(Action::MoveBy(by));
             }
         }
-        let slowed = if now.left_down && !now.has_gyro { tune::SLOWED } else { 1.0 };
+        let slowed = if slow || (now.left_down && !now.has_gyro) { tune::SLOWED } else { 1.0 };
         let share = wishes.pointer_speed * slowed;
         // While something is dragged, or aimed at exactly, nothing may jump.
-        let jumps = wishes.lock_on && !self.clicks.any() && !now.left_down;
+        let jumps = wishes.lock_on && !self.clicks.any() && !now.left_down && !slow;
         let stick = now.record.right_stick;
         match self.lock.step(stick, now.record.time_us, now.dt, desk, wishes, habits, share, jumps) {
             Some(Steer::Swipe(up, speed)) => {
@@ -479,11 +536,19 @@ impl Moving {
     }
 
     /// The touchpad as on a laptop: one finger moves, two scroll.
-    fn touch(&mut self, now: &Moment<'_>, desk: &Desk<'_>, gestures: bool, out: &mut Vec<Action>) {
+    fn touch(
+        &mut self,
+        now: &Moment<'_>,
+        desk: &Desk<'_>,
+        gestures: bool,
+        slow: bool,
+        out: &mut Vec<Action>,
+    ) {
         let before = std::mem::replace(&mut self.fingers, now.record.touches);
         match (before, self.fingers) {
             ([Some(was), None], [Some(is), None]) | ([None, Some(was)], [None, Some(is)]) => {
-                let by = (is.at - was.at) * (tune::TOUCH_ACROSS * desk.screen.size().x);
+                let precise = if slow { tune::SLOWED } else { 1.0 };
+                let by = (is.at - was.at) * (tune::TOUCH_ACROSS * desk.screen.size().x * precise);
                 // The pad is about twice as wide as it is high.
                 let by = Vec2::new(by.x, by.y * 0.5);
                 if by != Vec2::ZERO {
@@ -801,6 +866,56 @@ impl Quick {
             self.slid = Some((finger, from + steps * VOLUME_SLIDE));
             let key = if steps > 0.0 { PcKey::VolumeUp } else { PcKey::VolumeDown };
             (0..steps.abs() as u32).for_each(|_| chord(&[], key, out));
+        }
+    }
+}
+
+/// Going through the quick menu with the left stick, the arrows and the
+/// shoulder buttons.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Browsing(Repeat<MenuStep>);
+
+/// How it goes on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Browsed {
+    Waits,
+    Moved,
+    Chose,
+}
+
+impl Browsing {
+    pub(crate) fn step(&mut self, now: &Moment<'_>, out: &mut Vec<Action>) -> Browsed {
+        if now.press == Some(true) {
+            out.push(Action::Menu(MenuStep::Choose));
+            return Browsed::Chose;
+        }
+        for (button, step) in [(Button::L1, MenuStep::GroupBefore), (Button::R1, MenuStep::GroupAfter)] {
+            if now.pressed.has(button) {
+                out.push(Action::Menu(step));
+                return Browsed::Moved;
+            }
+        }
+        let stick = now.record.left_stick;
+        let arrow = [
+            (Button::Up, MenuStep::Up),
+            (Button::Down, MenuStep::Down),
+            (Button::DpadLeft, MenuStep::Left),
+            (Button::DpadRight, MenuStep::Right),
+        ]
+        .into_iter()
+        .find_map(|(button, step)| now.record.buttons.has(button).then_some(step));
+        let pushed = push_along(stick.y, stick.x)
+            .map(|down| if down { MenuStep::Down } else { MenuStep::Up })
+            .or_else(|| {
+                push_along(stick.x, stick.y).map(|right| if right { MenuStep::Right } else { MenuStep::Left })
+            });
+        let held = arrow.or(pushed);
+        match self.0.step(held, now.record.time_us, tune::SWITCH_AFTER_US, tune::PICK_EVERY_US) {
+            Some(step) => {
+                out.push(Action::Menu(step));
+                Browsed::Moved
+            }
+            None => Browsed::Waits,
         }
     }
 }

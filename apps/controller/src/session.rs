@@ -7,7 +7,8 @@ use crate::troubles::signs;
 use brain::{Brain, Decision, Desk, Does, Habits, Mode, News, OffReason, View};
 use model::tuning::{reading, showing as tune};
 use model::{
-    Action, Area, ButtonSet, Feel, Link, PadEvent, PadId, PadInfo, PadRecord, PcKey, Target, TextEdit, Vec2,
+    Action, Area, ButtonSet, Feel, Link, MenuStep, PadEvent, PadId, PadInfo, PadRecord, PcKey, Target,
+    TextEdit, Vec2,
 };
 use motion::{HoldStillState, Motion};
 use screen::{ButtonNames, Learned, Mood};
@@ -143,6 +144,8 @@ pub enum Told {
     Day(u32),
     /// The real mouse is in use; with a place when it just clicked there.
     Mouse(Option<Vec2>),
+    /// Do this action, chosen in the quick menu or said aloud.
+    Run(Does),
 }
 
 /// What the session wants from the thread around it.
@@ -156,6 +159,8 @@ pub enum Wish {
     Log(String),
     /// Open what the shortcut of this number stands for.
     Open(u8),
+    /// A step of the quick menu, for the desktop thread.
+    Menu(MenuStep),
 }
 
 struct Pad {
@@ -338,6 +343,13 @@ impl<O: Outlet> Session<O> {
             }
             Told::Day(day) => self.brain.set_day(day),
             Told::Mouse(click) => self.mouse(click),
+            Told::Run(does) => {
+                if does == Does::Middle {
+                    self.find_screen();
+                }
+                let decision = self.brain.run(does, self.place.all);
+                self.carry_out(decision, &mut wishes);
+            }
             Told::Habits(habits) => {
                 self.brain.set_habits(*habits);
                 self.knows = None;
@@ -493,8 +505,13 @@ impl<O: Outlet> Session<O> {
             let names = self.names();
             let speaks = self.settings.brain.layout.each().find(|(_, does)| *does == Does::Speak);
             let speaks = speaks.map_or(String::new(), |(b, _)| format!("{} to speak, ", names.of(b)));
-            let l1 = names.of(model::Button::L1);
-            self.say(format!("{name} is on. {speaks}hold {l1} for more."), Mood::Moving);
+            // One button to remember, when there is one.
+            let menu = self.settings.brain.layout.each().find(|(_, does)| *does == Does::QuickMenu);
+            let more = menu.map_or_else(
+                || format!("hold {} for more.", names.of(model::Button::L1)),
+                |(b, _)| format!("{} for everything else.", names.of(b)),
+            );
+            self.say(format!("{name} is on. {speaks}{more}"), Mood::Moving);
         }
     }
 
@@ -570,7 +587,9 @@ impl<O: Outlet> Session<O> {
         let empty = record.buttons == model::ButtonSet::EMPTY
             && record.left_trigger < 0.05
             && record.right_trigger < 0.05;
-        if empty && !self.sender.held().is_empty() {
+        // Drag lock holds the left button with no finger on anything.
+        let meant = self.brain.dragging() && self.sender.held().iter().eq([&PcKey::MouseLeft]);
+        if empty && !meant && !self.sender.held().is_empty() {
             wishes.push(Wish::Log(format!("a mistake: {:?} stayed down", self.sender.held())));
             self.sender.release_all();
         }
@@ -722,12 +741,13 @@ impl<O: Outlet> Session<O> {
                         wishes.push(Wish::Feel(pad, self.colour(*feel)));
                     }
                 }
-                Action::Window { .. } => {
+                Action::Window { .. } | Action::CloseWindow => {
                     // Everything in it is somewhere else now.
                     self.board.wipe();
                     self.when.changed(self.now_us);
                 }
                 Action::Open(which) => wishes.push(Wish::Open(*which)),
+                Action::Menu(step) => wishes.push(Wish::Menu(*step)),
                 Action::Edit(_) | Action::MoveBy(_) | Action::MoveTo(_) | Action::NextScreen => {}
             }
         }
@@ -742,7 +762,7 @@ impl<O: Outlet> Session<O> {
             Mode::Typing => self.choose_side(),
             Mode::Quick => self.quick_since_us = Some(self.now_us),
             // The line at the foot of the screen tells about these.
-            Mode::Writing { .. } | Mode::Picking(_) | Mode::Carrying => {}
+            Mode::Writing { .. } | Mode::Picking(_) | Mode::Carrying | Mode::Menu => {}
             Mode::Moving => {
                 if !was_quick {
                     self.when.changed(self.now_us);

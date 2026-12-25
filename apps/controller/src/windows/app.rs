@@ -7,22 +7,24 @@ use super::speaking::{ASK_EVERY, Checker, Speaking, trouble};
 use super::{AGAIN, NAME, QUIET};
 use crate::files::Files;
 use crate::input::{self, Ending};
+use crate::menu::{Counts, Menu};
 use crate::panel::{self, Around, Wanted, speak_button};
 use crate::session::{Place, Session, Show, Told, learned as so_far};
 use crate::settings::{Choices, Open, Settings, may_open};
 use crate::troubles::{Trouble, Troubles, signs};
-use brain::{Habits, Mode, News, OffReason};
+use brain::{Does, Habits, Mode, News, OffReason};
 use desktop::{Desktop, Entry, Front, Happening, Missing, SettingsPage, Used};
 use guard::{FRESH, Heart};
-use model::{Area, Button, Target, Vec2};
-use screen::{Floating, Mood, Want, WayOut};
+use model::{Area, Button, MenuStep, Target, Vec2};
+use screen::{Floating, MenuItem, Mood, Want, WayOut};
 use sender::WindowsOutlet;
 use std::error::Error;
 use std::ffi::OsString;
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{Sender, channel};
+use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
 use support::{Guessing, Log, Newest, Source};
 use targets::{Finder, Look, OwnWindow, WindowsLook};
@@ -85,6 +87,8 @@ pub fn run(words: &[OsString]) -> Result<(), Box<dyn Error>> {
     let learned = Arc::new(Newest::new());
     let open = Arc::new(Newest::new());
     let (tell, told) = channel();
+    let (steps, asked) = channel();
+    let menu = Menu::knowing(files.menu_used());
 
     let (habits, damaged) = files.habits();
     let around = Around { learned: so_far(&habits), ..Around::default() };
@@ -116,6 +120,7 @@ pub fn run(words: &[OsString]) -> Result<(), Box<dyn Error>> {
                     show: &show,
                     learned: &learned,
                     open: &open,
+                    steps,
                     wake: &wake,
                     log,
                 };
@@ -142,6 +147,10 @@ pub fn run(words: &[OsString]) -> Result<(), Box<dyn Error>> {
         icons,
         looked: Instant::now(),
         drawn: Instant::now(),
+        menu,
+        asked,
+        programs: Vec::new(),
+        found: Arc::default(),
         panel,
         around,
         troubles: Troubles::default(),
@@ -173,6 +182,7 @@ pub fn run(words: &[OsString]) -> Result<(), Box<dyn Error>> {
     // Before the app's own window is in front.
     app.look_at_front();
     app.look_at_taste();
+    app.find_programs();
     if with_window {
         app.open_panel();
     }
@@ -251,6 +261,12 @@ struct App {
     /// Draws the icon near the clock.
     icons: Floating,
     looked: Instant,
+    /// The quick menu, and what the input thread asked for.
+    menu: Menu,
+    asked: Receiver<MenuStep>,
+    /// The programs of the Start menu, and newer ones as they are found.
+    programs: Vec<(String, PathBuf)>,
+    found: Arc<Newest<Vec<(String, PathBuf)>>>,
     /// When the last picture was begun.
     drawn: Instant,
     panel: OwnPanel,
@@ -303,6 +319,9 @@ impl App {
             if let Some(which) = open.take() {
                 self.open_shortcut(which);
             }
+            while let Ok(step) = self.asked.try_recv() {
+                self.menu_step(step);
+            }
             if let Some(listens) = self.speaking.look() {
                 if matches!(self.shelf.mode(), Mode::Writing { .. }) {
                     self.listens = Some(listens);
@@ -327,7 +346,7 @@ impl App {
             let (here, own, windows, missing) =
                 (self.in_use.brain.own_voice, &self.own_voice, &self.speaking, self.missing);
             let says = |button| if here { own.says(button) } else { windows.says(missing, button) };
-            self.shelf.draw(calm, &says, &self.choices);
+            self.shelf.draw(calm, &says, &self.choices, self.menu.view());
             self.draw_panel(desktop);
             desktop.hear_mouse(self.choices.usual.learn_mouse);
             if self.fresh {
@@ -499,6 +518,53 @@ impl App {
         }
     }
 
+    /// Follows the quick menu as the controller works it.
+    fn menu_step(&mut self, step: MenuStep) {
+        if step == MenuStep::Open {
+            // What was found last time is there at once; new programs show
+            // the next time.
+            if let Some(programs) = self.found.take() {
+                self.programs = programs;
+            }
+            let names: Vec<String> = self.programs.iter().map(|(name, _)| name.clone()).collect();
+            self.menu.open(desktop::open_windows(), &names, &self.in_use.brain);
+            self.find_programs();
+        }
+        let Some(chosen) = self.menu.step(step) else { return };
+        self.files.keep_menu_used(&self.menu.used);
+        match chosen {
+            MenuItem::Window(_, window) => desktop::go_to_window(window),
+            MenuItem::Program(name) => {
+                self.open_program(&name);
+            }
+            MenuItem::Action(does) => {
+                self.run_action(does);
+            }
+        }
+    }
+
+    /// Looks through the Start menu on a thread of its own.
+    fn find_programs(&self) {
+        let found = Arc::clone(&self.found);
+        std::thread::spawn(move || found.put(desktop::start_menu_apps()));
+    }
+
+    /// Does what a button can do, as chosen in the menu or said aloud. False
+    /// when nobody listens any more.
+    fn run_action(&self, does: Does) -> bool {
+        self.tell(Told::Run(does))
+    }
+
+    /// Opens a program of the Start menu by its name there, and nothing else:
+    /// only a path that was found in that menu is ever opened.
+    fn open_program(&mut self, name: &str) -> bool {
+        let found = self.programs.iter().find(|(known, _)| known == name);
+        if let Some((_, path)) = found {
+            desktop::open_file(path);
+        }
+        found.is_some()
+    }
+
     /// Opens the address or the file of a shortcut. It is checked once more,
     /// because a file may have gone since the settings were read.
     fn open_shortcut(&mut self, which: u8) {
@@ -583,6 +649,8 @@ impl App {
                 self.around.learned = screen::Learned::default();
                 self.keep_habits(&Habits::default());
                 self.tell(Told::Habits(Box::default()));
+                self.menu.used = Counts::default();
+                self.files.keep_menu_used(&self.menu.used);
             }
             Some(Wanted::Copy) => {
                 let text = if desktop.copy_text(&self.choices.share_text()) {

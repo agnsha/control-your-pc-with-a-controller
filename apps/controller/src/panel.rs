@@ -150,7 +150,8 @@ pub fn facts(choices: &Choices, now: Option<&Show>, around: &Around) -> Facts {
             | Mode::Quick
             | Mode::Writing { .. }
             | Mode::Picking(_)
-            | Mode::Carrying => None,
+            | Mode::Carrying
+            | Mode::Menu => None,
         },
         layout: choices.within(whose, false).brain.layout.each().collect(),
         holds: choices.within(whose, false).brain.layout.each_held().collect(),

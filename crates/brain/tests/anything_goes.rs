@@ -2,7 +2,8 @@
 
 use brain::{Brain, Chord, Desk, Does, Layout, Method, Mode, News, Output, Preferences, Shortcut, Typist};
 use model::{
-    Action, Area, ButtonSet, PadAbilities, PadId, PadRecord, PcKey, Target, TargetKind, TextEdit, Touch, Vec2,
+    Action, Area, ButtonSet, MenuStep, PadAbilities, PadId, PadRecord, PcKey, Target, TargetKind, TextEdit,
+    Touch, Vec2,
 };
 use proptest::prelude::*;
 use std::collections::BTreeSet;
@@ -201,12 +202,26 @@ impl Pc {
                 }
                 Action::Scroll(by) => by.is_finite(),
                 Action::Window { by, grow } => by.is_finite() && grow.is_finite() && mode == Mode::Carrying,
+                Action::CloseWindow => !matches!(mode, Mode::Off(_)),
                 Action::Feel(_) => continue,
+                Action::Menu(chore) => match chore {
+                    MenuStep::Close => true,
+                    MenuStep::Open
+                    | MenuStep::Up
+                    | MenuStep::Down
+                    | MenuStep::Left
+                    | MenuStep::Right
+                    | MenuStep::GroupBefore
+                    | MenuStep::GroupAfter
+                    | MenuStep::Choose => mode == Mode::Menu || mode == Mode::Moving,
+                },
                 Action::Edit(_) => mode == Mode::Typing,
             };
             // The last thing before it goes off may be to stop Windows from
             // listening. After letting go of everything nothing may follow.
-            let ending = matches!(action, Action::Down(PcKey::Windows | PcKey::H) | Action::Up(_)) && !let_go;
+            let ending = (matches!(action, Action::Down(PcKey::Windows | PcKey::H) | Action::Up(_))
+                && !let_go)
+                || *action == Action::Menu(MenuStep::Close);
             let_go |= *action == Action::ReleaseAll;
             let quiet = !matches!(mode, Mode::Off(_)) || *action == Action::ReleaseAll || ending;
             if !fine || !quiet {
@@ -224,8 +239,8 @@ proptest! {
         happenings in proptest::collection::vec(
             prop_oneof![9 => reading().prop_map(Ok), 1 => news().prop_map(Err)], 1..150),
         lock_on in any::<bool>(),
-        layout in proptest::collection::vec(0..Does::ALL.len(), 9),
-        held in proptest::collection::vec(proptest::option::of(0..Does::ALL.len()), 9),
+        layout in proptest::collection::vec(0..Does::ALL.len(), Layout::BUTTONS.len()),
+        held in proptest::collection::vec(proptest::option::of(0..Does::ALL.len()), Layout::BUTTONS.len()),
         slices in proptest::array::uniform8(0..Does::ALL.len()),
         ideas in proptest::array::uniform3(any::<bool>()),
         usual in any::<bool>(),
@@ -273,6 +288,11 @@ proptest! {
         let rest = PadRecord::at_rest(PadId(1), time_us + 1);
         let decision = brain.step(&rest, Vec2::ZERO, &desk);
         pc.apply(&decision.actions, brain.mode(), screen);
-        prop_assert!(pc.held.is_empty(), "still down: {:?}", pc.held);
+        // Except the left button under drag lock, which a lost controller ends.
+        let meant = brain.dragging() && pc.held.iter().eq([&PcKey::MouseLeft]);
+        prop_assert!(meant || pc.held.is_empty(), "still down: {:?}", pc.held);
+        let decision = brain.happened(News::PadLost);
+        pc.apply(&decision.actions, brain.mode(), screen);
+        prop_assert!(pc.held.is_empty() && !brain.dragging(), "lost, but holding {:?}", pc.held);
     }
 }

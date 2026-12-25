@@ -138,8 +138,8 @@ const fn place(button: Button) -> &'static str {
         Button::RightStick => "right stick press",
         Button::Share => "share",
         Button::Options => "options",
+        Button::Home => "home button",
         Button::L1
-        | Button::Home
         | Button::Up
         | Button::Down
         | Button::DpadLeft

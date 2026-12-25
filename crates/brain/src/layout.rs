@@ -65,6 +65,19 @@ pub enum Does {
     Shortcut6,
     Shortcut7,
     Shortcut8,
+    QuickMenu,
+    SlowPointer,
+    DragLock,
+    MagnifyIn,
+    MagnifyOut,
+    MagnifyOff,
+    Search,
+    Settings,
+    Explorer,
+    NewDesktop,
+    PreviousDesktop,
+    NextDesktop,
+    CloseWindow,
     Nothing,
 }
 
@@ -83,7 +96,7 @@ pub(crate) enum Way {
 
 impl Does {
     /// All of them, in the order of the list to pick from.
-    pub const ALL: [Self; 60] = [
+    pub const ALL: [Self; 73] = [
         Self::Click,
         Self::RightClick,
         Self::MiddleClick,
@@ -143,6 +156,19 @@ impl Does {
         Self::Shortcut6,
         Self::Shortcut7,
         Self::Shortcut8,
+        Self::QuickMenu,
+        Self::SlowPointer,
+        Self::DragLock,
+        Self::MagnifyIn,
+        Self::MagnifyOut,
+        Self::MagnifyOff,
+        Self::Search,
+        Self::Settings,
+        Self::Explorer,
+        Self::NewDesktop,
+        Self::PreviousDesktop,
+        Self::NextDesktop,
+        Self::CloseWindow,
         Self::Nothing,
     ];
 
@@ -209,6 +235,19 @@ impl Does {
             Self::Shortcut6 => "Shortcut 6",
             Self::Shortcut7 => "Shortcut 7",
             Self::Shortcut8 => "Shortcut 8",
+            Self::QuickMenu => "Quick menu",
+            Self::SlowPointer => "Slow pointer while held",
+            Self::DragLock => "Drag lock",
+            Self::MagnifyIn => "Magnifier: more",
+            Self::MagnifyOut => "Magnifier: less",
+            Self::MagnifyOff => "Magnifier: off",
+            Self::Search => "Windows search",
+            Self::Settings => "Windows settings",
+            Self::Explorer => "File explorer",
+            Self::NewDesktop => "New desktop",
+            Self::PreviousDesktop => "Previous desktop",
+            Self::NextDesktop => "Next desktop",
+            Self::CloseWindow => "Close window",
             Self::Nothing => "Nothing",
         }
     }
@@ -263,6 +302,15 @@ impl Does {
             Self::VolumeDown => Way::Press(&[], PcKey::VolumeDown),
             Self::ZoomIn => Way::Press(&[PcKey::Ctrl], PcKey::Vk(0xBB)),
             Self::ZoomOut => Way::Press(&[PcKey::Ctrl], PcKey::Vk(0xBD)),
+            Self::MagnifyIn => Way::Press(&[PcKey::Windows], PcKey::Vk(0xBB)),
+            Self::MagnifyOut => Way::Press(&[PcKey::Windows], PcKey::Vk(0xBD)),
+            Self::MagnifyOff => Way::Press(&[PcKey::Windows], PcKey::Escape),
+            Self::Search => Way::Press(&[PcKey::Windows], PcKey::Vk(b'S')),
+            Self::Settings => Way::Press(&[PcKey::Windows], PcKey::Vk(b'I')),
+            Self::Explorer => Way::Press(&[PcKey::Windows], PcKey::Vk(b'E')),
+            Self::NewDesktop => Way::Press(&[PcKey::Windows, PcKey::Ctrl], PcKey::Vk(b'D')),
+            Self::PreviousDesktop => Way::Press(&[PcKey::Windows, PcKey::Ctrl], PcKey::Left),
+            Self::NextDesktop => Way::Press(&[PcKey::Windows, PcKey::Ctrl], PcKey::Right),
             Self::Shortcut1 => Way::Shortcut(0),
             Self::Shortcut2 => Way::Shortcut(1),
             Self::Shortcut3 => Way::Shortcut(2),
@@ -281,13 +329,29 @@ impl Does {
             | Self::Carry
             | Self::Keyboard
             | Self::NextScreen
+            | Self::QuickMenu
+            | Self::SlowPointer
+            | Self::DragLock
+            // Not Alt+F4, which on the desktop asks to shut down.
+            | Self::CloseWindow
             | Self::Nothing => Way::Special,
         }
     }
 }
 
 /// The same actions in groups, for picking from. Each is in one of them.
-pub const GROUPS: [(&str, &[Does]); 6] = [
+pub const GROUPS: [(&str, &[Does]); 8] = [
+    (
+        "Helpers",
+        &[
+            Does::QuickMenu,
+            Does::SlowPointer,
+            Does::DragLock,
+            Does::MagnifyIn,
+            Does::MagnifyOut,
+            Does::MagnifyOff,
+        ],
+    ),
     (
         "Basics",
         &[
@@ -333,6 +397,18 @@ pub const GROUPS: [(&str, &[Does]); 6] = [
             Does::Minimize,
             Does::Carry,
             Does::Laser,
+        ],
+    ),
+    (
+        "System",
+        &[
+            Does::Search,
+            Does::Settings,
+            Does::Explorer,
+            Does::NewDesktop,
+            Does::PreviousDesktop,
+            Does::NextDesktop,
+            Does::CloseWindow,
         ],
     ),
     (
@@ -398,8 +474,8 @@ pub const WHEEL: [Does; 8] = [
 /// `Nothing` for one that has none.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Layout {
-    press: [Does; 9],
-    hold: [Does; 9],
+    press: [Does; 10],
+    hold: [Does; 10],
 }
 
 impl Default for Layout {
@@ -414,8 +490,9 @@ impl Default for Layout {
             Does::Middle,
             Does::Screenshot,
             Does::StartMenu,
+            Does::QuickMenu,
         ];
-        Self { press, hold: [Does::Nothing; 9] }
+        Self { press, hold: [Does::Nothing; 10] }
     }
 }
 
@@ -458,7 +535,7 @@ impl Layout {
     }
 
     /// The buttons that can be changed.
-    pub const BUTTONS: [Button; 9] = [
+    pub const BUTTONS: [Button; 10] = [
         Button::Bottom,
         Button::Right,
         Button::Left,
@@ -468,6 +545,8 @@ impl Layout {
         Button::RightStick,
         Button::Share,
         Button::Options,
+        // The PS, Xbox or Home button, which every supported controller has.
+        Button::Home,
     ];
 
     /// What a button does. `Nothing` for one that can't be changed.
@@ -516,7 +595,7 @@ impl Layout {
     }
 }
 
-fn put(jobs: &mut [Does; 9], button: Button, does: Does) {
+fn put(jobs: &mut [Does; 10], button: Button, does: Does) {
     if let Some(place) = Layout::BUTTONS.iter().position(|b| *b == button).and_then(|i| jobs.get_mut(i)) {
         *place = does;
     }
