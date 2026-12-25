@@ -31,9 +31,14 @@ struct Pc {
     asks: Vec<Request>,
 }
 
+/// With every extra switched on.
+fn everything() -> Preferences {
+    Preferences { swipes: true, wheel: true, gestures: true, ..Preferences::default() }
+}
+
 impl Pc {
     fn with(pad: PadAbilities) -> Self {
-        let brain = Brain::new(Preferences::default());
+        let brain = Brain::new(everything());
         let mut pc = Self {
             brain,
             script: PadScript::new(),
@@ -55,7 +60,7 @@ impl Pc {
     /// The top button opens the app's own keyboard, as somebody can choose.
     fn that_types(pad: PadAbilities) -> Self {
         let mut pc = Self::with(pad);
-        let mut wishes = Preferences::default();
+        let mut wishes = everything();
         wishes.layout.set(Button::Top, Does::Keyboard);
         pc.brain.set_preferences(wishes);
         pc
@@ -430,7 +435,7 @@ fn speeds_can_be_set() {
         pc.brain.set_preferences(Preferences {
             pointer_speed: speed,
             scroll_speed: speed,
-            ..Preferences::default()
+            ..everything()
         });
         pc.play(|s| s.sticks(Vec2::new(0.0, 1.0), Vec2::new(1.0, 0.0)).wait_ms(200));
         (pc.pointer.x - 500.0, pc.wheel.y)
@@ -499,7 +504,7 @@ fn letting_go_of_a_button_in_another_mode_does_nothing() {
 #[test]
 fn a_stick_still_pushed_after_quick_actions_waits_for_a_rest() {
     let mut pc = Pc::with(SONY);
-    pc.brain.set_preferences(Preferences { swipes: false, ..Preferences::default() });
+    pc.brain.set_preferences(Preferences { swipes: false, ..everything() });
     let up = Vec2::new(0.0, -1.0);
     pc.play(|s| s.down(Button::L1).sticks(Vec2::new(1.0, 0.3), up).wait_ms(100));
     let (pointer, wheel) = (pc.pointer, pc.wheel);
@@ -512,7 +517,7 @@ fn a_stick_still_pushed_after_quick_actions_waits_for_a_rest() {
 #[test]
 fn a_stick_pushed_before_quick_actions_waits_too() {
     let mut pc = Pc::with(SONY);
-    pc.brain.set_preferences(Preferences { swipes: false, ..Preferences::default() });
+    pc.brain.set_preferences(Preferences { swipes: false, ..everything() });
     let keys = pc
         .pressed(|s| s.sticks(Vec2::ZERO, Vec2::new(0.0, -1.0)).down(Button::L1).wait_ms(500).up(Button::L1));
     assert_eq!(keys, Vec::<String>::new(), "moving the pointer up is not turning the volume up");
@@ -647,7 +652,7 @@ fn a_row_closes_with_the_right_button_by_itself_or_after_a_real_click() {
 #[test]
 fn very_fast_flicks_can_be_switched_off() {
     let mut pc = Pc::with(SONY);
-    pc.brain.set_preferences(Preferences { swipes: false, ..Preferences::default() });
+    pc.brain.set_preferences(Preferences { swipes: false, ..everything() });
     pc.log.clear();
     flick(&mut pc, 1.0);
     assert_eq!((pc.log.len(), pc.brain.mode()), (0, Mode::Moving));
@@ -658,7 +663,7 @@ fn every_button_can_do_everything_and_lets_go_again() {
     for button in Layout::BUTTONS {
         for does in Does::ALL {
             let mut pc = Pc::with(SONY);
-            let mut wishes = Preferences::default();
+            let mut wishes = everything();
             wishes.layout.set(button, does);
             pc.brain.set_preferences(wishes);
             let keys = pc.pressed(|s| s.tap(button).wait_ms(50));
@@ -698,7 +703,7 @@ fn letting_go_of_l1_does_what_the_wheel_points_at() {
 #[test]
 fn the_wheel_and_the_gestures_can_be_switched_off() {
     let mut pc = Pc::with(SONY);
-    pc.brain.set_preferences(Preferences { wheel: false, gestures: false, ..Preferences::default() });
+    pc.brain.set_preferences(Preferences { wheel: false, gestures: false, ..everything() });
     pc.play(|s| s.down(Button::L1).wait_ms(100));
     assert_eq!(pc.brain.mode(), Mode::Moving);
     let apart = [Vec2::new(0.4, 0.5), Vec2::new(0.6, 0.5)];
@@ -724,7 +729,7 @@ fn a_button_that_changes_while_it_is_held_still_lets_go() {
     let mut pc = Pc::with(SONY);
     pc.play(|s| s.down(Button::Left));
     assert_eq!(pc.held, BTreeSet::from([PcKey::MouseRight]));
-    let mut wishes = Preferences::default();
+    let mut wishes = everything();
     wishes.layout.set(Button::Left, Does::Copy);
     pc.brain.set_preferences(wishes);
     pc.play(|s| s.up(Button::Left));
@@ -801,7 +806,7 @@ fn fingers_that_tremble_or_lean_do_not_make_another_gesture() {
 fn the_layout_for_videos_leaves_the_trigger_and_other_buttons_alone() {
     let mut pc = Pc::with(SONY);
     let layout = Layout::default().for_video();
-    pc.brain.set_preferences(Preferences { layout, ..Preferences::default() });
+    pc.brain.set_preferences(Preferences { layout, ..everything() });
     let keys = pc.pressed(|s| {
         s.tap(Button::Bottom).tap(Button::Left).tap(Button::DpadRight).tap(Button::Right);
         s.pull_right().release_right()
@@ -814,7 +819,7 @@ fn options_as_a_mouse_button_clicks_when_let_go_and_not_with_share() {
     let mut pc = Pc::with(SONY);
     let mut layout = Layout::default();
     layout.set(Button::Options, crate::Does::Click);
-    pc.brain.set_preferences(Preferences { layout, ..Preferences::default() });
+    pc.brain.set_preferences(Preferences { layout, ..everything() });
     pc.play(|s| s.down(Button::Options));
     assert!(pc.held.is_empty(), "it can still become the pair that switches off");
     assert_eq!(pc.pressed(|s| s.up(Button::Options)), ["MouseLeft"]);
@@ -851,4 +856,24 @@ fn sliding_along_the_touchpad_turns_the_volume_as_far_as_the_finger_goes() {
         assert!((7..=9).contains(&pc.log.len()), "{:?}", pc.log);
         assert!(pc.log.iter().all(|key| key == wanted), "{:?}", pc.log);
     }
+}
+
+#[test]
+fn at_first_only_pointing_clicking_scrolling_and_speaking_are_on() {
+    let mut pc = Pc::with(SONY);
+    pc.brain.set_preferences(Preferences::default());
+    let fast_up = |s: &mut PadScript| {
+        for y in [-0.5, -1.0, -1.0, -0.3, 0.0] {
+            s.sticks(Vec2::ZERO, Vec2::new(0.0, y));
+        }
+    };
+    pc.play(|s| {
+        fast_up(s);
+        s.wait_ms(300)
+    });
+    assert_eq!((pc.brain.mode(), pc.log.len()), (Mode::Moving, 0), "a fast flick opens nothing");
+    pc.play(|s| s.down(Button::L1).wait_ms(600).up(Button::L1));
+    assert_eq!((pc.brain.mode(), pc.log.len()), (Mode::Moving, 0), "nor does L1");
+    assert_eq!(pc.pressed(|s| s.pull_right().release_right()), ["MouseLeft"]);
+    assert_eq!(pc.pressed(|s| s.tap(Button::Top)), ["Windows+H"]);
 }

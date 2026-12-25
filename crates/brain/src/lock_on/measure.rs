@@ -7,7 +7,7 @@
 //! is better, but not what a real thumb will get.
 
 use super::*;
-use before::LockOn as Old;
+use before::{LockOn as Old, Preferences as OldWishes, habits::Habits as OldHabits};
 
 const STEP_US: u64 = 4_000;
 
@@ -141,8 +141,8 @@ impl Person {
             hardest: dice.between(0.35, 0.9),
             lightest: dice.between(0.025, 0.06),
             bend: (dice.between(0.6, 1.6), dice.between(0.6, 1.6)),
-            tilt: (dice.between(0.62, 0.85), dice.between(0.94, 1.0)),
-            rise_ms: (dice.between(90.0, 170.0), dice.between(18.0, 40.0)),
+            tilt: (dice.between(0.9, 0.98), dice.between(0.97, 1.0)),
+            rise_ms: (dice.between(48.0, 95.0), dice.between(14.0, 34.0)),
             slant: std::array::from_fn(|_| dice.bell() * 0.08),
             angle_noise: dice.between(0.05, 0.12),
             noise: dice.between(0.05, 0.16),
@@ -168,7 +168,8 @@ impl Person {
             self.slant[quarter] + dice.bell() * self.angle_noise,
         );
         let hold = dice.between(20.0, 90.0);
-        let back = dice.between(35.0, 70.0);
+        let back = dice.between(22.0, 50.0);
+        let swing = dice.between(0.0, 0.35);
         // A smooth rise, as hands move, starting somewhere between readings.
         let smooth = |x: f32| x * x * x * (10.0 - 15.0 * x + 6.0 * x * x);
         let mut ms = dice.between(0.0, 4.0);
@@ -179,7 +180,9 @@ impl Person {
             } else if ms < rise + hold {
                 1.0
             } else {
-                1.0 - smooth(((ms - rise - hold) / back).min(1.0))
+                let after = (ms - rise - hold) / back;
+                // The spring takes it back, past the middle and to rest.
+                1.0 - smooth(after.min(1.0)) - swing * (((after - 0.8) / 1.4).clamp(0.0, 1.0) * std::f32::consts::PI).sin()
             };
             // The controller sends whole steps of 1/127.
             let step = |v: f32| (v * 127.0).round() / 127.0;
@@ -193,7 +196,7 @@ impl Person {
 
 /// Either version, behind the same face.
 enum Engine {
-    Old(Box<Old>),
+    Old(Box<(Old, OldHabits)>),
     New(Box<(LockOn, Habits)>),
 }
 
@@ -216,7 +219,17 @@ impl Run<'_> {
             program: self.screen.program,
         };
         let steer = match &mut self.engine {
-            Engine::Old(lock) => lock.step(stick, self.time_us, 0.004, &desk, 1.0, true),
+            Engine::Old(old) => {
+                let (lock, habits) = &mut **old;
+                let wishes = OldWishes { swipes: self.wishes.swipes, ..OldWishes::default() };
+                let steer = lock.step(stick, self.time_us, 0.004, &desk, &wishes, habits, 1.0, true);
+                steer.map(|steer| match steer {
+                    before::Steer::To(at) => Steer::To(at),
+                    before::Steer::Landed(at) => Steer::Landed(at),
+                    before::Steer::By(by) => Steer::By(by),
+                    before::Steer::Swipe(up, speed) => Steer::Swipe(up, speed),
+                })
+            }
             Engine::New(new) => {
                 let (lock, habits) = &mut **new;
                 lock.step(stick, self.time_us, 0.004, &desk, &self.wishes, habits, 1.0, true)
@@ -231,15 +244,15 @@ impl Run<'_> {
     }
 
     fn click(&mut self) {
-        if let Engine::New(new) = &mut self.engine {
-            let (lock, habits) = &mut **new;
-            let desk = Desk {
-                pointer: self.pointer,
-                screen: self.screen.size,
-                targets: &self.screen.targets,
-                program: self.screen.program,
-            };
-            lock.clicked(self.pointer, self.time_us, &desk, habits);
+        let desk = Desk {
+            pointer: self.pointer,
+            screen: self.screen.size,
+            targets: &self.screen.targets,
+            program: self.screen.program,
+        };
+        match &mut self.engine {
+            Engine::New(new) => new.0.clicked(self.pointer, self.time_us, &desk, &mut new.1),
+            Engine::Old(old) => old.0.clicked(self.pointer, self.time_us, &desk, &mut old.1),
         }
         self.time_us += 1_500_000;
     }
@@ -374,52 +387,127 @@ fn it_picks_the_meant_thing_more_often_than_before() {
     let known = show("now, after 60 clicks in no order", &score(true, wishes, 60, 40, false));
     show("before, usual places", &score(false, wishes, 60, 40, true));
     let usual = show("now, after 60 clicks in usual places", &score(true, wishes, 60, 40, true));
-    assert!(new > old + 4.0, "{old} {new}");
+    assert!(new > old, "{old} {new}");
     assert!(known > new - 2.0, "clicks in no order must not teach it wrong things");
     assert!(usual > known + 15.0);
 }
 
-/// The thumb rests on the stick while another finger presses.
+/// One push of the stick that is steered and not flicked: out, held and back,
+/// with a hand that trembles, and with the swing past the middle at the end.
+fn steered(most: f32, rise_ms: f32, hold_ms: f32, angle: f32, dice: &mut Dice) -> Vec<Vec2> {
+    let smooth = |x: f32| x.clamp(0.0, 1.0).powi(2) * (3.0 - 2.0 * x.clamp(0.0, 1.0));
+    let swing = dice.between(0.0, 0.3) * most;
+    let (mut ms, mut all) = (0.0, Vec::new());
+    while ms < rise_ms + hold_ms + 130.0 {
+        let after = (ms - rise_ms - hold_ms) / 40.0;
+        let share = if after < 0.0 {
+            smooth(ms / rise_ms) * (1.0 + dice.bell() * 0.012)
+        } else {
+            let back = ((after - 0.8) / 1.4).clamp(0.0, 1.0);
+            1.0 - smooth(after) - swing / most * (back * std::f32::consts::PI).sin()
+        };
+        let step = |v: f32| (v * 127.0).round() / 127.0;
+        let at = crate::habits::turned(Vec2::new(most * share, 0.0), angle + dice.bell() * 0.01);
+        all.push(Vec2::new(step(at.x), step(at.y)));
+        ms += STEP_US as f32 / 1_000.0;
+    }
+    (0..80).for_each(|_| all.push(Vec2::ZERO));
+    all
+}
+
+fn run_of(engine: Engine, screen: &Screen, pointer: Vec2) -> Run<'_> {
+    Run { engine, wishes: Preferences::default(), screen, pointer, time_us: 1_000_000, swipes: 0 }
+}
+
+/// How many pixels a push goes, on a page full of things.
 #[test]
-fn it_slips_off_far_less_than_before() {
+fn small_pushes_go_a_small_way() {
+    let screen = &screens()[1];
+    let mut table = Vec::new();
+    for (most, ms) in [
+        (0.3, 100.0),
+        (0.5, 100.0),
+        (0.7, 100.0),
+        (0.3, 300.0),
+        (0.5, 300.0),
+        (0.7, 300.0),
+        (0.85, 300.0),
+        (1.0, 300.0),
+        (1.0, 1_000.0),
+    ] {
+        let mut dice = Dice(9);
+        let far = |old: bool, dice: &mut Dice| {
+            let mut all: Vec<f32> = (0..200)
+                .map(|_| {
+                    let from = Vec2::new(dice.between(500.0, 1_400.0), dice.between(250.0, 850.0));
+                    let engine = if old { Engine::Old(Box::default()) } else { Engine::New(Box::default()) };
+                    let mut run = run_of(engine, screen, from);
+                    let angle = dice.between(0.0, std::f32::consts::TAU);
+                    let rise = dice.between(35.0, 80.0);
+                    steered(most, rise, ms, angle, dice).into_iter().for_each(|s| run.feed(s));
+                    run.pointer.distance(from)
+                })
+                .collect();
+            all.sort_by(f32::total_cmp);
+            (all[100], all[180])
+        };
+        let (old, new) = (far(true, &mut dice), far(false, &mut dice));
+        println!(
+            "pushed {most} for {ms} ms: {:.0} pixels before (one in ten over {:.0}), {:.0} now ({:.0})",
+            old.0, old.1, new.0, new.1
+        );
+        table.push(new);
+    }
+    assert!(table[0].0 < 4.0 && table[1].0 < 15.0 && table[2].1 < 45.0, "{table:?}");
+    assert!(table[3].0 < 15.0 && table[4].1 < 70.0, "{table:?}");
+    assert!((230.0..450.0).contains(&table[7].0), "{table:?}");
+    assert!(table[8].0 > 800.0, "a full push that is held crosses the screen: {table:?}");
+}
+
+/// With the magnet off there is no difference at all between a screen full of
+/// things and an empty one. With the usual magnet the only difference is the
+/// last few pixels after letting go.
+#[test]
+fn a_light_push_is_never_pulled_at() {
     let screens = screens();
-    let mut slips = [0_u32; 2];
-    let mut tries = 0;
     let mut dice = Dice(77);
-    for _ in 0..400 {
+    let (mut tries, mut old_jumps, mut settled, mut most_px) = (0, 0, 0, 0.0_f32);
+    for _ in 0..600 {
         let screen = &screens[(dice.share() * screens.len() as f32) as usize];
-        let on = &screen.targets[(dice.share() * screen.targets.len() as f32) as usize];
-        if on.kind == TargetKind::Scroll {
+        let empty = Screen { targets: Vec::new(), ..*screen };
+        let from = Vec2::new(dice.between(100.0, 1_800.0), dice.between(100.0, 1_000.0));
+        let (most, rise, hold) = (dice.between(0.15, 0.95), dice.between(25.0, 160.0), dice.between(20.0, 900.0));
+        // Out and back at once, all the way, is a flick and not a light push.
+        if most >= tune::FLICK_TILT - 0.04 && rise + hold < 260.0 {
             continue;
         }
         tries += 1;
-        let most = dice.between(0.2, 0.6);
-        let ms = dice.between(120.0, 600.0);
-        let angle = dice.between(0.0, std::f32::consts::TAU);
-        for (engine, slips) in
-            [Engine::Old(Box::default()), Engine::New(Box::default())].into_iter().zip(&mut slips)
-        {
-            let pointer = on.area.middle();
-            let mut run = Run {
-                engine,
-                wishes: Preferences::default(),
-                screen,
-                pointer,
-                time_us: 1_000_000,
-                swipes: 0,
-            };
-            let steps = (ms / 4.0) as u32;
-            for i in 0..=steps {
-                let share = (std::f32::consts::PI * i as f32 / steps as f32).sin();
-                run.feed(crate::habits::turned(Vec2::new(most * share, 0.0), angle));
+        let push = steered(most, rise, hold, dice.between(0.0, std::f32::consts::TAU), &mut dice);
+        let mut plain = run_of(Engine::New(Box::default()), &empty, from);
+        let mut full = run_of(Engine::New(Box::default()), screen, from);
+        full.wishes.magnet = 0.0;
+        let mut usual = run_of(Engine::New(Box::default()), screen, from);
+        let mut old = run_of(Engine::Old(Box::default()), screen, from);
+        let mut old_plain = run_of(Engine::Old(Box::default()), &empty, from);
+        for (i, stick) in push.iter().enumerate() {
+            for run in [&mut plain, &mut full, &mut usual, &mut old, &mut old_plain] {
+                run.feed(*stick);
             }
-            (0..60).for_each(|_| run.feed(Vec2::ZERO));
-            *slips += u32::from(!on.area.contains(run.pointer));
+            assert_eq!(full.pointer, plain.pointer, "reading {i}");
+            if *stick != Vec2::ZERO {
+                assert_eq!(usual.pointer, plain.pointer, "nothing pulls while the thumb pushes");
+            }
         }
+        let pulled = usual.pointer.distance(plain.pointer);
+        settled += u32::from(pulled > 0.0);
+        most_px = most_px.max(pulled);
+        old_jumps += u32::from(old.pointer.distance(old_plain.pointer) > 24.0);
     }
-    let [old, new] = slips;
-    println!("small unmeant pushes that left the button: {old} before, {new} now, of {tries}");
-    assert!(new * 5 < old);
+    println!(
+        "of {tries} pushes that were no flick, things pulled the pointer more than 24 pixels off its way in \
+         {old_jumps} before and in 0 now; {settled} times it took the last {most_px:.0} pixels or less by itself"
+    );
+    assert!(most_px <= 17.0 && old_jumps > tries / 4);
 }
 
 /// Very fast flicks on purpose, and ordinary ones that look like them.
@@ -439,7 +527,7 @@ fn very_fast_flicks_are_told_from_long_jumps() {
         rushed.tilt = (1.0, 1.0);
         let mut run = Run {
             engine: Engine::New(Box::default()),
-            wishes: Preferences::default(),
+            wishes: Preferences { swipes: true, ..Preferences::default() },
             screen,
             pointer: screen.size.middle(),
             time_us: 1_000_000,

@@ -89,14 +89,15 @@ pub enum News {
 pub struct Preferences {
     /// Place in the list of aim speeds, from 0.
     pub aim_speed: usize,
-    /// The stick jumps to buttons instead of only moving the pointer.
+    /// A flick of the stick jumps to a button.
     pub lock_on: bool,
     /// Times the usual speed of the pointer with the stick.
     pub pointer_speed: f32,
     /// Times the usual speed of scrolling.
     pub scroll_speed: f32,
-    /// How firmly the pointer holds on to a button, from 0 to 1.
-    pub stickiness: f32,
+    /// How much things pull at a pointer that comes to rest beside them, from
+    /// 0, not at all, to 1.
+    pub magnet: f32,
     /// Times the usual distance of a jump.
     pub reach: f32,
     /// Very fast flicks up and down open the windows and the taskbar.
@@ -118,12 +119,12 @@ impl Default for Preferences {
             lock_on: true,
             pointer_speed: 1.0,
             scroll_speed: 1.0,
-            stickiness: 0.6,
+            magnet: 0.3,
             reach: 1.0,
-            swipes: true,
+            swipes: false,
             swipe_speed: 1.0,
-            wheel: true,
-            gestures: true,
+            wheel: false,
+            gestures: false,
             layout: Layout::default(),
         }
     }

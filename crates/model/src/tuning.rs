@@ -271,9 +271,11 @@ pub mod moving {
     /// more than the dead zone, so that a worn stick still works.
     pub const STICK_RESTS: f32 = 0.2;
     /// Bends the stick's travel, so small pushes are slow and exact.
-    pub const STICK_CURVE: f32 = 2.2;
-    /// Screen widths a second at full push.
-    pub const POINTER_SPEED: f32 = 0.95;
+    pub const STICK_CURVE: f32 = 2.25;
+    /// The same for scrolling.
+    pub const SCROLL_CURVE: f32 = 2.2;
+    /// Screen widths a second at full push, before it is held there.
+    pub const POINTER_SPEED: f32 = 0.52;
     /// Share of the speed left while the left trigger is held on a pad
     /// without a gyro.
     pub const SLOWED: f32 = 0.3;
@@ -337,40 +339,49 @@ pub mod moving {
 
 /// The pointer locking on to things.
 pub mod lock_on {
-    /// Stick travel, 0 to 1, where a push begins. Above the dead zone, so a
-    /// worn stick never moves anything by itself.
-    pub const PUSH_STARTS: f32 = 0.18;
-    /// Stick travel that counts as the rim. A push that got there is judged at
-    /// once, because it can't go further.
+    /// Stick travel, 0 to 1, that a flick has at least. A nudge has less.
+    pub const FLICK_TILT: f32 = 0.86;
+    /// Stick travel a second that a flick has at least.
+    pub const FLICK_SPEED: f32 = 12.0;
+    /// Microseconds. A stick that is out for longer is steering.
+    pub const FLICK_US: u64 = 230_000;
+    /// Share of the furthest point. Back to this means that the stick is being
+    /// let go.
+    pub const FALLS_TO: f32 = 0.72;
+    /// Stick travel that counts as the rim.
     pub const RIM: f32 = 0.96;
-    /// Stick travel. Falling this far back from the furthest point means the
-    /// flick is over.
-    pub const FALLS: f32 = 0.05;
-    /// Microseconds after which a push is judged as it is. Longer would be
-    /// felt as lag.
-    pub const JUDGE_AFTER_US: u64 = 90_000;
-    /// Microseconds without rising after which a push has settled.
-    pub const STALLED_US: u64 = 14_000;
+    /// Microseconds after a flick in which the stick may swing back past the
+    /// middle.
+    pub const ECHO_US: u64 = 160_000;
+    /// How far such a swing goes at most.
+    pub const ECHO: f32 = 0.45;
     /// Microseconds over which the speed of the stick is measured. A single
     /// reading is too short: its steps are coarse.
     pub const SPEED_OVER_US: u64 = 7_000;
 
-    /// Stick travel that leaves a button, without and with all stickiness.
-    pub const CLEAR_PUSH: (f32, f32) = (0.30, 0.86);
-    /// The same for a flick that is over at once. A released stick swings
-    /// back past the middle by up to about 0.35, so never below that.
-    pub const CLEAR_FLICK: (f32, f32) = (0.40, 0.60);
+    /// Share of the speed at the start of a push.
+    pub const STARTS_AT: f32 = 0.2;
+    /// Microseconds until all of it is there.
+    pub const STARTS_US: f32 = 160_000.0;
+    /// Stick travel that is at the rim. Held there, the pointer gets faster.
+    pub const HELD_AT_RIM: f32 = 0.93;
+    /// Times the usual speed, after a while at the rim.
+    pub const HURRY: f32 = 1.9;
+    /// Microseconds at the rim before it gets faster.
+    pub const HURRY_AFTER_US: f32 = 250_000.0;
+    /// Microseconds from there until it is at its fastest.
+    pub const HURRY_US: f32 = 600_000.0;
 
     /// Stick travel a second of a slow push, and of the fastest one that still
     /// means a jump.
     pub const SPEEDS: (f32, f32) = (9.0, 62.0);
     /// Stick travel of the lightest and of the fullest jump.
-    pub const TILTS: (f32, f32) = (0.66, 0.98);
+    pub const TILTS: (f32, f32) = (0.86, 1.0);
     /// How much the speed says about the distance. The rest is said by how far
     /// the stick is pushed.
-    pub const SPEED_SHARE: f32 = 0.55;
+    pub const SPEED_SHARE: f32 = 0.7;
     /// Screen widths that the lightest and the hardest push ask for.
-    pub const REACH: (f32, f32) = (0.028, 0.72);
+    pub const REACH: (f32, f32) = (0.02, 0.60);
 
     /// Radians. How far off the direction of a flick usually is.
     pub const ANGLE_SPREAD: f32 = 0.13;
@@ -399,33 +410,17 @@ pub mod lock_on {
     /// spreads off.
     pub const HABIT_MOST: f32 = 1.2;
 
-    /// Microseconds. A push that is over sooner was a flick, however light.
-    pub const FLICK_US: u64 = 260_000;
-
     /// Microseconds the pointer glides to its target. Seen, not waited for.
     pub const GLIDE_US: u64 = 80_000;
-    /// Microseconds at the rim before the pointer moves freely, without and
-    /// with all stickiness.
-    pub const FREE_AFTER_US: (f32, f32) = (240_000.0, 650_000.0);
-    /// Microseconds until free movement has its full speed.
-    pub const FREE_RAMP_US: f32 = 350_000.0;
-    /// Stick travel that is at the rim for this.
-    pub const HELD_AT_RIM: f32 = 0.9;
-    /// Share of the speed left over a button, with all stickiness.
-    pub const FRICTION: f32 = 0.35;
-    /// Screen widths a second at the largest small push.
-    pub const FINE_SPEED: f32 = 0.10;
-    /// Microseconds a stick has to be steady before a held push counts as
-    /// changed on purpose.
-    pub const STEADY_US: u64 = 40_000;
-    /// Stick travel that is a change on purpose.
-    pub const CHANGED: f32 = 0.11;
-    /// Strength that a held stick gains with all its travel. Enough to go from
-    /// a near thing to the far side with the last third of it.
-    pub const HELD_TILT: f32 = 2.0;
-    /// Screen widths, without and with all stickiness. Letting go this close
-    /// to something settles on it.
-    pub const SETTLE_WITHIN: (f32, f32) = (0.008, 0.028);
+    /// Screen widths, with all magnet there is. Coming to rest this close to
+    /// something takes the last bit by itself.
+    pub const SETTLE_WITHIN: f32 = 0.014;
+    /// Microseconds of rest before that.
+    pub const SETTLE_AFTER_US: u64 = 110_000;
+    /// Share of the speed that things take away, with all magnet there is.
+    pub const DRAG: f32 = 0.9;
+    /// Microseconds for which the frame shows where a flick went.
+    pub const SHOWN_US: u64 = 650_000;
     /// Targets wider than this many times their height are aimed at beside
     /// the pointer instead of in their middle.
     pub const WIDE: f32 = 4.0;

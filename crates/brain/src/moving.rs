@@ -187,7 +187,7 @@ impl Moving {
         self.touch(now, desk, wishes.gestures, out);
         self.click(TRIGGER, now.pull, PcKey::MouseLeft, now, desk, habits, out);
 
-        let scroll = bend(now.record.left_stick, tune::STICK_DEAD, tune::STICK_CURVE)
+        let scroll = bend(now.record.left_stick, tune::STICK_DEAD, tune::SCROLL_CURVE)
             * (tune::SCROLL_SPEED * wishes.scroll_speed * now.dt);
         if scroll != Vec2::ZERO {
             out.push(Action::Scroll(scroll));

@@ -227,7 +227,7 @@ proptest! {
             .into_iter()
             .map(|(x, y, w, h)| Target::new(Area::new(x, y, x + w, y + h), TargetKind::Click))
             .collect();
-        let mut wishes = Preferences { lock_on, ..Preferences::default() };
+        let mut wishes = Preferences { lock_on, swipes: true, wheel: true, gestures: true, ..Preferences::default() };
         for (button, does) in Layout::BUTTONS.into_iter().zip(layout).filter(|_| !usual) {
             wishes.layout.set(button, Does::ALL[does]);
         }
