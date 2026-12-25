@@ -199,9 +199,10 @@ impl LockOn {
             if trail.flicks > 1 {
                 habits.learn(trail.first, at, 0.5);
             }
+            habits.reached(trail.flicks);
         }
         if let Some(target) = smallest(desk, at) {
-            habits.clicked(desk.program, target.mark);
+            habits.clicked(desk.program, &target, desk.screen);
         }
     }
 

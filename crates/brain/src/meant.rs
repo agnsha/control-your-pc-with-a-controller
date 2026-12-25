@@ -6,10 +6,11 @@
 //! - how far it is off the direction of the stick,
 //! - how much nearer or further it is than the strength of the push asks for,
 //! - whether it is in the window in front, a whole page, or very small,
-//! - and, as a bonus, how often this person goes there.
+//! - and how likely this person wants it at all (see `habits`).
 //!
-//! The first two are measured in "spreads", how far off people usually are,
-//! so the sum is the logarithm of a likelihood.
+//! The first two are measured in "spreads", how far off this hand usually is,
+//! so the sum is the logarithm of a likelihood. A steady hand gets what it
+//! points at; a shaky one gets more help from what is usual.
 
 use crate::habits::{Habits, turn_between};
 use crate::{Desk, Preferences};
@@ -55,17 +56,20 @@ pub(crate) struct Flick {
 
 /// The cheapest target, or `None` when there is nothing that way.
 pub(crate) fn pick(flick: &Flick, passed: &[u64], desk: &Desk<'_>, habits: &Habits) -> Option<Target> {
+    let likely = habits.likely(desk);
+    let off = habits.off();
     desk.targets
         .iter()
-        .filter_map(|t| {
+        .zip(likely)
+        .filter_map(|(t, likely)| {
             let again = if passed.contains(&t.mark) { tune::PASSED_COSTS } else { 0.0 };
-            cost(t, flick, desk, habits).map(|cost| (cost + again, t))
+            cost(t, flick, desk, off).map(|cost| (cost + again - tune::HABIT * likely, t))
         })
         .min_by(|a, b| a.0.total_cmp(&b.0))
         .map(|(_, t)| *t)
 }
 
-fn cost(target: &Target, flick: &Flick, desk: &Desk<'_>, habits: &Habits) -> Option<f32> {
+fn cost(target: &Target, flick: &Flick, desk: &Desk<'_>, hand: Vec2) -> Option<f32> {
     if target.area.contains(flick.from) {
         return None;
     }
@@ -88,9 +92,9 @@ fn cost(target: &Target, flick: &Flick, desk: &Desk<'_>, habits: &Habits) -> Opt
     if off - loose > tune::ANGLE_LIMIT {
         return None;
     }
-    let mut cost = unlikely(off, tune::ANGLE_SPREAD, loose);
+    let mut cost = unlikely(off, hand.x, loose);
     let off = ((far + near) / (flick.reach + near)).ln();
-    cost += unlikely(off, tune::REACH_SPREAD, along * part / (far + near));
+    cost += unlikely(off, hand.y, along * part / (far + near));
     if !target.in_front {
         cost += tune::BEHIND_COSTS;
     }
@@ -98,8 +102,7 @@ fn cost(target: &Target, flick: &Flick, desk: &Desk<'_>, habits: &Habits) -> Opt
         cost += tune::SCROLL_COSTS;
     }
     let small = size.x.min(size.y).max(1.0) / (tune::USUAL_SIZE * zoom);
-    cost += (-small.min(1.0).log2() * tune::SMALL_COSTS).min(1.0);
-    Some(cost - habits.likes(desk.program, target.mark).clamp(-tune::HABIT_MOST, tune::HABIT_MOST))
+    Some(cost + (-small.min(1.0).log2() * tune::SMALL_COSTS).min(1.0))
 }
 
 /// What it costs to be this far off, when both the hand and the thing itself

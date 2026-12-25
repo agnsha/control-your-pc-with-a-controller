@@ -273,9 +273,16 @@ impl Brain {
         &self.habits
     }
 
+    /// Tells which day it is, in days since 1970, to count by.
+    pub fn set_day(&mut self, day: u32) {
+        self.habits.set_day(day);
+    }
+
     /// Goes on with what was learned earlier, or with nothing.
     pub fn set_habits(&mut self, habits: Habits) {
+        let day = self.habits.today();
         self.habits = habits;
+        self.habits.set_day(day);
     }
 
     /// The thing the pointer holds on to or is going to, for a moment after

@@ -406,9 +406,9 @@ pub mod lock_on {
     pub const SMALL_COSTS: f32 = 0.35;
     /// What it costs to have been landed on and left a moment ago.
     pub const PASSED_COSTS: f32 = 2.0;
-    /// The most that habit counts. About as much as being one and a half
-    /// spreads off.
-    pub const HABIT_MOST: f32 = 1.2;
+    /// How much of what habit says counts. One would be right for somebody
+    /// whose clicks do not depend on each other at all.
+    pub const HABIT: f32 = 0.8;
 
     /// Microseconds the pointer glides to its target. Seen, not waited for.
     pub const GLIDE_US: u64 = 80_000;
@@ -441,7 +441,10 @@ pub mod habits {
     /// Microseconds between flicks and the click that belong together.
     pub const TOGETHER_US: u64 = 2_000_000;
     /// How much one click changes what is known about the person's pushes.
-    pub const LEARNS: f32 = 0.12;
+    pub const LEARNS: f32 = 0.08;
+    /// The first flicks count more. This many flicks weigh as much as what is
+    /// usual for everybody.
+    pub const LEARNS_FIRST: f32 = 2.0;
     /// The most that distances are corrected, as a power of e: 0.9 is two and
     /// a half times.
     pub const GAIN_MOST: f32 = 0.9;
@@ -460,10 +463,34 @@ pub mod habits {
     pub const FAST_LEARNS: f32 = 0.05;
     /// Microseconds. Leaving a row this soon means that it opened by mistake.
     pub const MISTAKE_US: u64 = 1_500_000;
-    /// Weight of things that are clicked often.
-    pub const OFTEN: f32 = 0.35;
-    /// Weight of things that are usually clicked after the last one.
-    pub const NEXT: f32 = 0.55;
+    /// Clicks in one place that weigh as much as what a page usually looks
+    /// like.
+    pub const PARTS_NEED: f32 = 25.0;
+    /// Clicks on one thing that weigh as much as clicks around it.
+    pub const OFTEN_NEEDS: f32 = 6.0;
+    /// Clicks right after another one that weigh as much as all others.
+    pub const NEXT_NEEDS: f32 = 1.5;
+    /// What is left of older clicks in a program after each new one.
+    pub const FADES: f32 = 0.985;
+    /// The same for what comes after one certain thing.
+    pub const NEXT_FADES: f32 = 0.85;
+    /// How much less likely a thing gets with each time that a flick went
+    /// there and was not meant to, as a power of e.
+    pub const NOT: f32 = 0.7;
+    /// The most times that this counts.
+    pub const NOT_MOST: f32 = 4.0;
+    /// How much of what things look like counts, and the most it can say.
+    pub const USUAL: f32 = 0.5;
+    /// See [`USUAL`].
+    pub const USUAL_MOST: f32 = 3.0;
+    /// How much one click says about how shaky a hand is.
+    pub const SPREAD_LEARNS: f32 = 0.08;
+    /// Times the usual shakiness: the steadiest and the shakiest hand.
+    pub const SPREADS: (f32, f32) = (0.45, 1.8);
+    /// Days that are kept.
+    pub const DAYS: usize = 14;
+    /// Clicks after which half of the guessing rests on them.
+    pub const KNOWN_AT: f32 = 20.0;
     /// Microseconds. Going on from a thing sooner than this without a click
     /// means that it was not the one.
     pub const NOT_THIS_US: u64 = 700_000;

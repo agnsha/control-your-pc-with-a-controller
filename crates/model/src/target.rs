@@ -66,13 +66,16 @@ pub struct Target {
     /// Tells it from other things in the same program, and stays the same
     /// from one look to the next. Made from sizes and places only.
     pub mark: u64,
+    /// How likely somebody wants it, going by what it looks like. Zero is as
+    /// likely as anything, and one more is about three times as likely.
+    pub likely: f32,
 }
 
 impl Target {
     /// Something in the window in front. Its mark is made from its place.
     #[must_use]
     pub fn new(area: Area, kind: TargetKind) -> Self {
-        Self { area, kind, in_front: true, mark: Self::mark_of(area, kind, Area::default()) }
+        Self { area, kind, in_front: true, mark: Self::mark_of(area, kind, Area::default()), likely: 0.0 }
     }
 
     /// The mark of a thing in a window. Small shifts do not change it.

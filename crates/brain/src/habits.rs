@@ -4,8 +4,9 @@
 //! Everything here is numbers. Programs and things on the screen are known by
 //! marks made from a file name or from sizes and places, never by their words.
 
-use model::Vec2;
+use crate::Desk;
 use model::tuning::{habits as tune, lock_on};
+use model::{Area, Target, Vec2};
 use std::collections::BTreeMap;
 
 /// A flick on the way to something.
@@ -20,17 +21,24 @@ pub(crate) struct Start {
     pub(crate) share: f32,
 }
 
+/// What is known about one program.
 #[derive(Clone, Debug, Default, PartialEq)]
 struct Program {
-    /// How often each thing was clicked. Below zero when it was landed on by
-    /// mistake more often.
+    /// How often each thing was clicked. Older clicks count less and less, so
+    /// that a new habit takes over within a few dozen clicks.
     often: BTreeMap<u64, f32>,
-    /// How often one was clicked right after the other.
+    /// How often one was clicked right after the other. Nothing before it, as
+    /// right after another program, is a zero.
     next: BTreeMap<(u64, u64), f32>,
+    /// How often a flick went there and was not meant to.
+    not: BTreeMap<u64, f32>,
+    /// How often a part of the screen was clicked, whatever was there. Pages
+    /// change, but links stay where links usually are.
+    parts: BTreeMap<u8, f32>,
 }
 
 /// Learned from clicks, and kept in a small file.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Habits {
     /// How much further than usual this person's pushes should go, as a power
     /// of e, and how much more that is for a hard push than for a light one.
@@ -38,12 +46,55 @@ pub struct Habits {
     span: f32,
     /// Radians that flicks to the right, down, left and up are turned.
     turns: [f32; 4],
+    /// How far off this hand is: radians, and the distance as a power of e.
+    off: Vec2,
+    /// Flicks that this was learned from.
+    flicks: f32,
     /// Stick travel a second of this person's fast pushes, as a power of e
     /// times the usual one.
     fast: f32,
     programs: BTreeMap<u64, Program>,
     /// The program and thing clicked last.
     last: Option<(u64, u64)>,
+    /// How the last days went: flicks, and those that were right at once.
+    days: Vec<Day>,
+    /// Days since 1970.
+    today: u32,
+}
+
+/// One day of flicks.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Day {
+    /// Days since 1970, so that it needs no calendar.
+    pub day: u32,
+    /// Things that a flick was made for.
+    pub meant: u32,
+    /// Those that the first flick reached.
+    pub first: u32,
+}
+
+impl Default for Habits {
+    fn default() -> Self {
+        Self {
+            gain: 0.0,
+            span: 0.0,
+            turns: [0.0; 4],
+            off: Vec2::new(lock_on::ANGLE_SPREAD, lock_on::REACH_SPREAD),
+            flicks: 0.0,
+            fast: 0.0,
+            programs: BTreeMap::new(),
+            last: None,
+            days: Vec::new(),
+            today: 0,
+        }
+    }
+}
+
+/// One of the parts of the screen that `parts` counts in.
+fn part_of(area: Area, screen: Area) -> u8 {
+    let (at, size) = (area.middle() - screen.min, screen.size());
+    let step = |v: f32, whole: f32, parts: f32| (v / whole.max(1.0) * parts).clamp(0.0, parts - 1.0) as u8;
+    step(at.y, size.y, 9.0) * 16 + step(at.x, size.x, 16.0)
 }
 
 /// Which quarter a direction is in: right, down, left, up.
@@ -98,43 +149,120 @@ impl Habits {
         self.fast = self.fast.max(self.fast + (wanted - self.fast) * 0.5).clamp(-1.0, 1.0);
     }
 
-    /// How likely a thing is from habit alone. Zero means nothing is known.
-    pub(crate) fn likes(&self, program: u64, mark: u64) -> f32 {
-        let Some(known) = self.programs.get(&program) else { return 0.0 };
-        let often = known.often.get(&mark).copied().unwrap_or(0.0);
-        let after = self
-            .last
-            .filter(|(p, _)| *p == program)
-            .and_then(|(_, last)| known.next.get(&(last, mark)).copied())
-            .unwrap_or(0.0);
-        let grows = |times: f32| if times >= 0.0 { times.ln_1p() } else { times };
-        tune::OFTEN * grows(often) + tune::NEXT * grows(after)
+    /// How far off this hand usually is, sideways in radians and along the
+    /// way as a power of e.
+    pub(crate) const fn off(&self) -> Vec2 {
+        self.off
+    }
+
+    /// How likely each thing on the screen is what this person wants next,
+    /// before the flick is looked at. The answer is the logarithm of a share,
+    /// so all of them together are one.
+    ///
+    /// Four opinions, from the most general to the most special. Each one
+    /// starts from the one before and moves away from it as far as there are
+    /// clicks to show for it.
+    pub(crate) fn likely(&self, desk: &Desk<'_>) -> Vec<f32> {
+        let targets = desk.targets;
+        let usual = |t: &Target| (t.likely.clamp(-tune::USUAL_MOST, tune::USUAL_MOST) * tune::USUAL).exp();
+        let mut share: Vec<f32> = targets.iter().map(usual).collect();
+        let whole: f32 = share.iter().sum();
+        share.iter_mut().for_each(|p| *p /= whole.max(f32::MIN_POSITIVE));
+        if let Some(known) = self.programs.get(&desk.program) {
+            let mut crowd = [0.0_f32; 256];
+            let parts: Vec<u8> = targets.iter().map(|t| part_of(t.area, desk.screen)).collect();
+            for part in &parts {
+                crowd[usize::from(*part)] += 1.0;
+            }
+            let last = self.last.filter(|(p, _)| *p == desk.program).map_or(0, |(_, last)| last);
+            let count = |all: &BTreeMap<u64, f32>, t: &Target| all.get(&t.mark).copied().unwrap_or(0.0);
+            blend(&mut share, tune::PARTS_NEED, |i| {
+                let part = parts.get(i).copied().unwrap_or(0);
+                known.parts.get(&part).copied().unwrap_or(0.0) / crowd[usize::from(part)].max(1.0)
+            });
+            blend(&mut share, tune::OFTEN_NEEDS, |i| targets.get(i).map_or(0.0, |t| count(&known.often, t)));
+            blend(&mut share, tune::NEXT_NEEDS, |i| {
+                targets.get(i).and_then(|t| known.next.get(&(last, t.mark))).copied().unwrap_or(0.0)
+            });
+            for (share, target) in share.iter_mut().zip(targets) {
+                *share *= (-tune::NOT * count(&known.not, target)).exp();
+            }
+        }
+        share.into_iter().map(|p| p.max(1e-9).ln()).collect()
     }
 
     /// Something was clicked.
-    pub(crate) fn clicked(&mut self, program: u64, mark: u64) {
+    pub(crate) fn clicked(&mut self, program: u64, target: &Target, screen: Area) {
         if !self.programs.contains_key(&program) && self.programs.len() >= tune::PROGRAMS {
-            self.programs.pop_first();
+            // The one with the fewest clicks goes.
+            let clicks = |known: &Program| known.often.values().sum::<f32>();
+            let least = self.programs.iter().min_by(|a, b| clicks(a.1).total_cmp(&clicks(b.1)));
+            if let Some(least) = least.map(|(name, _)| *name) {
+                self.programs.remove(&least);
+            }
         }
+        let last = self.last.filter(|(p, _)| *p == program).map_or(0, |(_, last)| last);
         let known = self.programs.entry(program).or_default();
-        *known.often.entry(mark).or_default() += 1.0;
-        if let Some((before, last)) = self.last
-            && before == program
-            && last != mark
-        {
-            *known.next.entry((last, mark)).or_default() += 1.0;
+        known.often.values_mut().for_each(|t| *t *= tune::FADES);
+        known.parts.values_mut().for_each(|t| *t *= tune::FADES);
+        // Only what is known about this very place fades here.
+        let row = (last, 0)..=(last, u64::MAX);
+        known.next.range_mut(row).for_each(|(_, t)| *t *= tune::NEXT_FADES);
+        *known.often.entry(target.mark).or_default() += 1.0;
+        *known.parts.entry(part_of(target.area, screen)).or_default() += 1.0;
+        known.not.values_mut().for_each(|t| *t *= tune::FADES);
+        known.not.remove(&target.mark);
+        if last != target.mark {
+            *known.next.entry((last, target.mark)).or_default() += 1.0;
         }
         forget_the_least(&mut known.often);
         forget_the_least(&mut known.next);
-        self.last = Some((program, mark));
+        self.last = Some((program, target.mark));
     }
 
-    /// The pointer landed on something that was not meant.
+    /// A flick landed on something that was not meant.
     pub(crate) fn not_this(&mut self, program: u64, mark: u64) {
-        if let Some(known) = self.programs.get_mut(&program) {
-            let often = known.often.entry(mark).or_default();
-            *often = (*often - 0.5).max(-1.0);
+        let known = self.programs.entry(program).or_default();
+        let not = known.not.entry(mark).or_default();
+        *not = (*not + 1.0).min(tune::NOT_MOST);
+        forget_the_least(&mut known.not);
+    }
+
+    /// Something was reached with this many flicks.
+    pub(crate) fn reached(&mut self, flicks: u32) {
+        let day = self.today;
+        if self.days.last().is_none_or(|last| last.day != day) {
+            self.days.push(Day { day, ..Day::default() });
+            let old = self.days.len().saturating_sub(tune::DAYS);
+            self.days.drain(..old);
         }
+        if let Some(today) = self.days.last_mut() {
+            today.meant += 1;
+            today.first += u32::from(flicks == 1);
+        }
+    }
+
+    /// Tells which day it is, for [`Self::days`].
+    pub(crate) const fn set_day(&mut self, day: u32) {
+        self.today = day;
+    }
+
+    pub(crate) const fn today(&self) -> u32 {
+        self.today
+    }
+
+    /// How the last days went, the oldest first.
+    #[must_use]
+    pub fn days(&self) -> &[Day] {
+        &self.days
+    }
+
+    /// How well the person is known, from 0 to 1: how much of the guessing
+    /// rests on their own clicks.
+    #[must_use]
+    pub fn known(&self) -> f32 {
+        let clicks: f32 = self.programs.values().flat_map(|p| p.often.values()).sum();
+        clicks / (clicks + tune::KNOWN_AT)
     }
 
     /// A click shows where a flick should have gone. `sure`, from 0 to 1, says
@@ -146,7 +274,9 @@ impl Habits {
         if far < start.wanted * 0.2 || far > start.wanted * 5.0 || turn.abs() > tune::TURN_COUNTS {
             return;
         }
-        let share = tune::LEARNS * sure;
+        // The first ones say the most, because nothing is known yet.
+        self.flicks = (self.flicks + sure).min(1_000.0);
+        let share = (1.0 / (self.flicks + tune::LEARNS_FIRST)).max(tune::LEARNS) * sure;
         let off = (far / start.wanted / self.stretch(start.share)).ln();
         self.gain = (self.gain + share * off).clamp(-tune::GAIN_MOST, tune::GAIN_MOST);
         // Half of the strengths lie within a quarter of the middle, so four
@@ -154,80 +284,145 @@ impl Habits {
         let span = self.span + share * 4.0 * off * (start.share - 0.5);
         self.span = span.clamp(-tune::SPAN_MOST, tune::SPAN_MOST);
         if let Some(known) = self.turns.get_mut(quarter(start.toward)) {
-            *known += share * (turn - *known);
-            *known = known.clamp(-tune::TURN_MOST, tune::TURN_MOST);
+            let still = turn - *known;
+            *known = (*known + share * still).clamp(-tune::TURN_MOST, tune::TURN_MOST);
+            // What the corrections did not explain is how shaky the hand is.
+            let spread = |now: f32, miss: f32, usual: f32| {
+                let miss = miss.abs().min(usual * 3.0);
+                let now = now * now + tune::SPREAD_LEARNS * sure * (miss * miss - now * now);
+                now.sqrt().clamp(usual * tune::SPREADS.0, usual * tune::SPREADS.1)
+            };
+            self.off = Vec2::new(
+                spread(self.off.x, still, lock_on::ANGLE_SPREAD),
+                spread(self.off.y, off, lock_on::REACH_SPREAD),
+            );
         }
     }
 
     /// Is there anything to forget?
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        *self == Self { last: self.last, ..Self::default() }
+        *self == Self { last: self.last, today: self.today, ..Self::default() }
     }
 
     /// Writes the file.
     #[must_use]
     pub fn to_text(&self) -> String {
-        let turns: String = self.turns.iter().map(|turn| format!(" {turn}")).collect();
-        let mut lines =
-            vec!["habits 1".to_owned(), format!("pushes {} {}{turns} {}", self.gain, self.span, self.fast)];
+        let turns: String = self.turns.iter().map(|turn| format!(" {turn:.3}")).collect();
+        let mut lines = vec![
+            "habits 2".to_owned(),
+            format!(
+                "pushes {:.3} {:.3}{turns} {:.3} {:.3} {:.3} {:.1}",
+                self.gain, self.span, self.fast, self.off.x, self.off.y, self.flicks
+            ),
+        ];
+        lines.extend(self.days.iter().map(|d| format!("day {} {} {}", d.day, d.meant, d.first)));
         for (program, known) in &self.programs {
             lines.push(format!("program {program:x}"));
-            lines.extend(known.often.iter().map(|(mark, times)| format!("often {mark:x} {times}")));
+            let list = |name: &'static str, all: &BTreeMap<u64, f32>| -> Vec<String> {
+                all.iter().map(|(mark, times)| format!("{name} {mark:x} {times:.2}")).collect()
+            };
+            lines.extend(list("often", &known.often));
+            lines.extend(list("not", &known.not));
+            lines.extend(known.parts.iter().map(|(part, times)| format!("part {part:x} {times:.2}")));
             let next = known.next.iter();
-            lines.extend(next.map(|((from, to), times)| format!("next {from:x} {to:x} {times}")));
+            lines.extend(next.map(|((from, to), times)| format!("next {from:x} {to:x} {times:.2}")));
         }
         lines.push(String::new());
         lines.join("\n")
     }
 
-    /// Reads the file. A damaged one gives `None`, and learning starts over.
+    /// Reads the file, also that of version 0.3. A damaged one gives `None`,
+    /// and learning starts over.
     #[must_use]
     pub fn from_text(text: &str) -> Option<Self> {
-        let number = |word: Option<&str>| word?.parse::<f32>().ok().filter(|v| v.is_finite());
-        let mark = |word: Option<&str>| u64::from_str_radix(word?, 16).ok();
         let mut lines = text.lines();
-        if lines.next()? != "habits 1" {
-            return None;
-        }
+        let new = match lines.next()? {
+            "habits 2" => true,
+            "habits 1" => false,
+            _ => return None,
+        };
         let mut all = Self::default();
-        let mut program = 0;
+        let mut program = None;
         for line in lines {
             let mut words = line.split(' ');
-            match words.next()? {
-                "pushes" => {
-                    all.gain = number(words.next())?.clamp(-tune::GAIN_MOST, tune::GAIN_MOST);
-                    all.span = number(words.next())?.clamp(-tune::SPAN_MOST, tune::SPAN_MOST);
-                    for turn in &mut all.turns {
-                        *turn = number(words.next())?.clamp(-tune::TURN_MOST, tune::TURN_MOST);
+            let what = words.next()?;
+            let mut mark = || u64::from_str_radix(words.next()?, 16).ok();
+            if what == "program" {
+                let name = mark()?;
+                all.programs.insert(name, Program::default());
+                program = Some(name);
+                continue;
+            }
+            let marks = match what {
+                "often" | "not" | "part" => [mark()?, 0],
+                "next" => [mark()?, mark()?],
+                "pushes" | "day" => [0, 0],
+                _ => return None,
+            };
+            let mut numbers = Vec::with_capacity(9);
+            for word in words {
+                numbers.push(word.parse::<f32>().ok().filter(|v| v.is_finite())?);
+            }
+            match (what, numbers.as_slice()) {
+                ("pushes", [gain, span, a, b, c, d, fast, off @ ..]) => {
+                    all.gain = gain.clamp(-tune::GAIN_MOST, tune::GAIN_MOST);
+                    all.span = span.clamp(-tune::SPAN_MOST, tune::SPAN_MOST);
+                    all.turns = [a, b, c, d].map(|t| t.clamp(-tune::TURN_MOST, tune::TURN_MOST));
+                    all.fast = fast.clamp(-1.0, 1.0);
+                    if let ([turn, far, flicks], true) = (off, new) {
+                        let keep = |v: f32, usual: f32| v.clamp(usual * tune::SPREADS.0, usual * tune::SPREADS.1);
+                        all.flicks = flicks.clamp(0.0, 1_000.0);
+                        all.off =
+                            Vec2::new(keep(*turn, lock_on::ANGLE_SPREAD), keep(*far, lock_on::REACH_SPREAD));
                     }
-                    all.fast = number(words.next())?.clamp(-1.0, 1.0);
                 }
-                "program" => {
-                    program = mark(words.next())?;
-                    all.programs.insert(program, Program::default());
+                ("day", [day, meant, first]) if all.days.len() < tune::DAYS => {
+                    let day = Day { day: *day as u32, meant: *meant as u32, first: *first as u32 };
+                    all.days.push(day);
                 }
-                "often" => {
-                    let known = all.programs.get_mut(&program)?;
-                    known.often.insert(mark(words.next())?, number(words.next())?);
-                }
-                "next" => {
-                    let known = all.programs.get_mut(&program)?;
-                    known.next.insert((mark(words.next())?, mark(words.next())?), number(words.next())?);
+                // The old file gave the same places other marks.
+                (_, [_]) if !new => {}
+                (_, [times]) => {
+                    let known = all.programs.get_mut(&program?)?;
+                    let times = times.clamp(0.0, 1e6);
+                    match what {
+                        "often" => known.often.insert(marks[0], times),
+                        "not" => known.not.insert(marks[0], times),
+                        "part" => known.parts.insert(u8::try_from(marks[0]).ok()?, times),
+                        _ => known.next.insert((marks[0], marks[1]), times),
+                    };
                 }
                 _ => return None,
             }
+        }
+        if !new {
+            all.programs.clear();
         }
         Some(all)
     }
 }
 
-/// Keeps a list short, and everything on it a little less sure when it is
-/// full, so that old habits fade.
+/// Moves shares towards what was counted, the more the more was counted.
+/// `need` is how many clicks weigh as much as what was thought before. Only
+/// things that are on the screen now are counted.
+fn blend(share: &mut [f32], need: f32, count: impl Fn(usize) -> f32) {
+    let counts: Vec<f32> = (0..share.len()).map(count).collect();
+    let all: f32 = counts.iter().sum();
+    if all > 0.0 {
+        for (share, count) in share.iter_mut().zip(counts) {
+            *share = (count + need * *share) / (all + need);
+        }
+    }
+}
+
+/// Keeps a list short by dropping what counts least.
 fn forget_the_least<K: Copy + Ord>(times: &mut BTreeMap<K, f32>) {
     if times.len() > tune::THINGS {
-        times.values_mut().for_each(|t| *t *= 0.7);
-        times.retain(|_, t| t.abs() > 0.75);
+        let mut sorted: Vec<f32> = times.values().copied().collect();
+        sorted.sort_by(f32::total_cmp);
+        let limit = sorted.get(tune::THINGS / 4).copied().unwrap_or(0.0);
+        times.retain(|_, t| *t > limit);
         while times.len() > tune::THINGS {
             times.pop_first();
         }
@@ -235,127 +430,4 @@ fn forget_the_least<K: Copy + Ord>(times: &mut BTreeMap<K, f32>) {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    const RIGHT: Vec2 = Vec2::new(1.0, 0.0);
-
-    #[test]
-    fn a_person_who_always_pushes_too_little_is_understood_after_a_while() {
-        let mut habits = Habits::default();
-        for _ in 0..40 {
-            let start = Start { from: Vec2::ZERO, toward: RIGHT, wanted: 200.0, share: 0.5 };
-            habits.learn(start, Vec2::new(300.0, 30.0), 1.0);
-        }
-        assert!((habits.stretch(0.5) - 1.5).abs() < 0.05, "{}", habits.stretch(0.5));
-        let meant = habits.straighten(RIGHT);
-        assert!((meant.y / meant.x - 0.1).abs() < 0.02, "{meant:?}");
-        let up = Vec2::new(0.0, -1.0);
-        assert_eq!(habits.straighten(up), up, "nothing is known about this way");
-    }
-
-    #[test]
-    fn what_very_fast_means_follows_the_hand() {
-        for usual in [25.0, 60.0] {
-            let mut habits = Habits::default();
-            for i in 0..200 {
-                habits.pushed(usual * (0.8 + (i % 10) as f32 * 0.04));
-            }
-            let needs = habits.swipe_speed();
-            assert!((1.2..1.6).contains(&(needs / usual)), "{usual}: {needs}");
-            habits.not_a_swipe(needs * 1.2);
-            assert!(habits.swipe_speed() > needs, "a mistake makes it more careful");
-        }
-    }
-
-    #[test]
-    fn light_and_hard_pushes_are_learned_apart_and_so_is_each_way() {
-        let ways = [RIGHT, Vec2::new(0.0, 1.0), Vec2::new(-1.0, 0.0), Vec2::new(0.0, -1.0)];
-        for (nth, toward) in ways.into_iter().enumerate() {
-            let mut habits = Habits::default();
-            for i in 0..400 {
-                // Light pushes fall short, hard ones go too far, and all lean
-                // to one side.
-                let (share, times) = if i % 2 == 0 { (0.2, 1.3) } else { (0.8, 0.77) };
-                let start = Start { from: Vec2::new(500.0, 400.0), toward, wanted: 200.0, share };
-                habits.learn(start, start.from + turned(toward, 0.1) * (200.0 * times), 1.0);
-            }
-            assert!((habits.stretch(0.2) - 1.3).abs() < 0.08, "{}", habits.stretch(0.2));
-            assert!((habits.stretch(0.8) - 0.77).abs() < 0.08, "{}", habits.stretch(0.8));
-            for (other, way) in ways.into_iter().enumerate() {
-                let turn = turn_between(way, habits.straighten(way));
-                let wanted = if other == nth { 0.1 } else { 0.0 };
-                assert!((turn - wanted).abs() < 0.01, "{nth} {other}: {turn}");
-            }
-        }
-    }
-
-    #[test]
-    fn a_mistaken_flick_moves_the_limit_half_way_above_it() {
-        let mut habits = Habits::default();
-        let needs = habits.swipe_speed();
-        let speed = needs * 1.3;
-        habits.not_a_swipe(speed);
-        let expected = (needs * speed * 1.03).sqrt();
-        assert!((habits.swipe_speed() / expected - 1.0).abs() < 0.001, "{}", habits.swipe_speed());
-        habits.not_a_swipe(needs * 0.5);
-        assert!((habits.swipe_speed() / expected - 1.0).abs() < 0.001, "never easier");
-    }
-
-    #[test]
-    fn several_programs_are_kept_apart_and_none_is_forgotten_early() {
-        let mut habits = Habits::default();
-        for program in 1..=5 {
-            habits.clicked(program, 10);
-            habits.clicked(program, 10);
-        }
-        assert_eq!(habits.programs.len(), 5);
-        assert!(habits.programs.values().all(|known| known.next.is_empty() && known.often.len() == 1));
-        assert!(habits.likes(1, 10) > 0.0);
-    }
-
-    #[test]
-    fn a_click_somewhere_else_teaches_nothing() {
-        let mut habits = Habits::default();
-        let start = Start { from: Vec2::ZERO, toward: RIGHT, wanted: 200.0, share: 0.5 };
-        habits.learn(start, Vec2::new(-300.0, 0.0), 1.0);
-        habits.learn(start, Vec2::new(5_000.0, 0.0), 1.0);
-        habits.learn(start, Vec2::ZERO, 1.0);
-        assert!(habits.is_empty());
-    }
-
-    #[test]
-    fn what_is_clicked_often_or_next_becomes_likely() {
-        let mut habits = Habits::default();
-        for _ in 0..5 {
-            habits.clicked(1, 10);
-            habits.clicked(1, 20);
-        }
-        habits.clicked(1, 10);
-        assert!(habits.likes(1, 20) > habits.likes(1, 10), "20 always follows 10");
-        assert_eq!(habits.likes(2, 20), 0.0, "another program");
-        assert_eq!(habits.likes(1, 30), 0.0);
-        habits.not_this(1, 30);
-        assert!(habits.likes(1, 30) < 0.0);
-    }
-
-    #[test]
-    fn it_reads_back_as_written_and_stays_small() {
-        let mut habits = Habits::default();
-        for i in 0..30_000_u64 {
-            habits.clicked(i % 90, i.wrapping_mul(7_919) % 1_000);
-        }
-        let start = Start { from: Vec2::ZERO, toward: RIGHT, wanted: 200.0, share: 0.5 };
-        habits.learn(start, Vec2::new(250.0, 10.0), 0.5);
-        assert!(habits.programs.len() <= tune::PROGRAMS);
-        let text = habits.to_text();
-        assert!(text.len() < 2_000_000, "{}", text.len());
-        habits.last = None;
-        assert_eq!(Habits::from_text(&text), Some(habits));
-        for damaged in
-            ["", "habits 2", "habits 1\npushes NaN 0 0 0 0 0 0", "habits 1\noften 1 1", "habits 1\n\n"]
-        {
-            assert_eq!(Habits::from_text(damaged), None, "{damaged:?}");
-        }
-    }
-}
+mod tests;

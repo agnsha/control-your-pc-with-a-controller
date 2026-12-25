@@ -27,6 +27,10 @@ impl Dice {
         a + (b - a) * self.share()
     }
 
+    fn below(&mut self, count: usize) -> usize {
+        ((self.share() * count as f32) as usize).min(count - 1)
+    }
+
     /// Around zero, mostly within one.
     fn bell(&mut self) -> f32 {
         (0..12).map(|_| self.share()).sum::<f32>() - 6.0
@@ -390,6 +394,176 @@ fn it_picks_the_meant_thing_more_often_than_before() {
     assert!(new > old, "{old} {new}");
     assert!(known > new - 2.0, "clicks in no order must not teach it wrong things");
     assert!(usual > known + 15.0);
+}
+
+/// What somebody does all day, in steps: a screen, and a thing on it.
+struct Day {
+    /// Steps that come again and again, in this order.
+    script: Vec<(usize, usize)>,
+    /// How often they follow it. The rest of the time they go anywhere, more
+    /// often than not to one of their favourite parts of a page.
+    keeps_to_it: f32,
+    parts: [Vec2; 3],
+    /// Another script takes over after this many clicks.
+    changes_at: Option<u32>,
+}
+
+impl Day {
+    fn new(kind: usize, screens: &[Screen], dice: &mut Dice) -> Self {
+        Self {
+            script: Self::script(screens, dice),
+            keeps_to_it: [0.8, 0.45, 0.8][kind],
+            parts: std::array::from_fn(|_| Vec2::new(dice.between(200.0, 1_700.0), dice.between(80.0, 950.0))),
+            changes_at: (kind == 2).then_some(48),
+        }
+    }
+
+    fn script(screens: &[Screen], dice: &mut Dice) -> Vec<(usize, usize)> {
+        let some: Vec<usize> = (0..2).map(|_| dice.below(screens.len())).collect();
+        let on = |i: usize, dice: &mut Dice| {
+            let targets = &screens[some[i % 2]].targets;
+            loop {
+                let at = dice.below(targets.len());
+                if targets[at].kind != TargetKind::Scroll {
+                    return (some[i % 2], at);
+                }
+            }
+        };
+        // Four things in one program, then four in the other.
+        (0..12).map(|i| on(i / 4, dice)).collect()
+    }
+}
+
+/// Links and rows of a page are somewhere else after scrolling or on another
+/// page. What is around the page stays.
+fn scrolled(screen: &Screen, by: f32) -> Vec<Target> {
+    let page = screen.targets.iter().find(|t| t.kind == TargetKind::Scroll).map(|t| t.area);
+    let moves = |t: &Target| t.kind == TargetKind::Click && page.is_some_and(|p| p.contains(t.area.middle()));
+    let targets = screen.targets.iter().map(|t| {
+        if !moves(t) {
+            return *t;
+        }
+        let page = page.unwrap_or_default();
+        let high = page.size().y;
+        let y = (t.area.min.y - page.min.y + by).rem_euclid(high) + page.min.y;
+        let size = t.area.size();
+        let area = Area::new(t.area.min.x, y, t.area.max.x, y + size.y);
+        Target { in_front: t.in_front, likely: t.likely, ..Target::new(area, t.kind) }
+    });
+    targets.collect()
+}
+
+/// Shares of first flicks that were right, at some points of a day. `seeds`
+/// chooses the people.
+fn day_with(new: bool, seeds: std::ops::Range<u64>, at: &[u32], kinds: &[usize]) -> Vec<f32> {
+    const COUNTED: u32 = 12;
+    let screens = screens();
+    let (mut right, mut all) = (vec![0_u32; at.len()], vec![0_u32; at.len()]);
+    for seed in seeds {
+        for kind in kinds {
+            let mut dice = Dice((seed * 7 + *kind as u64 + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15));
+            let person = Person::new(&mut dice);
+            let mut day = Day::new(*kind, &screens, &mut dice);
+            let mut engine = if new { Engine::New(Box::default()) } else { Engine::Old(Box::default()) };
+            let (mut pointer, mut time_us, mut step) = (Vec2::new(960.0, 540.0), 1_000_000, 0);
+            let last = at.iter().max().unwrap_or(&0) + COUNTED;
+            let (mut on, mut by) = (day.script[0].0, 0.0);
+            for click in 0..last {
+                if day.changes_at == Some(click) {
+                    day.script = Day::script(&screens, &mut dice);
+                }
+                let follows = dice.share() < day.keeps_to_it;
+                let (screen, thing) = if follows {
+                    step += 1;
+                    day.script[step % day.script.len()]
+                } else {
+                    let targets = &screens[on].targets;
+                    let part = day.parts[dice.below(3)];
+                    // The nearest of a few, to a place they like.
+                    let few = (0..4).map(|_| dice.below(targets.len()));
+                    let few = few.filter(|i| targets[*i].kind != TargetKind::Scroll);
+                    let far = |i: &usize| targets[*i].area.middle().distance(part);
+                    let thing = few.min_by(|a, b| far(a).total_cmp(&far(b)));
+                    (on, thing.unwrap_or(1))
+                };
+                // Another program, or another page now and then.
+                if screen != on || dice.share() < 0.2 {
+                    on = screen;
+                    by = if dice.share() < 0.5 { 0.0 } else { dice.between(30.0, 900.0).round() };
+                }
+                let shown = Screen { targets: scrolled(&screens[on], by), ..screens[on] };
+                let wanted = shown.targets[thing];
+                if wanted.kind == TargetKind::Scroll || wanted.area.contains(pointer) {
+                    continue;
+                }
+                let mut run =
+                    Run { engine, wishes: Preferences::default(), screen: &shown, pointer, time_us, swipes: 0 };
+                // Near things are steered to, and some others too.
+                let far = eye(&wanted, pointer, &mut dice).distance(pointer);
+                let flicks = far > 90.0 && dice.share() < 0.75;
+                for flick in 0..6 {
+                    if !flicks || wanted.area.contains(run.pointer) {
+                        break;
+                    }
+                    let way = eye(&wanted, run.pointer, &mut dice) - run.pointer;
+                    let sticks = person.flick(way, 1_920.0, &mut dice);
+                    sticks.into_iter().for_each(|stick| run.feed(stick));
+                    if flick == 0 {
+                        let hit = smallest_is(&shown, run.pointer, &wanted);
+                        for (i, from) in at.iter().enumerate() {
+                            if (*from..from + COUNTED).contains(&click) {
+                                all[i] += 1;
+                                right[i] += u32::from(hit);
+                            }
+                        }
+                    }
+                    run.time_us += 250_000;
+                }
+                if !wanted.area.contains(run.pointer) {
+                    run.pointer = wanted.area.middle();
+                }
+                run.click();
+                (engine, pointer, time_us) = (run.engine, run.pointer, run.time_us);
+                // The app is closed and opened again in between.
+                if let (Engine::New(new), true) = (&mut engine, click % 40 == 39) {
+                    let again = Habits::from_text(&new.1.to_text()).unwrap();
+                    **new = (LockOn::default(), again);
+                }
+            }
+        }
+    }
+    right.into_iter().zip(all).map(|(right, all)| 100.0 * right as f32 / all.max(1) as f32).collect()
+}
+
+/// Eight clicks a minute is a calm pace: 0, 2, 5 and 10 minutes.
+const MINUTES: [u32; 4] = [0, 16, 40, 80];
+
+/// For trying numbers: `cargo test -p brain tune -- --ignored --nocapture`.
+#[test]
+#[ignore = "only for trying numbers"]
+fn tune_on_other_people() {
+    for (name, kinds) in [("routine", &[0][..]), ("roams", &[1]), ("changes", &[2]), ("all", &[0, 1, 2])] {
+        println!("{name}: now {:.1?}", day_with(true, 1..121, &MINUTES, kinds));
+    }
+}
+
+#[test]
+fn ten_minutes_of_use_teach_it_where_somebody_goes() {
+    println!("first flicks that are right, in percent, after 0, 2, 5 and 10 minutes, for people never seen before");
+    let mut after = Vec::new();
+    for (name, kinds) in [
+        ("keeps to a routine", &[0][..]),
+        ("roams about", &[1]),
+        ("changes the routine after 6 minutes", &[2]),
+        ("all of them", &[0, 1, 2]),
+    ] {
+        let old = day_with(false, 1_001..1_121, &MINUTES, kinds);
+        let new = day_with(true, 1_001..1_121, &MINUTES, kinds);
+        println!("{name}: version 0.3.0 {old:.0?}, now {new:.0?}");
+        after.push((old, new));
+    }
+    let (old, new) = &after[3];
+    assert!(new[3] > old[3] + 5.0 && new[3] > new[0] + 20.0, "{old:?} {new:?}");
 }
 
 /// One push of the stick that is steered and not flicked: out, held and back,

@@ -288,7 +288,7 @@ fn what_it_learned_decides_between_two_equally_good_ones() {
     let up_and_down = vec![button(600.0, 440.0), button(600.0, 560.0)];
     for (often, wanted) in [(0, 440.0), (1, 560.0)] {
         let mut rig = Rig::new(Vec2::new(300.0, 500.0), up_and_down.clone());
-        (0..5).for_each(|_| rig.habits.clicked(0, up_and_down[often].mark));
+        (0..5).for_each(|_| rig.habits.clicked(0, &up_and_down[often], SCREEN));
         rig.push(RIGHT, 40, 20);
         assert_eq!(rig.pointer.y, wanted);
     }

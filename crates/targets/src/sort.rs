@@ -80,6 +80,7 @@ pub fn tidy<Id: Copy>(
             kind: thing.kind,
             in_front: thing.window == front,
             mark: Target::mark_of(thing.area, thing.kind, frame.area),
+            likely: 0.0,
         });
         if targets.len() == tune::MOST {
             break;
