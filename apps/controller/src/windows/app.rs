@@ -288,7 +288,8 @@ impl App {
             if self.looked.elapsed() >= LOOK_EVERY {
                 self.look_around(learned);
             }
-            if moves {
+            // The controller tells more often than a screen can show.
+            if moves || self.panel.is_open() {
                 desktop::wait_for_picture(self.drawn);
             }
             self.drawn = Instant::now();

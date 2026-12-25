@@ -449,6 +449,24 @@ fn speed() {
     }
 }
 
+/// What a controller in use costs while the window is open.
+#[test]
+#[ignore = "takes the time"]
+fn speed_with_a_live_stick() {
+    let mut window = Window::new().unwrap();
+    let mut now = facts();
+    let mut took = Vec::new();
+    for i in 0..400 {
+        let turn = i as f32 / 9.0;
+        now.pad.sticks[1] = Vec2::new(turn.cos(), turn.sin()) * 0.5;
+        let began = std::time::Instant::now();
+        window.frame(1.0 + f64::from(i) / 60.0, 1040, 716, &now);
+        took.push(began.elapsed().as_secs_f64() * 1_000.0);
+    }
+    took.sort_by(f64::total_cmp);
+    println!("a live stick: half under {:.2} ms, 95 of 100 under {:.2}", took[200], took[380]);
+}
+
 /// Pictures to look at: `cargo test -p screen pictures -- --ignored`.
 #[test]
 #[ignore = "writes pictures"]

@@ -24,9 +24,9 @@ Measured on four cores of a server, pages changing all the time (`cargo test -p 
 
 | Window | Half of the pictures | 95 of 100 | The slowest |
 | --- | --- | --- | --- |
-| 1040 by 716, a usual screen | 0.7 ms | 5.4 ms | 9.7 ms |
-| 1560 by 1074, enlarged to 150 % | 0.9 ms | 10 ms | 28 ms |
-| 2080 by 1432, enlarged to 200 % | 1.4 ms | 17 ms | 22 ms |
+| 1040 by 716, a usual screen | 0.8 ms | 6.3 ms | 17.5 ms |
+| 1560 by 1074, enlarged to 150 % | 1.0 ms | 11 ms | 14 ms |
+| 2080 by 1432, enlarged to 200 % | 1.3 ms | 18 ms | 24 ms |
 
 A smooth picture has 16.7 ms. So at 200 % a page change may miss a picture here and there.
 
