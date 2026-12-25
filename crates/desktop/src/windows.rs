@@ -6,6 +6,7 @@ mod clipboard;
 mod events;
 mod front;
 mod layer;
+mod others;
 mod panel;
 mod registry;
 mod start;
@@ -17,6 +18,7 @@ use events::note;
 pub use events::{Desktop, Happening, Waker, show_the_other};
 pub use front::{Front, Screen, front, screen_after, screen_at};
 pub use layer::{Layer, wait_for_picture};
+pub use others::{go_to_window, open_windows};
 pub use panel::{PanelKey, PanelWindow, TextBox, Used};
 pub use registry::{start_with_windows, starts_with_windows};
 pub use start::{
