@@ -26,13 +26,15 @@ void *hears_load(const char *path) {
 }
 
 /* 16 kHz mono in, UTF-8 out. Returns the number of bytes, or -1.
- * audio_ctx is how much of the model's 30 seconds is used, 0 for all. */
+ * audio_ctx is how much of the model's 30 seconds is used, 0 for all.
+ * hint holds words that are likely to be said, or is empty. */
 int hears_run(void *context, const float *samples, int count, int threads,
-              int audio_ctx, void *stop, char *out, int room) {
+              int audio_ctx, const char *hint, void *stop, char *out, int room) {
     struct whisper_full_params params = whisper_full_default_params(WHISPER_SAMPLING_GREEDY);
     int used = 0;
     params.n_threads = threads;
     params.language = "auto";
+    params.initial_prompt = hint[0] ? hint : NULL;
     params.no_context = true;
     params.no_timestamps = true;
     params.print_progress = false;

@@ -19,6 +19,7 @@ unsafe extern "C" {
         count: c_int,
         threads: c_int,
         audio_ctx: c_int,
+        hint: *const c_char,
         stop: *mut c_void,
         out: *mut c_char,
         room: c_int,
@@ -42,9 +43,10 @@ impl Model {
         NonNull::new(unsafe { hears_load(path.as_ptr()) }).map(Self)
     }
 
-    /// Writes down 16 kHz mono audio. Ends early, with `None`, once `stop`
-    /// is true.
-    pub fn write_down(&mut self, samples: &[f32], stop: &AtomicBool) -> Option<String> {
+    /// Writes down 16 kHz mono audio. `hint` holds words such as names that
+    /// may be said. Ends early, with `None`, once `stop` is true.
+    pub fn write_down(&mut self, samples: &[f32], hint: &str, stop: &AtomicBool) -> Option<String> {
+        let hint = CString::new(hint.replace('\0', "")).ok()?;
         // The model wants a second at least.
         let mut padded = samples.to_vec();
         padded.resize(padded.len().max(crate::mic::RATE as usize * 11 / 10), 0.0);
@@ -63,6 +65,7 @@ impl Model {
                 c_int::try_from(padded.len()).ok()?,
                 c_int::try_from(threads()).ok()?,
                 c_int::try_from(pieces).ok()?,
+                hint.as_ptr(),
                 stop.as_ptr().cast(),
                 out.as_mut_ptr().cast(),
                 ROOM as c_int,
@@ -129,9 +132,10 @@ mod tests {
         println!("loaded in {:.2} s", began.elapsed().as_secs_f32());
         let loudness = crate::loudness(&samples);
         println!("loudest tenth of a second: {loudness:.3}");
+        let hint = std::env::var("VOICE_HINT").unwrap_or_default();
         for _ in 0..2 {
             let began = Instant::now();
-            let heard = model.write_down(&samples, &AtomicBool::new(false)).unwrap();
+            let heard = model.write_down(&samples, &hint, &AtomicBool::new(false)).unwrap();
             println!(
                 "{:.1} s of audio, {} threads, {:.2} s: {heard}",
                 samples.len() as f32 / 16_000.0,
@@ -140,7 +144,7 @@ mod tests {
             );
         }
         let began = Instant::now();
-        assert_eq!(model.write_down(&samples, &AtomicBool::new(true)), None);
+        assert_eq!(model.write_down(&samples, "", &AtomicBool::new(true)), None);
         println!("thrown away after {:.2} s", began.elapsed().as_secs_f32());
     }
 }
