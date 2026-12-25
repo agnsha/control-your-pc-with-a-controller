@@ -208,16 +208,20 @@ impl Storm {
         self.pc.0.deaf.set(false);
         self.tell(Told::Run(brain::Does::Speak));
         self.tell(Told::News(News::Listening(false)));
+        // Another program, so nothing from before counts.
+        let mut program = 10 + self.now_us;
+        self.tell(Told::Program(program));
         let mut last = 0;
         for _ in 0..self.chance.below(12) {
             match self.chance.below(8) {
                 0 => {
-                    let program = 10 + self.chance.below(1_000_000) as u64;
+                    program += 1;
                     self.tell(Told::Program(program));
                 }
                 1 => {
                     let (x, y) = self.pc.0.pointer.get();
-                    self.pc.0.pointer.set((if x > 900 { x - 300 } else { x + 300 }, y));
+                    // Never back to a place where it has just been.
+                    self.pc.0.pointer.set((if x > 1_800 { x - 3_000 } else { x + 70 }, y));
                 }
                 2 => self.now_us += 61_000_000,
                 _ => {
