@@ -35,6 +35,7 @@ pub(crate) fn facts() -> Facts {
         speak: Some(Button::Top),
         speaking: false,
         heard: false,
+        offer: Some(("This changes 3 buttons, 1 held button, 2 wheel slices, 1 shortcut.".into(), true)),
         look: Look::Light,
         dark: false,
         calm: false,
@@ -106,7 +107,14 @@ impl Person {
             Want::Look(look) => facts.look = look,
             Want::Forget => facts.learned = Learned::default(),
             Want::GuideSeen => facts.first_time = false,
-            Want::PutAway(_) | Want::ReadyMade(_) | Want::HoldStill | Want::File | Want::WayOut(_) => {}
+            Want::PutAway(_)
+            | Want::ReadyMade(_)
+            | Want::CopyButtons
+            | Want::PasteButtons
+            | Want::UseButtons
+            | Want::HoldStill
+            | Want::File
+            | Want::WayOut(_) => {}
         }
     }
 
@@ -293,6 +301,7 @@ fn a_sheet_closes_by_escape_and_by_a_click_beside_it() {
         Sheet::Wheel(Some(3)),
         Sheet::ReadyMade,
         Sheet::Shortcuts,
+        Sheet::Paste,
         Sheet::Forget,
     ] {
         for by_key in [true, false] {
@@ -512,6 +521,7 @@ fn pictures() {
             ("wheel", Sheet::Wheel(None)),
             ("ready", Sheet::ReadyMade),
             ("shortcuts", Sheet::Shortcuts),
+            ("paste", Sheet::Paste),
             ("forget", Sheet::Forget),
         ] {
             window.go_to(Page::Home);

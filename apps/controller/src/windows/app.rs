@@ -315,7 +315,7 @@ impl App {
             self.drawn = Instant::now();
             let calm = self.around.calm || self.choices.usual.calm;
             self.shelf.draw(calm, &self.speaking, self.missing, &self.choices);
-            self.draw_panel();
+            self.draw_panel(desktop);
             desktop.hear_mouse(self.choices.usual.learn_mouse);
             if self.fresh {
                 return Ok(());
@@ -408,7 +408,7 @@ impl App {
     }
 
     /// Draws the window, and does what the person asks for in it.
-    fn draw_panel(&mut self) {
+    fn draw_panel(&mut self, desktop: &Desktop) {
         // What a click changes is in the next picture, and that is due now.
         for _ in 0..2 {
             if self.panel.is_open() {
@@ -421,7 +421,7 @@ impl App {
                 break;
             }
             for want in wants {
-                self.grant(want);
+                self.grant(want, desktop);
             }
         }
     }
@@ -550,7 +550,7 @@ impl App {
         self.tell(Told::Window(self.shows))
     }
 
-    fn grant(&mut self, want: Want) {
+    fn grant(&mut self, want: Want, desktop: &Desktop) {
         match panel::apply(want, &mut self.choices, &mut self.around) {
             None => {}
             Some(Wanted::OnOff) => {
@@ -567,6 +567,18 @@ impl App {
                 self.around.learned = screen::Learned::default();
                 self.keep_habits(&Habits::default());
                 self.tell(Told::Habits(Box::default()));
+            }
+            Some(Wanted::Copy) => {
+                let text = if desktop.copy_text(&self.choices.share_text()) {
+                    "Your buttons are on the clipboard."
+                } else {
+                    "The clipboard is in use. Try again."
+                };
+                self.tell(Told::Say(text.into(), Mood::Moving));
+            }
+            Some(Wanted::Paste) => {
+                let text = desktop.paste_text().unwrap_or_default();
+                self.around.offer = Some(self.choices.with_shared(&text));
             }
             Some(Wanted::HoldStill) => {
                 self.tell(Told::HoldStill);

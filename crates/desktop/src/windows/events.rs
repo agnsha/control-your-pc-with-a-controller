@@ -151,7 +151,7 @@ impl Waker {
 /// The app's invisible window, which Windows talks to.
 #[derive(Debug)]
 pub struct Desktop {
-    window: HWND,
+    pub(super) window: HWND,
     hook: HWINEVENTHOOK,
     bell: Waker,
     /// Set by a second start.

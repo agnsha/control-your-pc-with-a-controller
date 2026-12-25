@@ -2,7 +2,7 @@
 //! and out, so all of it can be tested without a window.
 
 use crate::session::Show;
-use crate::settings::{Choices, SPEEDS};
+use crate::settings::{Changes, Choices, SPEEDS};
 use crate::troubles::STEAM;
 use brain::{Does, Layout, Mode, OffReason, WHEEL};
 use model::{Button, Link};
@@ -29,6 +29,8 @@ pub struct Around {
     pub heard: bool,
     /// When nothing was learned in this run yet.
     pub learned: Learned,
+    /// Shared buttons from the clipboard that wait for a yes.
+    pub offer: Option<(Choices, Changes)>,
 }
 
 /// What the rest of the app has to do after a click.
@@ -42,6 +44,10 @@ pub enum Wanted {
     AutoStart(bool),
     /// Forget what was learned.
     Forget,
+    /// Put the buttons on the clipboard.
+    Copy,
+    /// Read the clipboard, and offer what is there.
+    Paste,
     /// Measure the resting controller.
     HoldStill,
     /// Do something about a trouble.
@@ -151,6 +157,7 @@ pub fn facts(choices: &Choices, now: Option<&Show>, around: &Around) -> Facts {
         learned: now.and_then(|n| n.learned.clone()).unwrap_or_else(|| around.learned.clone()),
         speech: around.speech.0.clone(),
         speech_needs: around.speech.1,
+        offer: around.offer.as_ref().map(|(_, changes)| (changes.in_words(), changes.differ != [0; 4])),
         speak: speak_button(choices),
         speaking: matches!(mode, Mode::Writing { listening: true }),
         heard: around.heard,
@@ -205,6 +212,15 @@ pub fn apply(want: Want, choices: &mut Choices, around: &mut Around) -> Option<W
         }
         Want::Look(look) => choices.usual.look = look,
         Want::Forget => return Some(Wanted::Forget),
+        Want::CopyButtons => return Some(Wanted::Copy),
+        Want::PasteButtons => {
+            around.offer = None;
+            return Some(Wanted::Paste);
+        }
+        Want::UseButtons => {
+            let text = around.offer.take().map(|(theirs, _)| theirs.share_text())?;
+            (*choices, _) = choices.with_shared(&text);
+        }
         Want::HoldStill => return Some(Wanted::HoldStill),
         Want::File => return Some(Wanted::WayOut(WayOut::File)),
         Want::WayOut(way) => return Some(Wanted::WayOut(way)),

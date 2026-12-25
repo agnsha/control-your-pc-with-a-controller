@@ -19,7 +19,7 @@ pub(crate) const fn size(sheet: Sheet) -> Vec2 {
         Sheet::Wheel(_) => at(720.0, 600.0),
         Sheet::ReadyMade => at(600.0, 474.0),
         Sheet::Shortcuts => at(600.0, 520.0),
-        Sheet::Forget => at(420.0, 214.0),
+        Sheet::Paste | Sheet::Forget => at(420.0, 214.0),
     }
 }
 
@@ -48,6 +48,7 @@ pub(crate) fn draw(w: &mut Window, sheet: Sheet, area: Area, facts: &Facts) -> b
         Sheet::Wheel(slice) => wheel(w, slice, area, facts),
         Sheet::ReadyMade => ready_made(w, area, facts),
         Sheet::Shortcuts => shortcuts(w, area, facts),
+        Sheet::Paste => paste(w, area, facts),
         Sheet::Forget => forget(w, area),
     }
 }
@@ -200,8 +201,38 @@ fn ready_made(w: &mut Window, area: Area, facts: &Facts) -> bool {
         w.sheet = Some((Sheet::Shortcuts, false));
         w.ui.m.keep_going();
     }
+    let y = area.max.y - 56.0;
+    let copy = Area::new(area.min.x + 212.0, y, area.min.x + 396.0, y + 36.0);
+    let copied = w.ui.button(id("copy buttons", 0), copy, Some("copy"), "Copy my buttons", Kind::Plain);
+    if copied {
+        w.wants.push(Want::CopyButtons);
+    }
+    let paste = Area::new(area.min.x + 404.0, y, area.max.x - 20.0, y + 36.0);
+    if w.ui.button(id("paste buttons", 0), paste, Some("clipboard-paste"), "Paste buttons", Kind::Plain) {
+        w.wants.push(Want::PasteButtons);
+        w.sheet = Some((Sheet::Paste, false));
+        w.ui.m.keep_going();
+    }
     w.wants.extend(picked.map(Want::ReadyMade));
-    closed || picked.is_some()
+    closed || picked.is_some() || copied
+}
+
+/// Asks before buttons from somebody else are used.
+fn paste(w: &mut Window, area: Area, facts: &Facts) -> bool {
+    let ui = &mut w.ui;
+    let theme = ui.t;
+    ui.c.text("Buttons from the clipboard", area.min + at(28.0, 46.0), t::HEAD, Align::Left, theme.text);
+    let (says, differs) = facts.offer.as_ref().map_or(("Reading the clipboard.", false), |(s, d)| (s.as_str(), *d));
+    ui.c.paragraph(says, area.min + at(28.0, 76.0), t::BODY, area.size().x - 56.0, Align::Left, theme.soft);
+    let y = area.max.y - 58.0;
+    let keep = Area::new(area.max.x - 262.0, y, area.max.x - 142.0, y + 36.0);
+    let take = Area::new(area.max.x - 134.0, y, area.max.x - 24.0, y + 36.0);
+    let kept = ui.button(id("paste", 0), keep, None, if differs { "Keep mine" } else { "Close" }, Kind::Plain);
+    let used = differs && ui.button(id("paste", 1), take, None, "Use them", Kind::Main);
+    if used {
+        w.wants.push(Want::UseButtons);
+    }
+    kept || used
 }
 
 fn shortcuts(w: &mut Window, area: Area, facts: &Facts) -> bool {

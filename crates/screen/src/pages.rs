@@ -153,7 +153,7 @@ fn programs(ui: &mut Ui, facts: &Facts, top: f32, open: &mut Option<Sheet>) -> V
         x += wide + 6.0;
     }
     let area = Area::new(RIGHT - 172.0, top, RIGHT, top + 34.0);
-    if ui.button(id("ready made", 0), area, Some("wand-sparkles"), "Ready-made", Kind::Plain) {
+    if ui.button(id("ready made", 0), area, Some("wand-sparkles"), "Ready-made & more", Kind::Plain) {
         *open = Some(Sheet::ReadyMade);
     }
     wants

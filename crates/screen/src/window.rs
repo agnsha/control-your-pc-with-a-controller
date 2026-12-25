@@ -61,6 +61,8 @@ pub enum Sheet {
     ReadyMade,
     /// The person's own shortcuts.
     Shortcuts,
+    /// Use the buttons from the clipboard?
+    Paste,
     /// Really forget what was learned?
     Forget,
 }

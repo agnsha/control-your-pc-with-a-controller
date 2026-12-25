@@ -1,6 +1,7 @@
 //! Everything here talks to Windows.
 #![allow(unsafe_code)]
 
+mod clipboard;
 mod events;
 mod front;
 mod layer;

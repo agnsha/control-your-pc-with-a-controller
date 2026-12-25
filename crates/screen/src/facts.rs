@@ -162,6 +162,9 @@ pub struct Facts {
     pub speech_needs: Option<WayOut>,
     /// The button that starts speaking.
     pub speak: Option<Button>,
+    /// Shared buttons that wait: what they would change, in words, and whether
+    /// there is anything to use.
+    pub offer: Option<(String, bool)>,
     /// Windows types what the person says at the moment.
     pub speaking: bool,
     /// Something was typed into the box of the guide.
@@ -207,6 +210,12 @@ pub enum Want {
     Forget,
     /// Measures the resting controller.
     HoldStill,
+    /// Puts the buttons on the clipboard, to give to somebody.
+    CopyButtons,
+    /// Reads shared buttons from the clipboard.
+    PasteButtons,
+    /// Uses the shared buttons that were read.
+    UseButtons,
     /// Opens the settings file.
     File,
     /// Does something about a notice.

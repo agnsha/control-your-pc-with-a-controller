@@ -457,6 +457,107 @@ impl Choices {
     }
 }
 
+/// What would change if shared buttons were used.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Changes {
+    /// Lines that the app knows. None means that this was something else.
+    pub known: usize,
+    /// Buttons, second jobs, slices of the wheel and shortcuts that differ.
+    pub differ: [usize; 4],
+}
+
+impl Changes {
+    /// In words, for the question whether to use them.
+    #[must_use]
+    pub fn in_words(&self) -> String {
+        if self.known == 0 {
+            return "There are no buttons of this app on the clipboard.".to_owned();
+        }
+        let kinds = [("button", "buttons"), ("held button", "held buttons"), ("wheel slice", "wheel slices"), ("shortcut", "shortcuts")];
+        let parts: Vec<String> = self
+            .differ
+            .into_iter()
+            .zip(kinds)
+            .filter(|(n, _)| *n > 0)
+            .map(|(n, (one, more))| format!("{n} {}", if n == 1 { one } else { more }))
+            .collect();
+        if parts.is_empty() {
+            "They are the same as yours. Nothing would change.".to_owned()
+        } else {
+            format!("This changes {}.", parts.join(", "))
+        }
+    }
+}
+
+impl Choices {
+    /// The buttons, second jobs, wheel and key shortcuts as lines to give to
+    /// somebody. Nothing that opens anything, and no names of programs.
+    #[must_use]
+    pub fn share_text(&self) -> String {
+        let brain = &self.usual.brain;
+        let mut lines = vec!["My buttons for the controller app.".to_owned()];
+        lines.extend(brain.layout.each().map(|(b, does)| format!("{} = {}", place(b), does.name())));
+        lines.extend(brain.layout.each_held().map(|(b, does)| format!("{HOLD}{} = {}", place(b), does.name())));
+        lines.extend(SLICES.iter().zip(brain.slices).map(|(name, does)| format!("{name} = {}", does.name())));
+        lines.extend(brain.shortcuts.iter().enumerate().filter_map(|(i, shortcut)| match shortcut {
+            Shortcut::Keys(chord) => Some(format!("{SHORTCUT}{} = {}", i + 1, chord.name())),
+            Shortcut::Open | Shortcut::Unset => None,
+        }));
+        lines.join("\r\n")
+    }
+
+    /// These choices with shared lines taken over, and what that changes. Only
+    /// lines about buttons, the wheel and key shortcuts count. A line that
+    /// opens something is never taken.
+    #[must_use]
+    pub fn with_shared(&self, text: &str) -> (Self, Changes) {
+        let mut all = self.clone();
+        let mut known = 0;
+        for (name, value) in text.lines().filter_map(|line| line.split_once('=')) {
+            let (name, value) = (name.trim().to_lowercase(), value.trim());
+            let brain = &mut all.usual.brain;
+            let taken = if let Some(number) = name.strip_prefix(SHORTCUT) {
+                let which = number.trim().parse::<usize>().ok().and_then(|n| n.checked_sub(1));
+                match (which, Chord::parse(value)) {
+                    (Some(which), Some(chord)) if which < all.opens.len() => {
+                        if let (Some(slot), Some(open)) = (brain.shortcuts.get_mut(which), all.opens.get_mut(which)) {
+                            (*slot, *open) = (Shortcut::Keys(chord), None);
+                        }
+                        true
+                    }
+                    _ => false,
+                }
+            } else if let Some(does) = Does::named(value) {
+                if let Some(slice) = SLICES.iter().position(|s| *s == name) {
+                    all.set_slice(slice, does);
+                    true
+                } else if let Some((button, held)) = job_at(&name) {
+                    if held {
+                        brain.layout.set_held(button, does);
+                    } else {
+                        brain.layout.set(button, does);
+                    }
+                    true
+                } else {
+                    false
+                }
+            } else {
+                false
+            };
+            known += usize::from(taken);
+        }
+        let (old, new) = (&self.usual.brain, &all.usual.brain);
+        let differ = |pairs: Vec<bool>| pairs.into_iter().filter(|d| *d).count();
+        let differ = [
+            differ(old.layout.each().zip(new.layout.each()).map(|(a, b)| a != b).collect()),
+            differ(old.layout.each_held().zip(new.layout.each_held()).map(|(a, b)| a != b).collect()),
+            differ(old.slices.iter().zip(&new.slices).map(|(a, b)| a != b).collect()),
+            differ((0..8).map(|i| self.shortcut(i) != all.shortcut(i)).collect()),
+        ];
+        (all, Changes { known, differ })
+    }
+}
+
 impl Settings {
     fn take(&mut self, name: &str, value: &str) -> Option<()> {
         match name {
@@ -669,6 +770,23 @@ mod tests {
         assert_eq!(choices.shortcut(1), "nothing");
         let (gone, wrong) = read(&format!("shortcut 1 = open {file}.gone"));
         assert_eq!((gone.shortcut(0), wrong), (format!("open {file}.gone"), vec![1]), "kept, and told");
+    }
+
+    #[test]
+    fn shared_buttons_arrive_and_never_bring_anything_to_open() {
+        let (theirs, wrong) = read(
+            "top button = Paste\nhold share = Copy\nwheel up = Mute\nshortcut 2 = Ctrl+K\nshortcut 3 = open https://a.example",
+        );
+        assert_eq!(wrong, Vec::<usize>::new());
+        let text = theirs.share_text();
+        assert!(!text.contains("open"), "{text}");
+        let (mine, _) = read("shortcut 3 = open https://mine.example");
+        let (after, changes) = mine.with_shared(&text);
+        assert_eq!(changes.differ, [1, 1, 1, 1]);
+        assert_eq!(after.usual.brain.layout, theirs.usual.brain.layout);
+        assert_eq!(after.shortcut(2), "open https://mine.example", "mine stays");
+        let (after, changes) = mine.with_shared("shortcut 1 = open https://evil.example\nrumble = off\nhello");
+        assert_eq!((after, changes.known), (mine, 0));
     }
 
     #[test]
