@@ -1,0 +1,272 @@
+use super::{Tray, either_way, tray};
+use std::cell::RefCell;
+use std::sync::Arc;
+use std::time::Duration;
+use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::RemoteDesktop::{
+    NOTIFY_FOR_THIS_SESSION, WTSRegisterSessionNotification, WTSUnRegisterSessionNotification,
+};
+use windows::Win32::System::Threading::{CreateEventW, SetEvent};
+use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, RegisterHotKey, UnregisterHotKey, VK_P,
+};
+use windows::Win32::UI::WindowsAndMessaging::{
+    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, EVENT_SYSTEM_FOREGROUND, MSG,
+    MWMO_INPUTAVAILABLE, MsgWaitForMultipleObjectsEx, PBT_APMRESUMEAUTOMATIC, PBT_APMRESUMESUSPEND,
+    PBT_APMSUSPEND, PM_REMOVE, PeekMessageW, QS_ALLINPUT, RegisterClassW, RegisterWindowMessageW,
+    WINDOW_EX_STYLE, WINEVENT_OUTOFCONTEXT, WM_CLOSE, WM_CONTEXTMENU, WM_ENDSESSION, WM_HOTKEY, WM_LBUTTONUP,
+    WM_POWERBROADCAST, WM_RBUTTONUP, WM_WTSSESSION_CHANGE, WNDCLASSW, WS_POPUP, WTS_SESSION_LOCK,
+    WTS_SESSION_UNLOCK,
+};
+use windows::core::{Error, Result, w};
+
+/// Something the app hears from Windows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Happening {
+    /// The rest of the app has something new to show.
+    Woken,
+    /// Nothing happened for a while.
+    Quiet,
+    /// Another window came to the front.
+    OtherWindow,
+    /// The PC was locked or is going to sleep, or came back.
+    Away(bool),
+    /// Ctrl, Alt, Shift and P were pressed together.
+    OffKeys,
+    /// The icon near the clock was clicked.
+    IconClicked,
+    /// Windows wants the app to end.
+    Close,
+}
+
+thread_local! {
+    /// Windows calls back in the middle of other calls, so what it says is
+    /// only noted here and handled afterwards.
+    static HEARD: RefCell<Vec<Happening>> = const { RefCell::new(Vec::new()) };
+    static ICON_LOST: RefCell<bool> = const { RefCell::new(false) };
+    static AWAY: RefCell<(bool, bool)> = const { RefCell::new((false, false)) };
+    static TASKBAR_IS_NEW: u32 = {
+        // SAFETY: a constant name.
+        unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) }
+    };
+}
+
+fn note(happening: Happening) {
+    HEARD.with_borrow_mut(|heard| {
+        if heard.last() != Some(&happening) {
+            heard.push(happening);
+        }
+    });
+}
+
+/// Locked and asleep can overlap; the PC is back when both are over.
+fn away(change: impl FnOnce(&mut (bool, bool))) {
+    let now = AWAY.with_borrow_mut(|state| {
+        change(state);
+        state.0 || state.1
+    });
+    note(Happening::Away(now));
+}
+
+/// Wakes the desktop thread from any other thread.
+#[derive(Clone, Debug)]
+pub struct Waker(Arc<Bell>);
+
+#[derive(Debug)]
+struct Bell(HANDLE);
+
+// SAFETY: Windows allows events to be set from every thread.
+unsafe impl Send for Bell {}
+// SAFETY: as above.
+unsafe impl Sync for Bell {}
+
+impl Drop for Bell {
+    fn drop(&mut self) {
+        // SAFETY: made by `Desktop::open`, and closed once with the last user.
+        if unsafe { CloseHandle(self.0) }.is_err() {
+            // It closes with the program.
+        }
+    }
+}
+
+impl Waker {
+    /// Makes [`Desktop::next`] return [`Happening::Woken`].
+    pub fn wake(&self) {
+        // SAFETY: the handle is open as long as `self`.
+        if unsafe { SetEvent(self.0.0) }.is_err() {
+            // The app is closing.
+        }
+    }
+}
+
+/// The app's invisible window, which Windows talks to.
+#[derive(Debug)]
+pub struct Desktop {
+    window: HWND,
+    hook: HWINEVENTHOOK,
+    bell: Waker,
+    waiting: std::collections::VecDeque<Happening>,
+    /// The icon near the clock.
+    pub tray: Tray,
+}
+
+impl Desktop {
+    /// Starts listening. Must stay on this thread, which the compiler
+    /// enforces. `icon` is a square picture, `0xAARRGGBB`.
+    ///
+    /// # Errors
+    /// If Windows refuses.
+    pub fn open(icon: &[u32], tip: &str) -> Result<Self> {
+        // SAFETY: constant names, and a callback that lives as long as the
+        // program. A normal but invisible window, because Windows does not
+        // tell others about sleep.
+        unsafe {
+            let program = GetModuleHandleW(None)?;
+            let class = WNDCLASSW {
+                lpfnWndProc: Some(hear),
+                hInstance: program.into(),
+                lpszClassName: w!("ControllerAppHidden"),
+                ..WNDCLASSW::default()
+            };
+            if RegisterClassW(&raw const class) == 0 {
+                return Err(Error::from_thread());
+            }
+            let window = CreateWindowExW(
+                WINDOW_EX_STYLE(0),
+                class.lpszClassName,
+                w!("Controller app"),
+                WS_POPUP,
+                0,
+                0,
+                0,
+                0,
+                None,
+                None,
+                Some(program.into()),
+                None,
+            )?;
+            let hook = SetWinEventHook(
+                EVENT_SYSTEM_FOREGROUND,
+                EVENT_SYSTEM_FOREGROUND,
+                None,
+                Some(front_changed),
+                0,
+                0,
+                WINEVENT_OUTOFCONTEXT,
+            );
+            if WTSRegisterSessionNotification(window, NOTIFY_FOR_THIS_SESSION).is_err() {
+                // Locking still blocks what is sent; the app only does not
+                // know why.
+            }
+            let bell = Waker(Arc::new(Bell(CreateEventW(None, false, false, None)?)));
+            let tray = Tray::new(window, icon, tip)?;
+            Ok(Self { window, hook, bell, waiting: std::collections::VecDeque::new(), tray })
+        }
+    }
+
+    /// Claims Ctrl+Alt+Shift+P. False when another program has it.
+    #[must_use]
+    pub fn claim_off_keys(&self) -> bool {
+        let together = MOD_CONTROL | MOD_ALT | MOD_SHIFT | MOD_NOREPEAT;
+        // SAFETY: the window is alive.
+        unsafe { RegisterHotKey(Some(self.window), 1, together, u32::from(VK_P.0)) }.is_ok()
+    }
+
+    /// For other threads, to wake this one.
+    #[must_use]
+    pub fn waker(&self) -> Waker {
+        self.bell.clone()
+    }
+
+    /// Waits for the next thing to happen, but not longer than `patience`.
+    pub fn next(&mut self, patience: Duration) -> Happening {
+        loop {
+            if let Some(next) = self.waiting.pop_front() {
+                return next;
+            }
+            let ms = u32::try_from(patience.as_millis()).unwrap_or(u32::MAX - 1);
+            // SAFETY: the handle is open as long as `self`.
+            let woken = unsafe {
+                MsgWaitForMultipleObjectsEx(Some(&[self.bell.0.0]), ms, QS_ALLINPUT, MWMO_INPUTAVAILABLE)
+            };
+            self.hand_out_messages();
+            self.waiting.extend(HEARD.with_borrow_mut(std::mem::take));
+            if ICON_LOST.with_borrow_mut(std::mem::take) {
+                self.tray.put_there();
+            }
+            match woken.0 {
+                0 => self.waiting.push_back(Happening::Woken),
+                1 => {}
+                // Time is up, or waiting is impossible.
+                _ => self.waiting.push_back(Happening::Quiet),
+            }
+        }
+    }
+
+    fn hand_out_messages(&self) {
+        let mut message = MSG::default();
+        // SAFETY: `message` is valid for writing and then holds a message.
+        unsafe {
+            while PeekMessageW(&raw mut message, None, 0, 0, PM_REMOVE).as_bool() {
+                DispatchMessageW(&raw const message);
+            }
+        }
+    }
+}
+
+impl Drop for Desktop {
+    fn drop(&mut self) {
+        // SAFETY: undoes what `open` did, once, on the same thread.
+        unsafe {
+            if !self.hook.is_invalid() {
+                either_way(UnhookWinEvent(self.hook));
+            }
+            if UnregisterHotKey(Some(self.window), 1).is_err()
+                || WTSUnRegisterSessionNotification(self.window).is_err()
+                || DestroyWindow(self.window).is_err()
+            {
+                // All of it goes away with the program.
+            }
+        }
+    }
+}
+
+/// # Safety
+/// Only for Windows to call.
+unsafe extern "system" fn front_changed(_: HWINEVENTHOOK, _: u32, _: HWND, _: i32, _: i32, _: u32, _: u32) {
+    note(Happening::OtherWindow);
+}
+
+/// # Safety
+/// Only for Windows to call.
+unsafe extern "system" fn hear(window: HWND, message: u32, about: WPARAM, more: LPARAM) -> LRESULT {
+    match message {
+        WM_HOTKEY => note(Happening::OffKeys),
+        tray::CLICKED => {
+            if matches!(more.0 as u32, WM_LBUTTONUP | WM_RBUTTONUP | WM_CONTEXTMENU) {
+                note(Happening::IconClicked);
+            }
+        }
+        WM_WTSSESSION_CHANGE => match about.0 as u32 {
+            WTS_SESSION_LOCK => away(|state| state.0 = true),
+            WTS_SESSION_UNLOCK => away(|state| state.0 = false),
+            _ => {}
+        },
+        WM_POWERBROADCAST => {
+            match about.0 as u32 {
+                PBT_APMSUSPEND => away(|state| state.1 = true),
+                PBT_APMRESUMEAUTOMATIC | PBT_APMRESUMESUSPEND => away(|state| state.1 = false),
+                _ => {}
+            }
+            return LRESULT(1);
+        }
+        WM_CLOSE => note(Happening::Close),
+        WM_ENDSESSION if about.0 != 0 => note(Happening::Close),
+        new if TASKBAR_IS_NEW.with(|m| *m == new) => ICON_LOST.with_borrow_mut(|lost| *lost = true),
+        // SAFETY: passed on as it came.
+        _ => return unsafe { DefWindowProcW(window, message, about, more) },
+    }
+    LRESULT(0)
+}

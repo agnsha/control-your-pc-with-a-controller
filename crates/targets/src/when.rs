@@ -1,0 +1,99 @@
+//! When to look at the screen again.
+
+use model::tuning::looking as tune;
+
+/// Decides when it is time for a new look, from what the person does.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct When {
+    due_us: Option<u64>,
+    looked_us: u64,
+    used_us: u64,
+}
+
+impl When {
+    /// The screen changed or is about to: a click, a key, another window.
+    pub fn changed(&mut self, now_us: u64) {
+        self.due_us = Some(now_us + tune::AFTER_CHANGE_US);
+    }
+
+    /// The page is moving. Looking waits until it stops.
+    pub fn scrolled(&mut self, now_us: u64) {
+        self.due_us = Some(now_us + tune::AFTER_SCROLL_US);
+    }
+
+    /// The controller is in somebody's hands.
+    pub fn used(&mut self, now_us: u64) {
+        if now_us.saturating_sub(self.used_us) > tune::RESTS_AFTER_US {
+            // Back after a break: whatever is known is old.
+            self.due_us = Some(now_us);
+        }
+        self.used_us = now_us;
+    }
+
+    /// Is it time? Says yes once.
+    pub fn due(&mut self, now_us: u64) -> bool {
+        let in_use = now_us.saturating_sub(self.used_us) <= tune::RESTS_AFTER_US;
+        let due = self.due_us.map_or_else(
+            || in_use && now_us.saturating_sub(self.looked_us) >= tune::EVERY_US,
+            |due| now_us >= due,
+        );
+        if due {
+            self.due_us = None;
+            self.looked_us = now_us;
+        }
+        due
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const S: u64 = 1_000_000;
+
+    /// Milliseconds at which it looked, checked every ten.
+    fn looks(when: &mut When, from_us: u64, to_us: u64, using: bool) -> Vec<u64> {
+        (from_us / 10_000..to_us / 10_000)
+            .map(|t| t * 10_000)
+            .filter(|t| {
+                if using {
+                    when.used(*t);
+                }
+                when.due(*t)
+            })
+            .map(|t| t / 1_000)
+            .collect()
+    }
+
+    #[test]
+    fn it_looks_now_and_then_while_in_use_and_rests_afterwards() {
+        let mut when = When::default();
+        let busy = looks(&mut when, 10 * S, 14 * S, true);
+        assert_eq!(busy.first(), Some(&10_000), "at once after a break");
+        assert!((5..=7).contains(&busy.len()), "{busy:?}");
+        assert!(looks(&mut when, 18 * S, 60 * S, false).is_empty());
+    }
+
+    #[test]
+    fn a_click_brings_a_look_soon_after() {
+        let mut when = When::default();
+        looks(&mut when, 10 * S, 11 * S, true);
+        when.changed(11 * S);
+        assert_eq!(looks(&mut when, 11 * S, 11 * S + S / 2, true), [11_120]);
+    }
+
+    #[test]
+    fn while_a_page_scrolls_it_waits() {
+        let mut when = When::default();
+        looks(&mut when, 10 * S, 11 * S, true);
+        let during: usize = (0..200)
+            .map(|i| 11 * S + i * 10_000)
+            .filter(|t| {
+                when.scrolled(*t);
+                when.due(*t)
+            })
+            .count();
+        assert_eq!(during, 0);
+        assert_eq!(looks(&mut when, 13 * S, 13 * S + S / 2, true).len(), 1);
+    }
+}

@@ -2,8 +2,8 @@
 #![allow(unsafe_code)]
 
 use crate::collect::{Change, Collector, Side};
-use model::tuning::reading as tune;
-use model::{Button, Link, PadAbilities, PadEvent, PadFamily, PadId, PadInfo, Vec2, Vec3};
+use model::tuning::{feeling, reading as tune};
+use model::{Button, Feel, Link, PadAbilities, PadEvent, PadFamily, PadId, PadInfo, Vec2, Vec3};
 use sdl3_sys::everything::*;
 use std::collections::BTreeMap;
 use std::ffi::{CStr, c_char};
@@ -83,6 +83,23 @@ impl Reader {
         self.collector.tick(self.now_us(), out);
     }
 
+    /// Lets the person feel or see something on this controller. Does nothing
+    /// when it can't, as with a pad that has no light.
+    pub fn feel(&self, id: PadId, feel: Feel) {
+        let Some(pad) = self.open.get(&id) else { return };
+        // SAFETY: every pad in the list is open. The answer only says whether
+        // the pad has motors or a light.
+        unsafe {
+            match feel {
+                Feel::Tick => SDL_RumbleGamepad(*pad, 0, feeling::TICK_FAST, feeling::TICK_MS),
+                Feel::Buzz => {
+                    SDL_RumbleGamepad(*pad, feeling::BUZZ_SLOW, feeling::BUZZ_FAST, feeling::BUZZ_MS)
+                }
+                Feel::Light(red, green, blue) => SDL_SetGamepadLED(*pad, red, green, blue),
+            }
+        };
+    }
+
     fn take_in(&mut self, event: &SDL_Event, out: &mut Vec<PadEvent>) {
         // SAFETY: every variant starts with its type, and SDL fills in the
         // variant that belongs to the type; each arm reads only that one.
@@ -134,6 +151,14 @@ impl Reader {
                         _ => return,
                     };
                     self.change(e.which, change, us(e.timestamp), out);
+                }
+                SDL_EVENT_JOYSTICK_BATTERY_UPDATED => {
+                    let e = event.jbattery;
+                    let pad = PadId(e.which.0);
+                    if let (true, Ok(percent)) = (self.open.contains_key(&pad), u8::try_from(e.percent)) {
+                        let charging = matches!(e.state, SDL_POWERSTATE_CHARGING | SDL_POWERSTATE_CHARGED);
+                        out.push(PadEvent::Battery { pad, percent, charging });
+                    }
                 }
                 SDL_EVENT_GAMEPAD_UPDATE_COMPLETE => {
                     let e = event.gdevice;

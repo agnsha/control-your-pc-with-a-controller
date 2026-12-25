@@ -105,6 +105,8 @@ fn raw_key(code: VIRTUAL_KEY, place: u16, flags: KEYBD_EVENT_FLAGS) -> INPUT {
     INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki } }
 }
 
+/// The two halves of a click, for mouse buttons.
+#[allow(clippy::wildcard_enum_match_arm)] // All others are on the keyboard.
 fn button(key: PcKey) -> Option<(MOUSE_EVENT_FLAGS, MOUSE_EVENT_FLAGS)> {
     match key {
         PcKey::MouseLeft => Some((MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP)),

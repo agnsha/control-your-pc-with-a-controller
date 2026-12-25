@@ -178,6 +178,8 @@ impl Flow {
         match input {
             Input::Pad(PadEvent::Connected(info)) => self.connected(info),
             Input::Pad(PadEvent::Lost(id)) => self.lost(id),
+            // Rounds are short, so the battery is no topic here.
+            Input::Pad(PadEvent::Battery { .. }) => {}
             Input::Pad(PadEvent::Trouble(what)) => self.notice = Some(what),
             Input::Pad(PadEvent::Record(record)) => self.reading(&record),
             Input::Guess(guess) => {

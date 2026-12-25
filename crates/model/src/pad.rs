@@ -243,6 +243,15 @@ pub enum PadEvent {
     Lost(PadId),
     /// A new reading.
     Record(PadRecord),
+    /// How full the battery is.
+    Battery {
+        /// Whose battery.
+        pad: PadId,
+        /// 0 to 100.
+        percent: u8,
+        /// Being filled up, or full on the cable.
+        charging: bool,
+    },
     /// Something the reader could not do, in words for the screen.
     Trouble(String),
 }

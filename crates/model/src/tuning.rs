@@ -333,3 +333,44 @@ pub mod guarding {
     /// started again.
     pub const RAN_WELL_S: u64 = 60;
 }
+
+/// Looking for things to point at.
+pub mod looking {
+    /// Microseconds after a click, or another window coming to the front,
+    /// before looking again. Menus and pages need a moment to appear.
+    pub const AFTER_CHANGE_US: u64 = 120_000;
+    /// Microseconds after the last bit of scrolling.
+    pub const AFTER_SCROLL_US: u64 = 150_000;
+    /// Microseconds between looks while the controller is in use, for things
+    /// that change by themselves.
+    pub const EVERY_US: u64 = 700_000;
+    /// Microseconds without a touch after which looking stops.
+    pub const RESTS_AFTER_US: u64 = 3_000_000;
+    /// After a look that took this long, the pause is at least twice as long,
+    /// so looking never takes more than a third of one processor.
+    pub const PAUSE_SHARE: u32 = 2;
+    /// Windows looked into at most, from the front to the back.
+    pub const WINDOWS: usize = 6;
+    /// Milliseconds. No new window is started on after this.
+    pub const LONGEST_MS: u64 = 600;
+    /// Milliseconds a program may take to answer. Slower ones are skipped.
+    pub const ANSWER_MS: u32 = 1_200;
+    /// Pixels. Smaller things are decoration or damaged.
+    pub const SMALLEST: f32 = 5.0;
+    /// Things kept at most.
+    pub const MOST: usize = 3_000;
+}
+
+/// What the person feels in the hands.
+pub mod feeling {
+    /// Strength of a tick on the small, fast motor; 65535 is the most.
+    pub const TICK_FAST: u16 = 0x5000;
+    /// Milliseconds a tick lasts. Shorter ones end before the motor turns.
+    pub const TICK_MS: u32 = 24;
+    /// Strength of a buzz on the large, slow motor.
+    pub const BUZZ_SLOW: u16 = 0x7000;
+    /// Strength of a buzz on the small motor.
+    pub const BUZZ_FAST: u16 = 0x3000;
+    /// Milliseconds a buzz lasts.
+    pub const BUZZ_MS: u32 = 140;
+}

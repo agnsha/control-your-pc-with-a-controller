@@ -22,6 +22,8 @@ screen = { path = "crates/screen" }
 support = { path = "crates/support" }
 sender = { path = "crates/sender" }
 guard = { path = "crates/guard" }
+desktop = { path = "crates/desktop" }
+targets = { path = "crates/targets" }
 pretend = { path = "crates/pretend" }
 
 # Reads every common controller, gyro included (zlib licence). Built into the

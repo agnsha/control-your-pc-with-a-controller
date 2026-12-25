@@ -2,10 +2,29 @@
 //! controller library, read by the real reader.
 #![allow(unsafe_code)]
 
-use model::{Button, PadEvent, PadFamily, PadRecord, Vec2};
+use model::{Button, Feel, PadEvent, PadFamily, PadRecord, Vec2};
 use reader::Reader;
 use sdl3_sys::everything::*;
+use std::ffi::c_void;
 use std::ptr;
+use std::sync::Mutex;
+
+/// What the pretend motors and light were told.
+static FELT: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// # Safety
+/// Only for SDL to call.
+unsafe extern "C" fn rumble(_: *mut c_void, slow: u16, fast: u16) -> bool {
+    FELT.lock().unwrap().push(format!("slow {} fast {}", slow > 0, fast > 0));
+    true
+}
+
+/// # Safety
+/// Only for SDL to call.
+unsafe extern "C" fn light(_: *mut c_void, red: u8, green: u8, blue: u8) -> bool {
+    FELT.lock().unwrap().push(format!("light {red} {green} {blue}"));
+    true
+}
 
 struct Virtual {
     id: SDL_JoystickID,
@@ -30,6 +49,8 @@ impl Virtual {
             touchpads: if with_motion { &raw const fingers } else { ptr::null() },
             nsensors: extras * 2,
             sensors: if with_motion { sensors.as_ptr() } else { ptr::null() },
+            Rumble: Some(rumble),
+            SetLED: Some(light),
             ..Default::default()
         };
         // SAFETY: the description lives until the call returns; SDL copies it.
@@ -123,6 +144,29 @@ fn pads_are_found_read_and_lost() {
     assert_eq!(now.right_trigger, 1.0);
     assert!(now.buttons.has(Button::Bottom));
     assert_eq!(now.touches[0].unwrap().at, Vec2::new(0.25, 0.75));
+
+    let id = model::PadId(sony.id.0);
+    assert!(info.abilities.rumble && info.abilities.light, "{info:?}");
+    FELT.lock().unwrap().clear();
+    reader.feel(id, Feel::Tick);
+    reader.feel(id, Feel::Light(1, 2, 3));
+    reader.feel(model::PadId(99), Feel::Buzz);
+    listen(&mut reader, 60);
+    let felt = std::mem::take(&mut *FELT.lock().unwrap());
+    assert_eq!(felt, ["slow false fast true", "light 1 2 3", "slow false fast false"], "and it stops by itself");
+
+    let mut news = SDL_Event::default();
+    news.jbattery = SDL_JoyBatteryEvent {
+        r#type: SDL_EVENT_JOYSTICK_BATTERY_UPDATED.into(),
+        which: sony.id,
+        state: SDL_POWERSTATE_ON_BATTERY,
+        percent: 15,
+        ..Default::default()
+    };
+    // SAFETY: a complete event, which SDL copies.
+    assert!(unsafe { SDL_PushEvent(&raw mut news) });
+    let events = listen(&mut reader, 5);
+    assert!(events.contains(&PadEvent::Battery { pad: id, percent: 15, charging: false }), "{events:?}");
 
     let xbox = Virtual::plug_in(0x045e, 0x0b13, false);
     let events = listen(&mut reader, 5);
