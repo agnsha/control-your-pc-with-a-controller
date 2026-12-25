@@ -479,7 +479,8 @@ fn it_looks_for_buttons_only_while_somebody_can_use_them() {
         }
         count.0.load(std::sync::atomic::Ordering::SeqCst) - before
     };
-    assert!(looks(&mut rig, &|s| s.sticks(Vec2::ZERO, Vec2::new(0.5, 0.0)).wait_ms(800)) >= 5);
+    // Fewer and fewer of them, as this screen never has anything new.
+    assert!(looks(&mut rig, &|s| s.sticks(Vec2::ZERO, Vec2::new(0.5, 0.0)).wait_ms(800)) >= 3);
     rig.play(|s| s.sticks(Vec2::ZERO, Vec2::ZERO).wait_ms(5_000));
     // The last one may still be under way.
     std::thread::sleep(std::time::Duration::from_millis(100));
