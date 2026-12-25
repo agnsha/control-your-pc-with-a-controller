@@ -182,4 +182,14 @@ mod tests {
         assert_eq!(judge(Ending::Gone, None, true, short), Next::GiveUp);
         assert_eq!(judge(Ending::Hangs, Some(1), true, long), Next::StartAgain);
     }
+
+    #[test]
+    fn a_fresh_start_that_was_asked_for_is_no_crash() {
+        let quick = Duration::from_secs(1);
+        for restarted in [false, true] {
+            assert_eq!(judge(Ending::Gone, Some(FRESH), restarted, quick), Next::StartFresh);
+        }
+        // Whatever it said before it hung.
+        assert_eq!(judge(Ending::Hangs, Some(FRESH), true, quick), Next::GiveUp);
+    }
 }

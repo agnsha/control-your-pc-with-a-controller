@@ -17,6 +17,8 @@ pub struct Files {
     folder: PathBuf,
     settings_from: Option<SystemTime>,
     last_good: Choices,
+    /// The settings file is no text.
+    unreadable: bool,
 }
 
 impl Files {
@@ -29,7 +31,7 @@ impl Files {
     }
 
     fn at(folder: PathBuf) -> Self {
-        let files = Self { folder, settings_from: None, last_good: Choices::default() };
+        let files = Self { folder, settings_from: None, last_good: Choices::default(), unreadable: false };
         // The list is written every time, so it always fits this version.
         let mut texts = vec![(files.buttons(), BUTTONS.replace('\n', "\r\n"))];
         if !files.settings().exists() {
@@ -121,7 +123,9 @@ impl Files {
             self.settings_from = None;
             return None;
         };
-        let Some(text) = as_text(&bytes) else {
+        let text = as_text(&bytes);
+        self.unreadable = text.is_none();
+        let Some(text) = text else {
             return Some((self.last_good.clone(), Some(Trouble::SettingsUnreadable)));
         };
         let (settings, wrong) = Choices::from_text(&text, &self.last_good);
@@ -129,21 +133,15 @@ impl Files {
         Some((settings, (!wrong.is_empty()).then_some(Trouble::SettingsLine)))
     }
 
-    /// Puts a file that is no text aside, and writes a new one.
-    ///
-    /// # Errors
-    /// If the file can't be written.
-    pub fn renew_settings(&mut self, settings: &Choices) -> io::Result<()> {
-        put_aside(&self.settings());
-        self.keep_settings(settings)
-    }
-
-    /// Writes changed settings.
+    /// Writes changed settings. A file that is no text is put aside first.
     ///
     /// # Errors
     /// If the file can't be written.
     pub fn keep_settings(&mut self, settings: &Choices) -> io::Result<()> {
         self.last_good.clone_from(settings);
+        if std::mem::take(&mut self.unreadable) {
+            put_aside(&self.settings());
+        }
         support::replace_file(&self.settings(), &settings.to_text())?;
         self.settings_from = fs::metadata(self.settings())?.modified().ok();
         Ok(())
@@ -246,7 +244,7 @@ mod tests {
         let (settings, complaint) = files.new_settings().unwrap();
         assert_eq!(settings.usual.brain.scroll_speed, 4.0, "garbage changes nothing");
         assert_eq!(complaint, Some(Trouble::SettingsUnreadable));
-        files.renew_settings(&settings).unwrap();
+        files.keep_settings(&settings).unwrap();
         assert!(folder.join("settings (damaged).txt").exists(), "nothing of the person's is thrown away");
         assert_eq!(files.new_settings(), None);
         write(b"rumble = maybe", 15);

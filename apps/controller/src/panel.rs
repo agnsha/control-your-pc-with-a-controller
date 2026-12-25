@@ -3,6 +3,7 @@
 
 use crate::session::Show;
 use crate::settings::{Choices, SPEEDS};
+use crate::troubles::STEAM;
 use brain::{Does, Layout, Mode, OffReason, WHEEL};
 use model::{Button, Link};
 use screen::{ButtonNames, Facts, Learned, Notice, ReadyMade, Shown, Slide, Switch, Want, WayOut};
@@ -195,6 +196,12 @@ pub fn apply(want: Want, choices: &mut Choices, around: &mut Around) -> Option<W
         Want::HoldStill => return Some(Wanted::HoldStill),
         Want::File => return Some(Wanted::WayOut(WayOut::File)),
         Want::WayOut(way) => return Some(Wanted::WayOut(way)),
+        Want::PutAway(code) => {
+            if code != STEAM {
+                return None;
+            }
+            choices.usual.steam_known = true;
+        }
         Want::GuideSeen => choices.usual.guide_seen = true,
     }
     Some(Wanted::Choices(true))
@@ -355,6 +362,15 @@ mod tests {
         let calm = [Switch::LockOn, Switch::Frame, Switch::Light, Switch::Rumble, Switch::Games];
         assert_eq!(shown.switches, calm);
         assert!(shown.first_time);
+    }
+
+    #[test]
+    fn only_the_word_about_steam_is_put_away_for_good() {
+        let mut choices = Choices::default();
+        assert_eq!(apply(Want::PutAway("crashed"), &mut choices, &mut Around::default()), None);
+        assert_eq!(choices, Choices::default());
+        let wanted = apply(Want::PutAway(STEAM), &mut choices, &mut Around::default());
+        assert_eq!((wanted, choices.usual.steam_known), (Some(Wanted::Choices(true)), true));
     }
 
     #[test]

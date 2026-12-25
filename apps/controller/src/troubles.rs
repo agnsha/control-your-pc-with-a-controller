@@ -5,6 +5,9 @@
 
 use screen::{Notice, WayOut};
 
+/// The code of [`Trouble::Steam`], which is told only until it is put away.
+pub const STEAM: &str = "steam";
+
 /// Something that stays wrong until somebody does something about it. It is
 /// shown in the window, and as a short sign when it begins.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -13,6 +16,8 @@ pub enum Trouble {
     NoReader,
     /// Another program uses the controller too.
     Meddler(&'static str, &'static str),
+    /// Steam runs. It takes controllers only when somebody has set it up so.
+    Steam,
     /// Windows does not tell what is on the screen.
     NoTargets,
     /// A line in the settings file.
@@ -43,7 +48,7 @@ pub enum Trouble {
 
 impl Trouble {
     /// The worst first.
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 16] = [
         Self::NoReader,
         Self::Meddler("DS4Windows is running", "Please close it, or the controller works twice."),
         Self::NoTargets,
@@ -55,6 +60,7 @@ impl Trouble {
         Self::Crashed,
         Self::AutoStart,
         Self::OffKeys,
+        Self::Steam,
         Self::SpeechTooOld,
         Self::SpeechMicrophone,
         Self::SpeechPermission,
@@ -72,6 +78,12 @@ impl Trouble {
                 Some(("Start again", WayOut::Again)),
             ),
             Self::Meddler(title, says) => ("meddler", title, says, None),
+            Self::Steam => (
+                STEAM,
+                "Steam is running",
+                "If the pointer moves twice, quit Steam or switch off Steam Input.",
+                None,
+            ),
             Self::NoTargets => (
                 "no targets",
                 "Jumping doesn't work right now",
@@ -161,14 +173,18 @@ impl Trouble {
         format!("{title}. {says}")
     }
 
-    /// Does the person have to know it even when the window is closed?
     /// Speaking says it itself when somebody tries to.
-    #[must_use]
-    pub const fn is_urgent(self) -> bool {
-        !matches!(
+    const fn is_about_speaking(self) -> bool {
+        matches!(
             self,
             Self::SpeechTooOld | Self::SpeechMicrophone | Self::SpeechPermission | Self::SpeechOnline
         )
+    }
+
+    /// Does the person have to know it even when the window is closed?
+    #[must_use]
+    pub const fn is_urgent(self) -> bool {
+        !self.is_about_speaking() && !matches!(self, Self::Steam)
     }
 }
 
@@ -195,7 +211,7 @@ impl Troubles {
     /// has no microphone and is fine without.
     #[must_use]
     pub fn notices(&self) -> Vec<Notice> {
-        self.0.iter().filter(|t| t.is_urgent()).map(|t| t.notice()).collect()
+        self.0.iter().filter(|t| !t.is_about_speaking()).map(|t| t.notice()).collect()
     }
 }
 
@@ -259,7 +275,7 @@ mod tests {
     fn the_worst_comes_first_and_each_only_once() {
         let mut now = Troubles::default();
         assert!(now.set(Trouble::OffKeys, true));
-        assert!(now.set(Trouble::Meddler("Steam is running", "Close it."), true));
+        assert!(now.set(Trouble::Meddler("DS4Windows is running", "Close it."), true));
         assert!(
             !now.set(Trouble::Meddler("reWASD is running", "Close it."), true),
             "the same kind is no news"

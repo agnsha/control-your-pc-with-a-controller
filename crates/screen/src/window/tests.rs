@@ -97,7 +97,7 @@ impl Person {
             Want::Look(look) => facts.look = look,
             Want::Forget => facts.learned = Learned::default(),
             Want::GuideSeen => facts.first_time = false,
-            Want::ReadyMade(_) | Want::HoldStill | Want::File | Want::WayOut(_) => {}
+            Want::PutAway(_) | Want::ReadyMade(_) | Want::HoldStill | Want::File | Want::WayOut(_) => {}
         }
     }
 

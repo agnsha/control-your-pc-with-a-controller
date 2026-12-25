@@ -32,6 +32,8 @@ pub struct Settings {
     pub calm: bool,
     /// The guide of the first start was seen.
     pub guide_seen: bool,
+    /// The person knows that Steam reads controllers too.
+    pub steam_known: bool,
 }
 
 impl Default for Settings {
@@ -48,6 +50,7 @@ impl Default for Settings {
             look: Look::Auto,
             calm: false,
             guide_seen: false,
+            steam_known: false,
         }
     }
 }
@@ -232,6 +235,7 @@ impl Choices {
             format!("look = {}", look_name(all.look)),
             format!("less movement = {}", on(all.calm)),
             format!("guide seen = {}", on(all.guide_seen)),
+            format!("knows about steam = {}", on(all.steam_known)),
             String::new(),
             "What the buttons do. Any of these:".to_owned(),
         ];
@@ -333,6 +337,7 @@ impl Settings {
             "look" => self.look = LOOKS.into_iter().find(|l| look_name(*l) == value)?,
             "less movement" => self.calm = switch(value)?,
             "guide seen" => self.guide_seen = switch(value)?,
+            "knows about steam" => self.steam_known = switch(value)?,
             "made for version" => number(value, 1.0..=1_000.0).map(drop)?,
             "magnet" => self.brain.magnet = number(value, PERCENT)? / 100.0,
             "jump distance" => self.brain.reach = number(value, SPEEDS)?,
@@ -409,6 +414,7 @@ mod tests {
             look: Look::Dark,
             calm: true,
             guide_seen: true,
+            steam_known: true,
         };
         let mut choices = Choices { usual, programs: BTreeMap::new() };
         choices.set_button(Some("chrome.exe"), Button::Top, Does::Refresh);

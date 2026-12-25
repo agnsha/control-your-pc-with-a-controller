@@ -12,7 +12,7 @@ mod voice;
 mod windows;
 
 pub use games::{is_game, is_video};
-pub use meddlers::meddler;
+pub use meddlers::{is_steam_there, meddler};
 pub use voice::{Hears, Listening, Missing, missing};
 #[cfg(windows)]
 pub use windows::*;

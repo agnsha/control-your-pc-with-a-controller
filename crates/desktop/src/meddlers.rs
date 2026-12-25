@@ -1,11 +1,10 @@
 /// Programs that also read controllers, by the name of their file, with what
 /// to do about them.
-const MEDDLERS: [(&str, &str, &str); 5] = [
+const MEDDLERS: [(&str, &str, &str); 4] = [
     ("ds4windows.exe", "DS4Windows is running", TWICE),
     ("rewasd.exe", "reWASD is running", TWICE),
     ("betterjoyforcemu.exe", "BetterJoy is running", TWICE),
     ("joyshockmapper.exe", "JoyShockMapper is running", TWICE),
-    ("steam.exe", "Steam is running", "If the pointer moves twice, quit Steam or switch off Steam Input."),
 ];
 
 const TWICE: &str = "Please close it, or the controller works twice.";
@@ -21,6 +20,13 @@ pub fn meddler<'a>(running: impl IntoIterator<Item = &'a str>) -> Option<(&'stat
         .map(|(_, title, says)| (title, says))
 }
 
+/// Steam reads controllers as well, but only some people have it take them on
+/// the desktop too.
+#[must_use]
+pub fn is_steam_there<'a>(running: impl IntoIterator<Item = &'a str>) -> bool {
+    running.into_iter().any(|file| file.eq_ignore_ascii_case("steam.exe"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -28,7 +34,8 @@ mod tests {
     #[test]
     fn the_program_that_gets_in_the_way_most_is_named() {
         assert_eq!(meddler(["explorer.exe", "notsteam.exe"]), None);
-        assert!(meddler(["explorer.exe", "Steam.exe"]).unwrap().0.starts_with("Steam"));
+        assert!(is_steam_there(["explorer.exe", "Steam.exe"]) && !is_steam_there(["notsteam.exe"]));
+        assert_eq!(meddler(["Steam.exe"]), None);
         assert!(meddler(["steam.exe", "DS4Windows.exe"]).unwrap().0.starts_with("DS4Windows"));
     }
 }

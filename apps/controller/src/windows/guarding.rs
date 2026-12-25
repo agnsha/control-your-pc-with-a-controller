@@ -8,7 +8,7 @@ use std::time::Instant;
 
 /// Runs the app as a second process and stays until it ends.
 pub fn run(words: &[OsString]) -> Result<(), Box<dyn Error>> {
-    let Ok(_only_one) = desktop::OnlyOne::claim("ControllerAppIsRunning") else {
+    let Ok(only_one) = desktop::OnlyOne::claim("ControllerAppIsRunning") else {
         // Starting it once more means that the person looks for it.
         if desktop::show_the_other() {
             return Ok(());
@@ -38,6 +38,9 @@ pub fn run(words: &[OsString]) -> Result<(), Box<dyn Error>> {
             Next::StartAgain => restarted = true,
             Next::StartFresh => restarted = false,
             Next::GiveUp => {
+                // Whoever starts it again while this message is still open
+                // means it.
+                drop(only_one);
                 desktop::say(
                     NAME,
                     "The app stopped working twice, so it was not started again.\n\n\

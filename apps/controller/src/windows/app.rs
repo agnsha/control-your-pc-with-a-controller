@@ -138,10 +138,13 @@ pub fn run(words: &[OsString]) -> Result<(), Box<dyn Error>> {
         speaking: Speaking::default(),
         listens: None,
         said_where: false,
+        shows: with_window,
         fresh: false,
     };
     let running = desktop::running_programs();
-    let meddler = desktop::meddler(running.iter().map(String::as_str));
+    let running = || running.iter().map(String::as_str);
+    let meddler = desktop::meddler(running());
+    app.trouble(Trouble::Steam, desktop::is_steam_there(running()) && !app.choices.usual.steam_known);
     app.trouble(Trouble::Crashed, has(AGAIN));
     app.trouble(Trouble::OffKeys, !off_keys);
     for wrong in [wrong_settings, damaged, meddler.map(|(title, says)| Trouble::Meddler(title, says))]
@@ -241,6 +244,8 @@ struct App {
     listens: Option<bool>,
     /// The person knows where the app is when its window is closed.
     said_where: bool,
+    /// The window is open or about to be, and tells about troubles itself.
+    shows: bool,
     /// The app should end and start again.
     fresh: bool,
 }
@@ -359,7 +364,7 @@ impl App {
     /// tells about what can't wait.
     fn trouble(&mut self, what: Trouble, is: bool) {
         let news = self.troubles.set(what, is);
-        if news && is && what.is_urgent() && !self.panel.is_open() {
+        if news && is && what.is_urgent() && !self.shows {
             self.tell(Told::Say(what.in_words(), Mood::Warning));
         }
     }
@@ -466,8 +471,11 @@ impl App {
     fn keep_choices(&mut self) {
         let failed = self.files.keep_settings(&self.choices).is_err();
         self.trouble(Trouble::SettingsNotSaved, failed);
-        // What was wrong in the file is overwritten.
-        self.trouble(Trouble::SettingsLine, false);
+        if !failed {
+            // What was wrong in the file is overwritten.
+            self.trouble(Trouble::SettingsLine, false);
+            self.trouble(Trouble::SettingsUnreadable, false);
+        }
     }
 
     fn open_panel(&mut self) -> bool {
@@ -475,18 +483,25 @@ impl App {
         if let Some(place) = place {
             self.panel.open(place);
         }
+        self.shows = self.panel.is_open();
         self.tell(Told::Window(self.panel.is_open()))
     }
 
     fn answer_panel(&mut self, used: Used) -> bool {
         if self.panel.take(used) {
+            self.shows = false;
             if !std::mem::replace(&mut self.said_where, true) {
                 let text = "Still running. Its icon is near the clock.";
                 self.tell(Told::Say(text.into(), Mood::Moving));
             }
             return self.tell(Told::Window(false));
         }
-        if used == Used::Placed { self.tell(Told::Window(self.panel.is_open())) } else { true }
+        if used != Used::Placed {
+            return true;
+        }
+        // Also when it was made small or came back.
+        self.shows = self.panel.is_open();
+        self.tell(Told::Window(self.shows))
     }
 
     fn grant(&mut self, want: Want) {
@@ -522,11 +537,7 @@ impl App {
             WayOut::Microphone => desktop::open_settings(SettingsPage::Microphone),
             WayOut::File => desktop::open_file(&self.files.settings()),
             WayOut::Folder => desktop::open_file(self.files.folder()),
-            WayOut::UsualSettings => {
-                let failed = self.files.renew_settings(&self.choices).is_err();
-                self.trouble(Trouble::SettingsNotSaved, failed);
-                self.trouble(Trouble::SettingsUnreadable, failed);
-            }
+            WayOut::UsualSettings => self.keep_choices(),
             WayOut::Again => self.fresh = true,
         }
     }

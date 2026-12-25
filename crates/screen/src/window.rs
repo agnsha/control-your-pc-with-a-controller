@@ -306,7 +306,10 @@ impl Window {
         });
         match out {
             Some(Some(way)) => self.wants.push(Want::WayOut(way)),
-            Some(None) => self.put_away.push(notice.code),
+            Some(None) => {
+                self.put_away.push(notice.code);
+                self.wants.push(Want::PutAway(notice.code));
+            }
             None => {}
         }
     }

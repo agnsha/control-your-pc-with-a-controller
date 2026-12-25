@@ -11,7 +11,8 @@ At the foot of every page, with a cross to put it away. What is wrong with speak
 | What happens | What the app does | What it says | Way back |
 | --- | --- | --- | --- |
 | The part that reads controllers does not start | Goes on without a controller | Controllers can't be read | Start again |
-| DS4Windows, Steam, reWASD, BetterJoy or JoyShockMapper runs | Works, but names the program | "… is running" | Close that program |
+| DS4Windows, reWASD, BetterJoy or JoyShockMapper runs | Works, but names the program | "… is running" | Close that program |
+| Steam runs | Works; Steam takes controllers only when set up so. Told until it is put away once | Steam is running | |
 | Windows doesn't describe the screen | Steers, clicks and scrolls without jumps | Jumping doesn't work right now | Start again |
 | The settings file is no text | Keeps the settings from before | The settings file can't be read | Write a new one |
 | A line in the settings file is wrong | Uses its last good value | A line in the settings file makes no sense | Open the file |

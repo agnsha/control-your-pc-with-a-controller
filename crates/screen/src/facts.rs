@@ -204,6 +204,8 @@ pub enum Want {
     File,
     /// Does something about a notice.
     WayOut(WayOut),
+    /// The notice with this code was read and put away.
+    PutAway(&'static str),
     /// The guide was seen to its end, or left.
     GuideSeen,
 }
