@@ -454,7 +454,11 @@ fn garbage(chance: &mut Chance) -> String {
         "enter",
         "stickiness",
         "jump distance",
-        "habits 1",
+        "habits 3",
+        "\nright ",
+        "\nday ",
+        "your words",
+        "leave out um and uh",
         "\nprogram ",
         "\noften ",
         "\nnext ",
@@ -469,10 +473,24 @@ fn garbage(chance: &mut Chance) -> String {
     (0..chance.below(60)).map(|_| PIECES[chance.below(PIECES.len())]).collect()
 }
 
+const LEARNED: &str = "habits 3
+pushes 0.605 1.128 -0.051 -0.009 -0.055 -0.002 0.520 0.177 0.343 13.5
+right 4.250
+day 20812 319 186
+program a1
+often 1f 3.500
+often 2b 1.000
+not 2b 0.500
+part 7 2.000
+next 0 1f 1.000
+next 1f 2b 2.000
+";
+
 #[test]
 fn damaged_files_and_lines_are_only_refused() {
     let mut chance = Chance::new(3);
     let script = pretend::PadScript::new().wait_ms(40).take();
+    let mut read = 0;
     let good = recorder::write(&script.into_iter().map(recorder::Entry::Reading).collect::<Vec<_>>());
     for _ in 0..3_000 {
         let text = garbage(&mut chance);
@@ -491,10 +509,21 @@ fn damaged_files_and_lines_are_only_refused() {
             assert_eq!(recorder::read(&recorder::write(&entries)).unwrap(), entries);
         }
         assert!(recorder::read(&text).is_err(), "it has no first line");
-        if let Some(habits) = brain::Habits::from_text(&text) {
-            assert_eq!(brain::Habits::from_text(&habits.to_text()), Some(habits));
+        let mut learned = LEARNED.as_bytes().to_vec();
+        for _ in 0..=chance.below(4) {
+            let at = "habits 3".len() + chance.below(learned.len() - "habits 3".len());
+            learned[at] = b" -.0123456789efxz\n#"[chance.below(19)];
+        }
+        for text in [text, String::from_utf8(learned).unwrap()] {
+            if let Some(habits) = brain::Habits::from_text(&text) {
+                read += 1;
+                let kept = habits.to_text();
+                assert!(!kept.contains("inf") && !kept.contains("NaN"), "{text}\n{kept}");
+                assert_eq!(brain::Habits::from_text(&kept).map(|h| h.to_text()), Some(kept));
+            }
         }
     }
+    assert!(read > 300, "only {read} of the learned files could still be read");
     for _ in 0..300 {
         let text = garbage(&mut chance);
         let mut let_go = 0;
