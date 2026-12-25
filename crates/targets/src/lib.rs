@@ -7,6 +7,7 @@
 //! there the stick simply moves the pointer.
 
 mod board;
+mod judge;
 #[cfg(windows)]
 mod look;
 mod own;
@@ -14,6 +15,7 @@ mod sort;
 mod when;
 
 pub use board::{Board, Finder, Look};
+pub use judge::{Can, Control, Thing, usable};
 #[cfg(windows)]
 pub use look::WindowsLook;
 pub use own::OwnWindow;

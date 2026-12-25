@@ -1,0 +1,24 @@
+# File Explorer and Settings, which are not web pages.
+# kind can left top right bottom | what it is
+  around   -               0    0 1200  700 | the window
+! button   invoke+focus 1060    0 1106   32 | Minimize
+! button   invoke+focus 1154    0 1200   32 | Close
+! tab      select+focus    0    0  200   32 | the tab Documents
+! button   invoke+focus  170    6  192   26 | its cross
+! button   invoke+focus   10   40   42   72 | Back
+! edit     focus         200   40  800   72 | the address
+  around   -               0   80  220  700 | folders
+! listitem select+expand+focus 0 90 220 118 | Home
+! listitem select+expand+focus 0 118 220 146 | Desktop
+! around   scroll+focus  230  110 1200  700 | files
+! listitem invoke         230   80  500  108 | the heading Name, sorts
+! listitem select+invoke+focus 230 120 1190 146 | a file
+  text     -             250  122  400  144 | its name
+  edit     read_only     250  122  400  144 | its name again
+  text     -             510  122  620  144 | its date
+! listitem select+invoke+focus 230 146 1190 172 | another file
+! listitem invoke+focus  230  300 1190  360 | a row of Settings
+! button   toggle+focus 1130  316 1174  340 | the switch at its end
+  text     -             250  310  400  330 | its words
+  scrollbar -           1184  110 1200  700 | scroll bar
+  button   invoke       1184  110 1200  126 | its upper arrow

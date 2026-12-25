@@ -1,0 +1,40 @@
+# A shop and search page in Edge: results as a numbered list, filters, tabs,
+# a drop-down list, and boxes that only look like something.
+# kind can left top right bottom | what it is
+! around   scroll+focus    0    0 1366  768 | the page
+! edit     focus         200   20  800   56 | Search
+! button   invoke+focus  808   20  880   56 | Search
+  around   -             200   70  700  100 | tab list
+! tab      select+focus  200   70  280  100 | All
+! tab      select+focus  290   70  380  100 | Pictures
+  text     -             200  110  380  130 | About 1,200 results
+  around   -             200  140  860  640 | results, a list with numbers
+  listitem -             200  140  860  290 | the first result
+! link     invoke+focus  200  140  620  196 | How to tidy a desk
+  text     -             200  140  470  168 | How to tidy a desk
+  text     -             200  172  300  192 | example.org
+  text     -             200  200  840  280 | A page with seven ideas
+  listitem -             200  300  860  450 | the second result
+! link     invoke+focus  200  300  560  356 | Desk ideas
+  image    -             760  300  860  400 | its picture
+  around   invoke        200  460  860  560 | an advert that only listens for clicks
+  text     -             210  470  400  490 | its words
+! around   invoke+focus  200  570  860  630 | a product card made of a plain box
+  text     -             210  580  400  600 | Desk lamp
+  around   invoke+focus  200  640  860  740 | a card with its own buttons
+  text     -             210  650  400  670 | Desk mat
+! button   invoke+focus  700  690  780  730 | Add
+! link     invoke+focus  210  690  300  730 | Details
+  around   -             900  140 1300  400 | filters
+! checkbox toggle+focus  900  150  920  170 | In stock
+  text     -             926  150 1000  170 | In stock
+! radio    select+focus  900  180  920  200 | Any price
+! slider   focus         900  210 1200  230 | Price
+! combo    expand+focus  900  240 1100  272 | Sort by
+  around   -             900  280 1100  400 | list box
+! listitem select        900  280 1100  304 | Best
+! listitem select        900  304 1100  328 | Newest
+  edit     read_only     900  420 1100  450 | an order number, only to read
+! edit     read_only+focus 900 460 1100 490 | a link to copy
+  image    invoke        900  500 1100  600 | a picture that counts clicks
+! image    invoke+focus  900  610 1100  700 | a picture that opens

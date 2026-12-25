@@ -1,0 +1,64 @@
+# A chat page in Chrome or Edge: an answer with a numbered list, a table and
+# some code, a list of chats beside it, and a box to write in below.
+#
+# In the order and with the kinds and abilities that Chromium gives to UI
+# Automation for such a page. `!` marks what a person can click, type into or
+# scroll. The words after `|` are for the reader; the app never sees them.
+# kind can left top right bottom | what it is
+! around   scroll+focus    0    0 1280  900 | the page
+  around   -               0    0  260  900 | navigation
+! button   invoke+focus   16   16  110   48 | New chat
+  around   -              16   64  244  240 | list of chats
+  listitem -              16   64  244  104 | • Plan for the weekend
+! link     invoke+focus   16   64  244  104 | Plan for the weekend
+  text     -              24   72  170   96 | Plan for the weekend
+  listitem -              16  104  244  144 | • Fix the printer
+! link     invoke+focus   16  104  244  144 | Fix the printer
+  text     -              24  112  130  136 | Fix the printer
+! around   scroll+focus  260    0 1280  900 | the conversation
+  text     -             410   30  900   76 | Four steps to a tidy desk
+  text     -             410   92  860  118 | Here is a short plan.
+  around   -             410  134 1130  278 | numbered list, 4 lines
+  listitem -             450  134 1130  170 | 1.
+  text     -             428  138  446  166 | the number 1.
+  text     -             450  138  620  166 | Take everything off.
+  text     -             624  138  990  166 | A clear surface shows...
+  listitem -             450  170 1130  206 | 2.
+  text     -             428  174  446  202 | the number 2.
+  text     -             450  174  650  202 | Sort it into three piles.
+  listitem -             450  206 1130  242 | 3.
+  text     -             428  210  446  238 | the number 3.
+  text     -             450  210  590  238 | Wipe the desk.
+  listitem -             450  242 1130  278 | 4.
+  text     -             428  246  446  274 | the number 4.
+  text     -             450  246  760  274 | Put back only what you use
+  text     -             410  294  560  318 | More about this is in
+! link     invoke+focus  564  294  650  318 | these notes
+  text     -             564  294  650  318 | these notes
+  around   -             410  334 1130  406 | list with dots
+  listitem -             450  334 1130  370 | • Plain point one
+  text     -             430  338  440  366 | the dot
+  listitem -             450  370 1130  406 | • Plain point two
+! link     invoke+focus  610  374  660  402 | a link in it
+  around   -             410  420 1130  540 | table
+  around   -             410  420 1130  460 | its first row
+  listitem -             410  420  700  460 | the cell Pile
+  text     -             420  428  460  452 | Pile
+  listitem -             410  460  700  500 | the cell Keep
+  text     -             420  468  460  492 | Keep
+  around   -             410  556 1130  616 | code
+  text     -             422  564  560  588 | desk.clear()
+  image    -             410  630  610  730 | a picture
+! button   expand+focus  410  744 1130  770 | Sources, opens
+  text     -             428  744  490  770 | Sources
+! button   invoke+focus  410  784 1130  846 | a card that opens a file
+  text     -             422  796  590  820 | Tidy desk checklist
+! button   invoke+focus  410  854  442  886 | Copy
+  image    -             418  862  434  878 | its icon
+! button   toggle+focus  450  854  482  886 | Good
+! button   toggle+focus  490  854  522  886 | Bad
+! edit     focus         580  846 1100  890 | Write a message
+! button   invoke+focus 1108  846 1140  890 | Send
+  scrollbar -           1264    0 1280  900 | scroll bar
+  button   invoke       1264    0 1280   16 | its upper arrow
+  button   invoke       1264  884 1280  900 | its lower arrow

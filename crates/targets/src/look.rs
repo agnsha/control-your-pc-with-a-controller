@@ -2,10 +2,11 @@
 #![allow(unsafe_code, non_upper_case_globals)] // Windows' own names.
 
 use crate::board::Look;
+use crate::judge::{Can, Control, Thing, usable};
 use crate::own::OwnWindow;
 use crate::sort::{Found, Frame, tidy, worth_looking};
 use model::tuning::looking as tune;
-use model::{Area, Target, TargetKind};
+use model::{Area, Target};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{HWND, LPARAM, RECT};
@@ -32,24 +33,48 @@ pub struct WindowsLook {
     trouble: Option<Error>,
 }
 
-/// Kinds of things that do something when clicked.
-const CLICKED: [UIA_CONTROLTYPE_ID; 15] = [
-    UIA_ButtonControlTypeId,
-    UIA_CheckBoxControlTypeId,
-    UIA_ComboBoxControlTypeId,
-    UIA_HyperlinkControlTypeId,
-    UIA_ListItemControlTypeId,
-    UIA_MenuItemControlTypeId,
-    UIA_RadioButtonControlTypeId,
-    UIA_SplitButtonControlTypeId,
-    UIA_TabItemControlTypeId,
-    UIA_TreeItemControlTypeId,
-    UIA_DataItemControlTypeId,
-    UIA_HeaderItemControlTypeId,
-    UIA_SliderControlTypeId,
-    UIA_SpinnerControlTypeId,
-    UIA_ThumbControlTypeId,
+/// Kinds that the app can use, and what they are for it.
+const KINDS: [(UIA_CONTROLTYPE_ID, Control); 21] = [
+    (UIA_ButtonControlTypeId, Control::Button),
+    (UIA_SplitButtonControlTypeId, Control::Button),
+    (UIA_CheckBoxControlTypeId, Control::CheckBox),
+    (UIA_ComboBoxControlTypeId, Control::Combo),
+    (UIA_EditControlTypeId, Control::Edit),
+    (UIA_HyperlinkControlTypeId, Control::Link),
+    (UIA_MenuItemControlTypeId, Control::MenuItem),
+    (UIA_RadioButtonControlTypeId, Control::Radio),
+    (UIA_SliderControlTypeId, Control::Slider),
+    (UIA_TabItemControlTypeId, Control::Tab),
+    (UIA_ScrollBarControlTypeId, Control::ScrollBar),
+    // Only where they can be chosen, opened or pressed.
+    (UIA_ListItemControlTypeId, Control::ListItem),
+    (UIA_TreeItemControlTypeId, Control::ListItem),
+    (UIA_DataItemControlTypeId, Control::ListItem),
+    (UIA_HeaderItemControlTypeId, Control::ListItem),
+    (UIA_SpinnerControlTypeId, Control::ListItem),
+    (UIA_ImageControlTypeId, Control::Image),
+    (UIA_TextControlTypeId, Control::Text),
+    (UIA_SeparatorControlTypeId, Control::Text),
+    (UIA_ToolTipControlTypeId, Control::Text),
+    // The bar of a scroll bar.
+    (UIA_ThumbControlTypeId, Control::Text),
 ];
+
+/// The first eleven are asked for whatever they can do.
+const ALWAYS: usize = 11;
+
+/// What to ask about every thing, and what a yes means.
+const ABILITIES: [(UIA_PROPERTY_ID, Can); 7] = [
+    (UIA_IsInvokePatternAvailablePropertyId, Can::INVOKE),
+    (UIA_IsTogglePatternAvailablePropertyId, Can::TOGGLE),
+    (UIA_IsSelectionItemPatternAvailablePropertyId, Can::SELECT),
+    (UIA_IsExpandCollapsePatternAvailablePropertyId, Can::EXPAND),
+    (UIA_IsScrollPatternAvailablePropertyId, Can::SCROLL),
+    (UIA_IsKeyboardFocusablePropertyId, Can::FOCUS),
+    (UIA_ValueIsReadOnlyPropertyId, Can::READ_ONLY),
+];
+/// Any of the first five makes a thing worth looking at.
+const DOING: usize = 5;
 
 impl WindowsLook {
     /// Connects to UI Automation. `own` tells about the app's own window.
@@ -77,15 +102,14 @@ impl WindowsLook {
             let no = VARIANT::from(false);
             let on_screen = is(UIA_IsOffscreenPropertyId, &no)?;
             // Asking only for useful things keeps the answers short. Where
-            // that can't be asked, `look_into` sorts out the rest.
+            // that can't be asked, `usable` sorts out the rest.
             let useful = || {
-                let mut any = vec![
-                    Some(is(UIA_ControlTypePropertyId, &VARIANT::from(UIA_EditControlTypeId.0))?),
-                    Some(is(UIA_IsScrollPatternAvailablePropertyId, &yes)?),
-                    Some(is(UIA_IsInvokePatternAvailablePropertyId, &yes)?),
-                ];
-                for kind in CLICKED {
+                let mut any = Vec::new();
+                for (kind, _) in KINDS.iter().take(ALWAYS) {
                     any.push(Some(is(UIA_ControlTypePropertyId, &VARIANT::from(kind.0))?));
+                }
+                for (ability, _) in ABILITIES.iter().take(DOING) {
+                    any.push(Some(is(*ability, &yes)?));
                 }
                 let usable =
                     automation.CreateAndCondition(&on_screen, &is(UIA_IsEnabledPropertyId, &yes)?)?;
@@ -97,8 +121,9 @@ impl WindowsLook {
             details.AddProperty(UIA_BoundingRectanglePropertyId)?;
             details.AddProperty(UIA_ControlTypePropertyId)?;
             details.AddProperty(UIA_IsEnabledPropertyId)?;
-            details.AddProperty(UIA_IsScrollPatternAvailablePropertyId)?;
-            details.AddProperty(UIA_IsInvokePatternAvailablePropertyId)?;
+            for (ability, _) in ABILITIES {
+                details.AddProperty(ability)?;
+            }
             // Only these facts, and no link back to each thing, is far faster.
             if details.SetAutomationElementMode(AutomationElementMode_None).is_err() {
                 // Slower, but it works.
@@ -113,37 +138,34 @@ impl WindowsLook {
         self.trouble.as_ref().map(ToString::to_string)
     }
 
-    fn look_into(&self, window: HWND, place: usize, found: &mut Vec<Found>) -> Result<()> {
+    /// Everything in a window that might be of use.
+    fn look_into(&self, window: HWND) -> Result<Vec<Thing>> {
         // SAFETY: COM calls on live objects; a window that has closed since
         // gives an error.
         unsafe {
             let top = self.automation.ElementFromHandle(window)?;
             let things = top.FindAllBuildCache(TreeScope_Descendants, &self.wanted, &self.details)?;
-            for i in 0..things.Length()?.min(tune::MOST as i32) {
+            let count = things.Length()?.min(tune::MOST as i32);
+            let mut all = Vec::with_capacity(count as usize);
+            for i in 0..count {
                 let thing = things.GetElement(i)?;
-                let area = to_area(thing.CachedBoundingRectangle()?);
-                let kind = thing.CachedControlType()?;
-                let has = |what| {
-                    thing.GetCachedPropertyValue(what).and_then(|v| bool::try_from(&v)).unwrap_or(false)
-                };
                 // Mostly asked for already, so not knowing is no reason to
                 // leave it out.
                 if thing.CachedIsEnabled().is_ok_and(|yes| !yes.as_bool()) {
                     continue;
                 }
-                let kind = if kind == UIA_EditControlTypeId {
-                    TargetKind::Text
-                } else if CLICKED.contains(&kind) || has(UIA_IsInvokePatternAvailablePropertyId) {
-                    TargetKind::Click
-                } else if has(UIA_IsScrollPatternAvailablePropertyId) {
-                    TargetKind::Scroll
-                } else {
-                    continue;
+                let kind = thing.CachedControlType()?;
+                let control =
+                    KINDS.iter().find(|(is, _)| *is == kind).map_or(Control::Around, |(_, control)| *control);
+                let has = |what| {
+                    thing.GetCachedPropertyValue(what).and_then(|v| bool::try_from(&v)).unwrap_or(false)
                 };
-                found.push(Found { window: place, area, kind });
+                let can = ABILITIES.iter().filter(|(what, _)| has(*what));
+                let can = can.fold(Can::default(), |all, (_, can)| all.and(*can));
+                all.push(Thing { area: to_area(thing.CachedBoundingRectangle()?), control, can });
             }
+            Ok(all)
         }
-        Ok(())
     }
 }
 
@@ -167,10 +189,10 @@ impl Look for WindowsLook {
                 found.extend(things.map(|(area, kind)| Found { window: place, area: *area, kind: *kind }));
                 continue;
             }
-            if let Err(e) = self.look_into(frame.id, place, &mut found)
-                && e.code().is_err()
-            {
-                self.trouble = Some(e);
+            match self.look_into(frame.id) {
+                Ok(things) => found.extend(usable(&things, frame.area, place)),
+                Err(e) if e.code().is_err() => self.trouble = Some(e),
+                Err(_) => {}
             }
         }
         // SAFETY: a plain question.
