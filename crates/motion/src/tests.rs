@@ -15,6 +15,8 @@ struct Rig {
 impl Rig {
     fn new() -> Self {
         let mut rig = Self { motion: Motion::new(), time_us: 1_000_000, seed: 7 };
+        // The first reading only starts the clock; the second one counts.
+        rig.feed(Vec3::ZERO, FLAT);
         rig.feed(Vec3::ZERO, FLAT);
         rig
     }
