@@ -4,12 +4,14 @@
 //! picture in memory. It decides nothing and knows no controller.
 
 mod canvas;
+mod floating;
 mod keyboard;
 mod pages;
 mod scene;
 mod theme;
 
 pub use canvas::Canvas;
+pub use floating::{Floating, Mood};
 pub use keyboard::draw_keyboard;
 pub use pages::Painter;
 pub use scene::{ButtonNames, Menu, MenuRow, Message, Scene, Score, ScoreLine, Table, TableRow, TypingPage};

@@ -1,6 +1,6 @@
 //! Where controller readings come from: a real controller or a recording.
 
-use model::{Link, PadAbilities, PadEvent, PadFamily, PadId, PadInfo, PadRecord};
+use model::{Feel, Link, PadAbilities, PadEvent, PadFamily, PadId, PadInfo, PadRecord};
 use reader::{Reader, ReaderError};
 use recorder::Entry;
 use std::thread;
@@ -58,6 +58,14 @@ impl Source {
                 replay.play(out);
             }
             Self::Nothing => thread::sleep(PAUSE),
+        }
+    }
+
+    /// Lets the person feel or see something on this controller.
+    pub fn feel(&self, pad: PadId, feel: Feel) {
+        match self {
+            Self::Controllers(reader) => reader.feel(pad, feel),
+            Self::Recording(_) | Self::Nothing => {}
         }
     }
 

@@ -32,7 +32,7 @@ struct Pc {
 
 impl Pc {
     fn with(pad: PadAbilities) -> Self {
-        let brain = Brain::new(Preferences { aim_speed: 2, lock_on: true });
+        let brain = Brain::new(Preferences::default());
         let mut pc = Self {
             brain,
             script: PadScript::new(),
@@ -324,6 +324,23 @@ fn typing_has_its_own_extras() {
 }
 
 #[test]
+fn after_moving_the_cursor_no_guess_replaces_what_stood_there() {
+    let mut pc = Pc::with(SONY);
+    let offer = |pc: &mut Pc| {
+        let id = pc.asks.last().unwrap().id;
+        let decision = pc.brain.answer(Guess { id, words: vec!["hello".into()], next: None });
+        pc.apply(decision);
+    };
+    pc.play(|s| s.tap(Button::Top).tap(Button::Bottom));
+    offer(&mut pc);
+    let typed = pc.text.clone();
+    pc.play(|s| {
+        s.down(Button::L1).tap(Button::DpadLeft).up(Button::L1).tap(Button::Up).tap(Button::DpadLeft)
+    });
+    assert_eq!(pc.text, typed);
+}
+
+#[test]
 fn another_window_in_front_drops_the_half_made_word() {
     let mut pc = Pc::with(SONY);
     pc.play(|s| s.tap(Button::Top).pull_right().aim_by(Vec2::new(12.0, 0.0), 300));
@@ -375,6 +392,44 @@ fn it_stays_off_until_every_reason_is_gone() {
     assert_eq!(pc.brain.mode(), Mode::Off(OffReason::Person));
     pc.tell(News::SwitchOff(false));
     assert_eq!(pc.brain.mode(), Mode::Moving);
+}
+
+#[test]
+fn the_person_can_switch_it_on_in_a_game() {
+    let mut pc = Pc::with(SONY);
+    pc.tell(News::Game(true));
+    let hold = |s: &mut PadScript| {
+        s.down(Button::Share).down(Button::Options).wait_ms(1_100).up(Button::Options).up(Button::Share);
+    };
+    pc.play(|s| {
+        hold(s);
+        s
+    });
+    assert_eq!(pc.brain.mode(), Mode::Moving);
+    pc.play(|s| {
+        hold(s);
+        s
+    });
+    assert_eq!(pc.brain.mode(), Mode::Off(OffReason::Person));
+}
+
+#[test]
+fn speeds_can_be_set() {
+    let run = |speed: f32| {
+        let mut pc = Pc::with(PadAbilities::default());
+        pc.brain.set_preferences(Preferences {
+            pointer_speed: speed,
+            scroll_speed: speed,
+            ..Preferences::default()
+        });
+        pc.play(|s| s.sticks(Vec2::new(0.0, 1.0), Vec2::new(1.0, 0.0)).wait_ms(200));
+        (pc.pointer.x - 500.0, pc.wheel.y)
+    };
+    let (slow, fast) = (run(1.0), run(1.5));
+    assert!(
+        (fast.0 / slow.0 - 1.5).abs() < 0.01 && (fast.1 / slow.1 - 1.5).abs() < 0.01,
+        "{slow:?} {fast:?}"
+    );
 }
 
 #[test]

@@ -105,6 +105,12 @@ impl<O: Outlet> Sender<O> {
         self.flush();
     }
 
+    /// Lets go of keys that another process has left down.
+    pub fn let_go_of(&mut self, left_down: &BTreeSet<PcKey>) {
+        self.held.extend(left_down);
+        self.release_all();
+    }
+
     /// Lets go of everything.
     pub fn release_all(&mut self) {
         self.let_go();
@@ -321,6 +327,13 @@ mod tests {
             .filter_map(|s| if let Stroke::Key(k, false) = s { Some(*k) } else { None })
             .collect();
         assert_eq!(up, BTreeSet::from([PcKey::Alt, PcKey::Shift]));
+    }
+
+    #[test]
+    fn keys_of_a_crashed_app_can_be_let_go() {
+        let (mut sender, desk) = rig();
+        sender.let_go_of(&BTreeSet::from([PcKey::MouseLeft]));
+        assert_eq!(sent(&desk), [Stroke::Key(PcKey::MouseLeft, false)]);
     }
 
     #[test]

@@ -94,6 +94,20 @@ impl Canvas {
         }
     }
 
+    /// The finished picture as `0xAARRGGBB`, with the colours multiplied by
+    /// how solid they are, which is what see-through windows take.
+    pub fn copy_see_through(&self, target: &mut [u32]) {
+        for (to, from) in target.iter_mut().zip(self.pixels.pixels()) {
+            *to = u32::from_be_bytes([from.alpha(), from.red(), from.green(), from.blue()]);
+        }
+    }
+
+    /// Width and height in pixels.
+    #[must_use]
+    pub fn size(&self) -> (u32, u32) {
+        (self.pixels.width(), self.pixels.height())
+    }
+
     /// Saves the picture as a PNG, for tests and for looking at pages.
     ///
     /// # Errors

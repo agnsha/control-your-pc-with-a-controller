@@ -223,6 +223,17 @@ pub mod showing {
     pub const PICTURE_EVERY_US: u64 = 7_000;
     /// Steps of the progress bar. Smaller changes are not worth a picture.
     pub const PROGRESS_STEPS: f32 = 500.0;
+    /// Microseconds that L1 is held before the list of quick actions shows.
+    /// Whoever knows them by heart never sees it.
+    pub const QUICK_AFTER_US: u64 = 350_000;
+    /// Microseconds that a sign stays at least.
+    pub const SIGN_US: u64 = 1_500_000;
+    /// Microseconds more for each letter on it.
+    pub const SIGN_LETTER_US: u64 = 45_000;
+    /// Width of the floating keyboard as a share of the screen.
+    pub const KEYBOARD_SHARE: f32 = 0.44;
+    /// Pixels, before enlarging. The keyboard is never narrower.
+    pub const KEYBOARD_LEAST: f32 = 620.0;
 }
 
 /// Moving around the PC.

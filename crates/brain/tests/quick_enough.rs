@@ -12,7 +12,7 @@ fn a_flick_among_two_thousand_targets_is_decided_in_time() {
         .collect();
     let screen = Area::new(0.0, 0.0, 1920.0, 1080.0);
     let desk = Desk { pointer: Vec2::new(900.0, 500.0), screen, targets: &targets };
-    let mut brain = Brain::new(Preferences { aim_speed: 2, lock_on: true });
+    let mut brain = Brain::new(Preferences::default());
     brain.happened(News::PadBack(PadAbilities::default()));
 
     let mut times = Vec::new();

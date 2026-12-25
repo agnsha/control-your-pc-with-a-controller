@@ -1,8 +1,8 @@
 //! Moving around the PC, and the quick actions while L1 is held.
 
-use crate::Desk;
 use crate::lock_on::{LockOn, Steer, bend};
 use crate::repeat::Repeat;
+use crate::{Desk, Preferences};
 use model::tuning::{moving as tune, typing};
 use model::{Action, Button, ButtonSet, Feel, PadRecord, PcKey, Touch, Vec2};
 
@@ -103,13 +103,19 @@ impl Clicks {
 }
 
 impl Moving {
-    pub(crate) fn step(&mut self, now: &Moment<'_>, desk: &Desk<'_>, lock_on: bool, out: &mut Vec<Action>) {
-        self.point(now, desk, lock_on, out);
+    pub(crate) fn step(
+        &mut self,
+        now: &Moment<'_>,
+        desk: &Desk<'_>,
+        wishes: &Preferences,
+        out: &mut Vec<Action>,
+    ) {
+        self.point(now, desk, wishes, out);
         self.touch(now, desk, out);
         self.click(now, out);
 
-        let scroll =
-            bend(now.record.left_stick, tune::STICK_DEAD, tune::STICK_CURVE) * (tune::SCROLL_SPEED * now.dt);
+        let scroll = bend(now.record.left_stick, tune::STICK_DEAD, tune::STICK_CURVE)
+            * (tune::SCROLL_SPEED * wishes.scroll_speed * now.dt);
         if scroll != Vec2::ZERO {
             out.push(Action::Scroll(scroll));
         }
@@ -120,7 +126,7 @@ impl Moving {
         self.escape_or_back(now, out);
     }
 
-    fn point(&mut self, now: &Moment<'_>, desk: &Desk<'_>, lock_on: bool, out: &mut Vec<Action>) {
+    fn point(&mut self, now: &Moment<'_>, desk: &Desk<'_>, wishes: &Preferences, out: &mut Vec<Action>) {
         if now.pressed.has(Button::RightStick) {
             self.lock.stop();
             out.push(Action::MoveTo(desk.screen.middle()));
@@ -134,9 +140,10 @@ impl Moving {
                 out.push(Action::MoveBy(by));
             }
         }
-        let share = if now.left_down && !now.has_gyro { tune::SLOWED } else { 1.0 };
+        let slowed = if now.left_down && !now.has_gyro { tune::SLOWED } else { 1.0 };
+        let share = wishes.pointer_speed * slowed;
         // While something is dragged, or aimed at exactly, nothing may jump.
-        let jumps = lock_on && !self.clicks.any() && !now.left_down;
+        let jumps = wishes.lock_on && !self.clicks.any() && !now.left_down;
         match self.lock.step(now.record.right_stick, now.record.time_us, now.dt, desk, share, jumps) {
             Some(Steer::To(at)) => out.push(Action::MoveTo(at)),
             Some(Steer::Landed(at)) => out.extend([Action::MoveTo(at), Action::Feel(Feel::Tick)]),

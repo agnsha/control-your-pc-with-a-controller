@@ -1,0 +1,58 @@
+WHAT THE BUTTONS DO
+Names are for PlayStation controllers, with Xbox names in brackets.
+
+MOVING AROUND (blue light)
+  Right stick          Jump to buttons and links. A slow push goes to the
+                       nearest one, a fast flick goes far. Keep holding the
+                       stick to move the pointer freely.
+  Left stick           Scroll
+  Hold L2 and tilt     Aim exactly, by turning the controller
+                       (without a gyro, L2 makes the right stick slow)
+  Touchpad             Move the pointer, two fingers scroll
+  Cross (A) or R2      Click. Hold it and move to drag.
+  Square (X)           Right click
+  Circle (B)           Esc. Hold it to go back.
+  Triangle (Y)         Open the keyboard
+  D-pad                Arrow keys
+  R1 (RB)              Enter
+  Left stick, pressed  Middle click
+  Right stick, pressed Pointer to the middle of the screen
+  Options (Menu)       Start menu
+  Share (View)         Screenshot
+
+TYPING (green light)
+  Tilt                 Aim at a key
+  R2 or Cross          Tap for one letter. Hold it and tilt over the letters
+                       of a word to swipe it.
+  Sticks               Push one and typing switches to two sticks:
+                       left stick and L2, right stick and R2
+  Touchpad             Swipe on it with a finger
+  D-pad                Left, up and right take a word from above the keys,
+                       down takes it back
+  Hold L2              Keep the pointer still while you move your hands
+                       (when aiming by tilting)
+  Hold L1              Numbers and signs
+  R1                   Capital letter, twice for all capitals
+  Right stick, pressed Pointer to the middle of the keys
+  Triangle             Space
+  Square               Erase
+  Options              Enter
+  L1 with the D-pad    Arrow keys in the text
+  Share                Windows voice typing
+  Left stick, pressed  Emoji
+  Circle               Close the keyboard
+
+QUICK ACTIONS (amber light, while L1 is held)
+  Left stick sideways  Switch windows. Let go of L1 to pick one.
+  Right stick          Volume
+  Cross                Play or pause
+  Square               Mute
+  Triangle             All windows
+  Circle               Close the tab
+  D-pad                Snap the window to a side
+  L2 and R2            Previous and next tab
+  R1                   Enter
+
+OFF (red light)
+  Hold Share and Options together for one second to switch off or on.
+  Ctrl, Alt, Shift and P on a real keyboard does the same.

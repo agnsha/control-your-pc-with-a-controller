@@ -62,12 +62,27 @@ pub enum News {
 }
 
 /// What the person can set.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Preferences {
     /// Place in the list of aim speeds, from 0.
     pub aim_speed: usize,
     /// The stick jumps to buttons instead of only moving the pointer.
     pub lock_on: bool,
+    /// Times the usual speed of the pointer with the stick.
+    pub pointer_speed: f32,
+    /// Times the usual speed of scrolling.
+    pub scroll_speed: f32,
+}
+
+impl Default for Preferences {
+    fn default() -> Self {
+        Self {
+            aim_speed: model::tuning::typing::DEFAULT_AIM_SPEED,
+            lock_on: true,
+            pointer_speed: 1.0,
+            scroll_speed: 1.0,
+        }
+    }
 }
 
 /// What one reading led to.
@@ -135,6 +150,12 @@ impl Brain {
             both_since_us: None,
             ticked_us: 0,
         }
+    }
+
+    /// Uses other settings from now on.
+    pub fn set_preferences(&mut self, preferences: Preferences) {
+        self.preferences = preferences;
+        self.typing.typist.set_aim_speed(preferences.aim_speed);
     }
 
     /// The current mode.
@@ -224,8 +245,13 @@ impl Brain {
         self.before = Some(before);
 
         if self.both_held_long(both, record.time_us) {
-            let person = &mut self.off[OffReason::Person as usize];
-            *person = !*person;
+            if self.mode == Mode::Off(OffReason::Game) {
+                // The person wants it in this game after all.
+                self.off[OffReason::Game as usize] = false;
+            } else {
+                let person = &mut self.off[OffReason::Person as usize];
+                *person = !*person;
+            }
             self.follow_off(&mut out);
             return out;
         }
@@ -320,7 +346,7 @@ impl Brain {
             self.enter(Mode::Quick, out);
             return;
         }
-        self.moving.step(now, desk, self.preferences.lock_on, &mut out.actions);
+        self.moving.step(now, desk, &self.preferences, &mut out.actions);
         if may_act && now.let_go.has(Button::Share) {
             chord(&[PcKey::Windows], PcKey::PrintScreen, &mut out.actions);
         }
@@ -341,7 +367,13 @@ impl Brain {
             chord(&[PcKey::Windows], PcKey::H, &mut out.actions);
         }
         if now.record.buttons.has(Button::L1) {
+            let before = out.actions.len();
             self.typing.arrows.step(now.record, &mut out.actions);
+            if out.actions.len() > before {
+                // The cursor is somewhere else now, so the word before it is
+                // no longer the one that was typed last.
+                out.ask = self.typing.typist.start_fresh().ask;
+            }
         }
         self.typing.follow_hands(now, self.pad);
         let before = self.typing.typist.lit_keys();

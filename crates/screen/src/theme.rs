@@ -35,6 +35,7 @@ pub(crate) const TEXT_FAINT: Ink = rgb(116, 123, 136);
 pub(crate) const ACCENT: Ink = rgb(110, 178, 255);
 pub(crate) const ON_ACCENT: Ink = rgb(10, 22, 38);
 pub(crate) const WRONG: Ink = rgb(255, 122, 112);
+pub(crate) const AMBER: Ink = rgb(246, 190, 92);
 pub(crate) const GOOD: Ink = rgb(126, 214, 148);
 
 pub(crate) const SIZE_BIG: f32 = 72.0;

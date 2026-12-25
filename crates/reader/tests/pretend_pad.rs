@@ -153,7 +153,11 @@ fn pads_are_found_read_and_lost() {
     reader.feel(model::PadId(99), Feel::Buzz);
     listen(&mut reader, 60);
     let felt = std::mem::take(&mut *FELT.lock().unwrap());
-    assert_eq!(felt, ["slow false fast true", "light 1 2 3", "slow false fast false"], "and it stops by itself");
+    assert_eq!(
+        felt,
+        ["slow false fast true", "light 1 2 3", "slow false fast false"],
+        "and it stops by itself"
+    );
 
     let mut news = SDL_Event::default();
     news.jbattery = SDL_JoyBatteryEvent {

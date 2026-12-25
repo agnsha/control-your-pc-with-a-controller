@@ -101,16 +101,19 @@ struct Before {
     options_spoiled: bool,
 }
 
+fn keys_per_degree(aim_speed: usize) -> f32 {
+    let last = tune::DEGREES_PER_KEY.len() - 1;
+    1.0 / tune::DEGREES_PER_KEY.get(aim_speed.min(last)).copied().unwrap_or(1.0)
+}
+
 impl Typist {
     /// Starts with an empty text and the pointer in the middle.
     /// `aim_speed` picks from [`tune::DEGREES_PER_KEY`].
     #[must_use]
     pub fn new(method: Method, aim_speed: usize) -> Self {
-        let last = tune::DEGREES_PER_KEY.len() - 1;
-        let degrees = tune::DEGREES_PER_KEY.get(aim_speed.min(last)).copied().unwrap_or(1.0);
         Self {
             method,
-            keys_per_degree: 1.0 / degrees,
+            keys_per_degree: keys_per_degree(aim_speed),
             pointer: keys::middle(),
             hover: keys::nearest(keys::middle()),
             thumbs: [keys::home(Half::Left), keys::home(Half::Right)],
@@ -126,6 +129,11 @@ impl Typist {
             began_us: 0,
             hop: Repeat::default(),
         }
+    }
+
+    /// Changes how far tilting moves the pointer.
+    pub fn set_aim_speed(&mut self, aim_speed: usize) {
+        self.keys_per_degree = keys_per_degree(aim_speed);
     }
 
     /// Changes how the keys are aimed at. The text stays.

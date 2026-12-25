@@ -245,6 +245,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "controller"
+version = "0.1.0"
+dependencies = [
+ "brain",
+ "desktop",
+ "guard",
+ "model",
+ "motion",
+ "pretend",
+ "recorder",
+ "screen",
+ "sender",
+ "support",
+ "targets",
+ "words",
+]
+
+[[package]]
 name = "core-foundation"
 version = "0.9.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"

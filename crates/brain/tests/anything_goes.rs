@@ -219,7 +219,7 @@ proptest! {
             .into_iter()
             .map(|(x, y, w, h)| Target { area: Area::new(x, y, x + w, y + h), kind: TargetKind::Click })
             .collect();
-        let mut brain = Brain::new(Preferences { aim_speed: 2, lock_on });
+        let mut brain = Brain::new(Preferences { lock_on, ..Preferences::default() });
         let mut pc = Pc::default();
         let mut time_us = 0;
         brain.happened(News::PadBack(PadAbilities { gyro: true, touchpad: true, ..PadAbilities::default() }));

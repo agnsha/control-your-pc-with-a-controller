@@ -11,6 +11,8 @@ use model::{Button, Vec2};
 const GAP: f32 = 0.07;
 const PICK_HEIGHT: f32 = 0.62;
 const PICK_GAP: f32 = 0.16;
+/// Height of the row of guesses with the space under it, in key widths.
+pub(crate) const PICKS_SHARE: f32 = PICK_HEIGHT + PICK_GAP;
 
 /// Draws the keyboard with its top left corner at `at`, `width` page units
 /// wide. Returns its height, guesses included.
@@ -26,7 +28,7 @@ pub fn draw_keyboard(
     let mut top = at.y;
     if picks {
         draw_picks(canvas, view, names, at, width, key);
-        top += (PICK_HEIGHT + PICK_GAP) * key;
+        top += PICKS_SHARE * key;
     }
     let place = |p: Vec2| Vec2::new(at.x + p.x * key, top + p.y * key);
     for k in Key::all() {
