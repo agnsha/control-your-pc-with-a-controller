@@ -133,6 +133,8 @@ impl App {
     }
 }
 
+// The window library has dozens of events and keys; the rest are not ours.
+#[allow(clippy::wildcard_enum_match_arm)]
 impl ApplicationHandler<()> for App {
     fn resumed(&mut self, events: &ActiveEventLoop) {
         if self.open.is_none()

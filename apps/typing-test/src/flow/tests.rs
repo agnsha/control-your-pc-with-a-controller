@@ -88,10 +88,10 @@ impl Player {
     }
 
     fn typing(&self) -> TypingPage {
-        match self.flow.scene(self.now_us) {
-            Scene::Typing(page) => *page,
-            other => panic!("not typing but on {other:?}"),
-        }
+        let Scene::Typing(page) = self.flow.scene(self.now_us) else {
+            panic!("not typing but on {}", self.title())
+        };
+        *page
     }
 
     fn title(&self) -> String {

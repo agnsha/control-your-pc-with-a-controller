@@ -347,13 +347,18 @@ impl Flow {
     }
 
     fn pause(&mut self, lost: bool) {
-        match std::mem::replace(&mut self.page, Page::Menu) {
+        self.page = match std::mem::replace(&mut self.page, Page::Menu) {
             Page::Typing(mut round) => {
                 round.interrupt();
-                self.page = Page::Paused { round, lost };
+                Page::Paused { round, lost }
             }
-            other => self.page = other,
-        }
+            page @ (Page::Menu
+            | Page::HoldStill { .. }
+            | Page::Intro { .. }
+            | Page::Paused { .. }
+            | Page::Done { .. }
+            | Page::Table) => page,
+        };
     }
 
     fn adjust(&mut self, by: i32) {
