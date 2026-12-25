@@ -3,31 +3,30 @@ Names are for PlayStation controllers, with Xbox names in brackets.
 
 The app's window shows them too, and there you can change them.
 
-MOVING AROUND (blue light)
-  Right stick          A small push moves slowly and stays on the button.
-                       A clear push jumps to another one. Pushing harder or
-                       faster goes further. Keep it at the edge to move freely.
-  Right stick, very    Up shows your open windows, down goes to the taskbar.
-  fast up or down      Then choose with a stick or the arrows, Cross opens,
-                       Circle closes.
+FROM THE FIRST START (blue light)
+  Right stick          Push it a little to steer. Flick it and let go to jump
+                       to a button. Harder and faster goes further.
   Left stick           Scroll
-  Hold L2 and tilt     Aim exactly, by turning the controller
-                       (without a gyro, L2 makes the right stick slow)
-  Touchpad             One finger moves the pointer. Two fingers scroll, apart
-                       and together zoom, a quick swipe goes back or forward.
-  R2                   Click. Hold it and move to drag.
+  R2                   Click. Hold it and steer to drag.
   Cross (A)            Click *
   Square (X)           Right click *
   Circle (B)           Esc. Hold it to go back. *
   Triangle (Y)         Speak to type *
   R1 (RB)              Enter *
-  D-pad                Arrow keys
+  Arrows               Arrow keys
+  Hold L2 and tilt     Aim exactly, by turning the controller
+                       (without a gyro, L2 makes the right stick slow)
+  Touchpad             One finger moves the pointer.
   Left stick, pressed  Middle click *
   Right stick, pressed Pointer to the middle of the screen *
   Options (Menu)       Start menu *
   Share (View)         Screenshot *
 
   * can do something else, everywhere or in one program
+
+SWITCH IT OFF AND ON (red light)
+  Hold Share and Options together for one second.
+  Ctrl, Alt, Shift and P on a real keyboard does the same.
 
 SPEAKING (green light)
   Triangle             Start and stop. Windows types what you say.
@@ -36,28 +35,49 @@ SPEAKING (green light)
   Circle               Close
   The pointer, clicks and arrows go on working.
 
+
+EXTRAS. All of these are off until you switch them on.
+
+HOP WITH THE ARROWS
+  The arrows go to the next button. While you type they stay arrow keys.
+
+GLIDING PAGES
+  Let go of the left stick and the page glides on.
+
+FIND THE POINTER
+  Shake the right stick to and fro. A ring closes in on the pointer.
+
 QUICK WHEEL (amber light, while L1 is held)
-  Right stick          Point at something, then let go of L1: open windows,
-                       screenshot, next track, close tab, play or pause, mute,
-                       previous track, show the desktop
+  Right stick          Point at something, then let go of L1. You choose what
+                       is on it.
   Up and down arrows   Volume. Sliding along the touchpad does it too.
   Left stick sideways  Switch windows. Let go of L1 to pick one.
   Side arrows          Snap the window to a side
   L2 and R2            Previous and next tab
-  Cross, Square        Play or pause, mute
-  Triangle, Circle     All windows, close the tab
 
-A VIDEO THAT FILLS THE SCREEN
+MOVING A WINDOW (from the wheel or a button of your choice)
+  Right stick          Move it
+  Left stick           Make it larger or smaller
+  Arrows               Snap it to a side
+  Any button           Done
+
+LASER DOT (from the wheel or a button of your choice)
+  A red dot goes with the pointer. The same again switches it off.
+
+BUTTONS FOR VIDEO, while a video fills the screen
   Cross                Play or pause
   Square               Full screen on and off
   R1                   Next video or track
-  Arrows               Forward, back and volume, as in the player
-  Circle               Esc
   R2 still clicks.
 
-OFF (red light)
-  Hold Share and Options together for one second to switch off or on.
-  Ctrl, Alt, Shift and P on a real keyboard does the same.
+TOUCHPAD GESTURES
+  Two fingers scroll, apart and together zoom, a quick swipe goes back or
+  forward.
+
+VERY FAST FLICKS
+  Straight up shows your open windows, straight down goes to the taskbar.
+  Then choose with a stick or the arrows, Cross opens, Circle closes.
+
 
 TWO CONTROLLERS
   The first one is in charge. Hold Share and Options on the other one for one
@@ -74,7 +94,7 @@ THE CONTROLLER KEYBOARD
   R2 or Cross          Tap for one letter. Hold it and tilt over the letters
                        of a word to swipe it.
   Sticks               Left stick and L2, right stick and R2
-  D-pad                Take a word from above the keys, down takes it back
+  Arrows               Up takes a word from above the keys, down takes it back
   L1, R1               Numbers and signs, capital letters
   Triangle, Square     Space, erase
   Options, Circle      Enter, close

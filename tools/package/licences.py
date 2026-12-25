@@ -51,12 +51,18 @@ def main() -> None:
     own = [
         ("Word list, spelling: SCOWL", ROOT / "crates/words/data/LICENCE-scowl.txt"),
         ("Font: Inter", ROOT / "crates/screen/fonts/OFL.txt"),
+        ("Icons: Lucide", ROOT / "crates/screen/src/LICENCE-lucide.txt"),
     ]
     print("Word list, how common words are: counted from the Google Books Ngram data,\r")
     print("English Fiction, version 20200217, by Google, https://books.google.com/ngrams,\r")
     print("used under the Creative Commons Attribution 3.0 licence,\r")
     print("https://creativecommons.org/licenses/by/3.0/. The counts were filtered to common\r")
     print("words, short forms like \"don't\" were rebuilt, and the result was rounded.\r\n\r")
+    print("What people usually tap: 86 numbers, trained on Android in the Wild by Google\r")
+    print("Research (Rawles and others, 2023), https://arxiv.org/abs/2307.10088, used under\r")
+    print("the Creative Commons Attribution 4.0 licence,\r")
+    print("https://creativecommons.org/licenses/by/4.0/. Only sizes and places of what was\r")
+    print("on the screens were used, and none of the data itself is in here.\r\n\r")
 
     bad = []
     texts = {}

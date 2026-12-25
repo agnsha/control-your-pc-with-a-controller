@@ -209,30 +209,6 @@ pub mod recording {
     pub const LARGEST_FILE: u64 = 64 * 1024 * 1024;
 }
 
-/// The typing test.
-pub mod trial {
-    /// Letters that count as one word when measuring speed, as in all
-    /// typing research.
-    pub const LETTERS_PER_WORD: f32 = 5.0;
-    /// Seconds of timed typing for each way in the daily test. With five ways
-    /// that is the plan's fifteen minutes, breaks included.
-    pub const DAILY_SECONDS: u32 = 150;
-    /// Seconds of the quick test.
-    pub const QUICK_SECONDS: u32 = 60;
-    /// Phrases to warm up with before the clock counts.
-    pub const WARM_UP_PHRASES: usize = 2;
-    /// Days in the whole test.
-    pub const DAYS: u32 = 5;
-
-    /// Words a minute the best way has to reach.
-    pub const PASS_SPEED: f32 = 20.0;
-    /// Letters in 100 that may be left wrong.
-    pub const PASS_WRONG: f32 = 2.0;
-    /// Times as fast as hopping key by key, which is how Windows' own
-    /// controller keyboard works.
-    pub const PASS_AGAINST_HOPPING: f32 = 1.5;
-}
-
 /// Showing pictures.
 pub mod showing {
     /// Microseconds that the ring around the pointer is there.

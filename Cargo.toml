@@ -4,9 +4,9 @@ members = ["crates/*", "apps/*"]
 exclude = ["tools/build-words"]
 
 [workspace.package]
-version = "0.3.0"
+version = "1.0.0"
 edition = "2024"
-rust-version = "1.90"
+rust-version = "1.100"
 publish = false
 
 [workspace.dependencies]
