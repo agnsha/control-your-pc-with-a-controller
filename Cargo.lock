@@ -93,7 +93,7 @@ dependencies = [
 
 [[package]]
 name = "brain"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "keys",
  "model",
@@ -160,7 +160,7 @@ dependencies = [
 
 [[package]]
 name = "controller"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "brain",
  "desktop",
@@ -203,7 +203,7 @@ dependencies = [
 
 [[package]]
 name = "desktop"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "model",
  "windows",
@@ -277,7 +277,7 @@ dependencies = [
 
 [[package]]
 name = "guard"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "model",
 ]
@@ -290,7 +290,7 @@ checksum = "735eaa21a6a5ffb2e84362faaeb90c05ba8e19797ca30428478cb6ea3a4921bc"
 
 [[package]]
 name = "hears"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "cc",
  "cmake",
@@ -310,7 +310,7 @@ dependencies = [
 
 [[package]]
 name = "keys"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "model",
 ]
@@ -361,11 +361,11 @@ dependencies = [
 
 [[package]]
 name = "model"
-version = "1.1.0"
+version = "1.1.1"
 
 [[package]]
 name = "motion"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "model",
 ]
@@ -409,7 +409,7 @@ dependencies = [
 
 [[package]]
 name = "pretend"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "keys",
  "model",
@@ -501,7 +501,7 @@ dependencies = [
 
 [[package]]
 name = "reader"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "model",
  "sdl3-sys",
@@ -509,7 +509,7 @@ dependencies = [
 
 [[package]]
 name = "recorder"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "model",
 ]
@@ -553,7 +553,7 @@ dependencies = [
 
 [[package]]
 name = "screen"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "ab_glyph",
  "brain",
@@ -583,7 +583,7 @@ dependencies = [
 
 [[package]]
 name = "sender"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "model",
  "windows",
@@ -639,7 +639,7 @@ checksum = "6637bab7722d379c8b41ba849228d680cc12d0a45ba1fa2b48f2a30577a06731"
 
 [[package]]
 name = "support"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "model",
  "reader",
@@ -671,7 +671,7 @@ dependencies = [
 
 [[package]]
 name = "targets"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "model",
  "windows",
@@ -919,7 +919,7 @@ dependencies = [
 
 [[package]]
 name = "words"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "keys",
  "model",
