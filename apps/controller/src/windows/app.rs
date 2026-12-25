@@ -217,8 +217,8 @@ impl App {
         if front.game != before.game {
             fine &= self.tell(Told::News(News::Game(front.game && self.settings.leave_games_alone)));
         }
-        if front.out_of_reach && !before.out_of_reach {
-            fine &= self.tell(Told::OutOfReach);
+        if front.out_of_reach != before.out_of_reach {
+            fine &= self.tell(Told::OutOfReach(front.out_of_reach));
         }
         fine
     }

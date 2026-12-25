@@ -55,8 +55,8 @@ pub enum Told {
     Guess(Guess),
     /// From Windows.
     News(News),
-    /// The window in front can't be controlled.
-    OutOfReach,
+    /// Whether the window in front refuses to be controlled.
+    OutOfReach(bool),
     /// A screen was added, removed, turned or enlarged, or the taskbar moved.
     ScreensChanged,
     /// Measure how much the resting controller seems to turn.
@@ -184,10 +184,13 @@ impl<O: Outlet> Session<O> {
                 self.carry_out(decision, &mut wishes);
             }
             Told::News(news) => self.news(news, &mut wishes),
-            Told::OutOfReach => self.say(
-                "This window runs as administrator, so Windows blocks the controller there.",
-                Mood::Warning,
-            ),
+            Told::OutOfReach(is) => {
+                self.sender.out_of_reach(is);
+                if is {
+                    let text = "This window runs as administrator, so Windows blocks the controller there.";
+                    self.say(text, Mood::Warning);
+                }
+            }
             Told::ScreensChanged => self.find_screen(),
             Told::HoldStill => {
                 if self.active.is_some() {
@@ -540,3 +543,6 @@ fn is_touched(now: &PadRecord, before: &PadRecord) -> bool {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod chaos;

@@ -25,8 +25,8 @@ pub enum Stroke {
 /// Where strokes go.
 pub trait Outlet {
     /// Sends all of them at once, with nothing from elsewhere in between.
-    /// False when they did not arrive, as while the PC is locked.
-    fn send(&mut self, strokes: &[Stroke]) -> bool;
+    /// Answers how many arrived: none of them while the PC is locked.
+    fn send(&mut self, strokes: &[Stroke]) -> usize;
     /// Where the pointer is, in pixels of the desktop.
     fn pointer(&self) -> Option<(i32, i32)>;
 }
@@ -39,6 +39,9 @@ pub struct Sender<O: Outlet> {
     /// Keys that were let go while nothing could be sent. Windows still
     /// thinks they are down, so they are let go again as soon as it works.
     owed: BTreeSet<PcKey>,
+    /// Keys that were down when a window came to the front that swallows
+    /// everything without a word.
+    in_doubt: BTreeSet<PcKey>,
     /// The pixel the pointer was put on last, and the part of a pixel that
     /// was left over, so slow movements add up.
     put: Option<((i32, i32), Vec2)>,
@@ -55,6 +58,7 @@ impl<O: Outlet> Sender<O> {
             outlet,
             held: BTreeSet::new(),
             owed: BTreeSet::new(),
+            in_doubt: BTreeSet::new(),
             put: None,
             before: None,
             wheel: Vec2::ZERO,
@@ -123,9 +127,19 @@ impl<O: Outlet> Sender<O> {
         if !self.owed.is_empty() {
             let ups: Vec<Stroke> =
                 self.owed.difference(&self.held).map(|key| Stroke::Key(*key, false)).collect();
-            if self.outlet.send(&ups) {
+            if self.outlet.send(&ups) == ups.len() {
                 self.owed.clear();
             }
+        }
+    }
+
+    /// Tells whether the window in front swallows strokes. Afterwards, what
+    /// was let go there is let go again.
+    pub fn out_of_reach(&mut self, is: bool) {
+        if is {
+            self.in_doubt.extend(&self.held);
+        } else {
+            self.owed.append(&mut self.in_doubt);
         }
     }
 
@@ -199,12 +213,19 @@ impl<O: Outlet> Sender<O> {
 
     fn flush(&mut self) {
         if !self.batch.is_empty() {
-            if !self.outlet.send(&self.batch) {
-                let ups = self
-                    .batch
-                    .iter()
-                    .filter_map(|s| if let Stroke::Key(k, false) = s { Some(*k) } else { None });
-                self.owed.extend(ups);
+            let arrived = self.outlet.send(&self.batch);
+            let mut never_down = BTreeSet::new();
+            for stroke in self.batch.iter().skip(arrived) {
+                match *stroke {
+                    Stroke::Key(key, true) => {
+                        self.held.remove(&key);
+                        never_down.insert(key);
+                    }
+                    Stroke::Key(key, false) if !never_down.contains(&key) => {
+                        self.owed.insert(key);
+                    }
+                    _ => {}
+                }
             }
             self.batch.clear();
         }
@@ -258,10 +279,10 @@ mod tests {
     struct Pretend(Rc<RefCell<Desk>>);
 
     impl Outlet for Pretend {
-        fn send(&mut self, strokes: &[Stroke]) -> bool {
+        fn send(&mut self, strokes: &[Stroke]) -> usize {
             let mut desk = self.0.borrow_mut();
             if desk.locked {
-                return false;
+                return 0;
             }
             desk.batches += 1;
             desk.sent.extend_from_slice(strokes);
@@ -271,7 +292,7 @@ mod tests {
                     desk.pointer = (*x.min(&99), *y);
                 }
             }
-            true
+            strokes.len()
         }
         fn pointer(&self) -> Option<(i32, i32)> {
             Some(self.0.borrow().pointer)
@@ -399,6 +420,32 @@ mod tests {
         );
         sender.make_up();
         assert_eq!(sent(&desk), [], "once is enough");
+    }
+
+    #[test]
+    fn what_was_never_pressed_is_not_let_go() {
+        let (mut sender, desk) = rig();
+        desk.0.borrow_mut().locked = true;
+        sender.carry_out(&[Action::Down(PcKey::MouseRight)]);
+        assert!(sender.held().is_empty(), "Windows did not take it");
+        sender.carry_out(&[Action::Down(PcKey::MouseLeft), Action::Up(PcKey::MouseLeft)]);
+        desk.0.borrow_mut().locked = false;
+        sender.carry_out(&[Action::Up(PcKey::MouseRight)]);
+        assert_eq!(sent(&desk), [], "a lone release can open a menu");
+    }
+
+    #[test]
+    fn a_window_that_swallows_strokes_leaves_nothing_down() {
+        let (mut sender, desk) = rig();
+        sender.carry_out(&[Action::Down(PcKey::MouseLeft), Action::Down(PcKey::Alt)]);
+        sender.out_of_reach(true);
+        // Windows says these arrived, and drops them.
+        sender.carry_out(&[Action::Up(PcKey::MouseLeft), Action::Down(PcKey::Enter), Action::ReleaseAll]);
+        sent(&desk);
+        sender.out_of_reach(false);
+        sender.make_up();
+        let ups = [PcKey::MouseLeft, PcKey::Alt].map(|key| Stroke::Key(key, false));
+        assert_eq!(sent(&desk).into_iter().collect::<Vec<_>>(), ups);
     }
 
     #[test]

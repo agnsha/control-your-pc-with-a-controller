@@ -20,7 +20,7 @@ struct Screen {
 struct Pretend(Rc<RefCell<Screen>>);
 
 impl Outlet for Pretend {
-    fn send(&mut self, strokes: &[Stroke]) -> bool {
+    fn send(&mut self, strokes: &[Stroke]) -> usize {
         let mut screen = self.0.borrow_mut();
         for stroke in strokes {
             match *stroke {
@@ -36,7 +36,7 @@ impl Outlet for Pretend {
                 Stroke::Wheel(_) | Stroke::WheelSideways(_) => {}
             }
         }
-        true
+        strokes.len()
     }
     fn pointer(&self) -> Option<(i32, i32)> {
         Some(self.0.borrow().pointer)
@@ -288,7 +288,7 @@ fn switching_off_is_said_and_signs_go_away_by_themselves() {
     assert!(rig.sign().contains("off"), "{}", rig.sign());
     rig.now_us += 10_000_000;
     assert_eq!(rig.sign(), "");
-    rig.tell(Told::OutOfReach);
+    rig.tell(Told::OutOfReach(true));
     assert!(rig.sign().contains("administrator"));
 }
 

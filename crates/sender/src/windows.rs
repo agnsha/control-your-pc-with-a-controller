@@ -35,16 +35,15 @@ impl std::fmt::Debug for WindowsOutlet {
 }
 
 impl Outlet for WindowsOutlet {
-    fn send(&mut self, strokes: &[Stroke]) -> bool {
+    fn send(&mut self, strokes: &[Stroke]) -> usize {
         self.ready.clear();
         // SAFETY: always callable.
         let swapped = unsafe { GetSystemMetrics(SM_SWAPBUTTON) } != 0;
         self.ready.extend(strokes.iter().map(|s| input(as_set_up(*s, swapped))));
-        // SAFETY: the slice holds complete inputs of the size given.
-        let arrived = unsafe { SendInput(&self.ready, size_of::<INPUT>() as i32) };
         // Zero while the PC is locked. For windows that run as administrator
         // Windows drops them and says nothing; the watcher tells of these.
-        arrived as usize == self.ready.len()
+        // SAFETY: the slice holds complete inputs of the size given.
+        unsafe { SendInput(&self.ready, size_of::<INPUT>() as i32) as usize }
     }
 
     fn pointer(&self) -> Option<(i32, i32)> {
