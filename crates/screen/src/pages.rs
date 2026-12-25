@@ -343,40 +343,28 @@ struct Extra {
 
 const EXTRAS: [Extra; 13] = [
     Extra {
-        switch: Switch::Hop,
-        icon: "move-diagonal-2",
-        name: "Hop with the arrows",
-        says: "The arrows go from button to button. In a text they stay arrows.",
-    },
-    Extra {
-        switch: Switch::GlideScroll,
-        icon: "wind",
-        name: "Gliding pages",
-        says: "Let go of the stick and the page glides on, as on a phone.",
-    },
-    Extra {
-        switch: Switch::FindPointer,
-        icon: "radar",
-        name: "Find the pointer",
-        says: "Shake the right stick and a ring closes in on it.",
-    },
-    Extra {
         switch: Switch::Wheel,
         icon: "circle-dot",
         name: "Quick wheel",
         says: "Hold {L1}, point with the right stick, let go. You choose the slices.",
     },
     Extra {
-        switch: Switch::Carry,
-        icon: "move",
-        name: "Carry a window",
-        says: "A slice on the wheel. One stick moves the window, one sizes it.",
+        switch: Switch::Hop,
+        icon: "move-diagonal-2",
+        name: "Hop with the arrows",
+        says: "The arrows go from button to button. In a text they stay arrows.",
     },
     Extra {
-        switch: Switch::Laser,
-        icon: "presentation",
-        name: "Laser dot",
-        says: "A slice on the wheel. A red dot on the pointer, for talks.",
+        switch: Switch::LearnMouse,
+        icon: "mouse",
+        name: "Learn from the mouse",
+        says: "Real clicks teach what you click. Only numbers are kept.",
+    },
+    Extra {
+        switch: Switch::GlideScroll,
+        icon: "wind",
+        name: "Gliding pages",
+        says: "Let go of the stick and the page glides on, as on a phone.",
     },
     Extra {
         switch: Switch::Video,
@@ -391,22 +379,34 @@ const EXTRAS: [Extra; 13] = [
         says: "Two fingers zoom, and swipe back and forward.",
     },
     Extra {
+        switch: Switch::Carry,
+        icon: "move",
+        name: "Carry a window",
+        says: "A slice on the wheel. One stick moves the window, one sizes it.",
+    },
+    Extra {
         switch: Switch::Swipes,
         icon: "chevrons-up",
         name: "Very fast flicks",
         says: "Straight up shows all windows, straight down the taskbar.",
     },
     Extra {
+        switch: Switch::FindPointer,
+        icon: "radar",
+        name: "Find the pointer",
+        says: "Shake the right stick and a ring closes in on it.",
+    },
+    Extra {
+        switch: Switch::Laser,
+        icon: "presentation",
+        name: "Laser dot",
+        says: "A slice on the wheel. A red dot on the pointer, for talks.",
+    },
+    Extra {
         switch: Switch::SleepLight,
         icon: "moon",
         name: "Sleeping light",
         says: "The light goes out when you put the controller down.",
-    },
-    Extra {
-        switch: Switch::LearnMouse,
-        icon: "mouse",
-        name: "Learn from the mouse",
-        says: "Real clicks teach what you click. Only numbers are kept.",
     },
     Extra {
         switch: Switch::Rumble,
@@ -424,13 +424,16 @@ const EXTRAS: [Extra; 13] = [
 
 pub(crate) fn extras(w: &mut Window, facts: &Facts) {
     w.ui.enters("extras", 0, |ui| {
-        title(ui, "Extras", "Nothing here is needed. Switch on what sounds good to you.");
+        title(ui, "Extras", "All optional. Switch on what sounds good.");
     });
     let l1 = facts.names.of(Button::L1);
-    let wide = (RIGHT - LEFT - 24.0) / 3.0;
     let mut edit = false;
     for (i, extra) in EXTRAS.iter().enumerate() {
-        let (column, row) = (i % 3, i / 3);
+        // Three in a row, and the last four in two rows of two, so that none
+        // is left alone.
+        let (column, row, columns) =
+            if i < 9 { (i % 3, i / 3, 3.0) } else { ((i - 9) % 2, 3 + (i - 9) / 2, 2.0) };
+        let wide = (RIGHT - LEFT + 12.0) / columns - 12.0;
         let min = at(LEFT + column as f32 * (wide + 12.0), 94.0 + row as f32 * 120.0);
         let area = Area { min, max: min + at(wide, 112.0) };
         let on = facts.switches.contains(&extra.switch);

@@ -18,9 +18,9 @@ pub(crate) const fn size(sheet: Sheet) -> Vec2 {
         Sheet::Button(_) => at(640.0, 342.0),
         Sheet::Wheel(_) => at(720.0, 600.0),
         Sheet::ReadyMade => at(600.0, 474.0),
-        Sheet::Shortcuts => at(600.0, 520.0),
+        Sheet::Shortcuts => at(600.0, 484.0),
         Sheet::Paste | Sheet::Forget => at(420.0, 214.0),
-        Sheet::Speak => at(480.0, 350.0),
+        Sheet::Speak => at(480.0, 312.0),
     }
 }
 
@@ -276,11 +276,11 @@ fn speak(w: &mut Window, area: Area, facts: &Facts) -> bool {
     if let Some(picked) = ui.choices(id("speak with", 0), place, &["This PC", "Windows"], chosen) {
         w.wants.push(Want::SpeakHere(picked == 0));
     }
-    let about = "This PC needs no internet and no account, after one download of 190 MB from \
-        huggingface.co. Windows sends your voice to Microsoft to write it down.";
+    let about = "This PC needs no internet and no account, after one download from \
+        huggingface.co. Windows sends your voice to Microsoft.";
     ui.c.paragraph(about, area.min + at(28.0, 144.0), t::SMALL, wide, Align::Left, theme.soft);
     let ink = if facts.speech_needs.is_some() { theme.amber } else { theme.text };
-    ui.c.paragraph(&facts.speech, area.min + at(28.0, 244.0), t::BODY, wide, Align::Left, ink);
+    ui.c.paragraph(&facts.speech, area.min + at(28.0, 208.0), t::BODY, wide, Align::Left, ink);
     let y = area.max.y - 56.0;
     let place = Area::new(area.min.x + 28.0, y, area.min.x + 228.0, y + 36.0);
     match (facts.voice_model, facts.speech_needs) {
