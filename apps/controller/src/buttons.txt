@@ -24,6 +24,25 @@ FROM THE FIRST START (blue light)
 
   * can do something else, everywhere or in one program
 
+A SECOND JOB
+  Each button with a * can do something more when you hold it for a moment.
+  In the window, click the button and choose "Hold". A button with a second
+  job acts when you let go. Those without one act at once, as before.
+
+WHAT A BUTTON CAN DO
+  Basics, editing (copy, cut, redo, save, clipboard history, emoji), windows
+  (snap, maximize, minimize), web (tabs, zoom), media and volume, the next
+  screen, and eight shortcuts of your own.
+
+YOUR SHORTCUTS
+  Open the settings file and change the lines "shortcut 1" to "shortcut 8".
+  Keys such as Ctrl+Shift+T, or the word open and then a web address or the
+  full path of a file. Then give "Shortcut 1" to a button or the wheel.
+
+SHARE YOUR BUTTONS
+  "Ready-made & more" copies your buttons as text. A friend copies that text
+  and chooses "Paste buttons". Lines that open something are never shared.
+
 SWITCH IT OFF AND ON (red light)
   Hold Share and Options together for one second.
   Ctrl, Alt, Shift and P on a real keyboard does the same.
@@ -60,6 +79,10 @@ MOVING A WINDOW (from the wheel or a button of your choice)
   Left stick           Make it larger or smaller
   Arrows               Snap it to a side
   Any button           Done
+
+LEARN FROM THE MOUSE
+  Clicks with your real mouse also teach the app what you click in a program.
+  Only numbers are kept, and nothing about what you type.
 
 LASER DOT (from the wheel or a button of your choice)
   A red dot goes with the pointer. The same again switches it off.

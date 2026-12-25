@@ -2,7 +2,7 @@
 #![allow(unsafe_code)]
 
 use crate::send::{Outlet, Stroke, as_set_up, share_of};
-use model::PcKey;
+use model::{FROM_THIS_APP, PcKey};
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{HWND, POINT, RECT};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
@@ -22,9 +22,6 @@ use windows::Win32::UI::WindowsAndMessaging::{
     SM_YVIRTUALSCREEN, SW_RESTORE, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOZORDER, SetWindowPos,
     ShowWindow, WS_THICKFRAME,
 };
-
-/// Marks what this app sends, so it can tell its own strokes from others.
-const FROM_THIS_APP: usize = 0x5041_4431;
 
 /// Sends to Windows.
 #[derive(Default)]
@@ -236,5 +233,7 @@ fn key_code(key: PcKey) -> (VIRTUAL_KEY, bool) {
         PcKey::PageDown => (VK_NEXT, true),
         PcKey::NextTrack => (VK_MEDIA_NEXT_TRACK, true),
         PcKey::PreviousTrack => (VK_MEDIA_PREV_TRACK, true),
+        // End, Home, Insert and Delete are among those added later.
+        PcKey::Vk(code) => (VIRTUAL_KEY(u16::from(code)), matches!(code, 0x23 | 0x24 | 0x2D | 0x2E)),
     }
 }

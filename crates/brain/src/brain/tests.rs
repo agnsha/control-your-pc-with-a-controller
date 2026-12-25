@@ -105,6 +105,8 @@ impl Pc {
                 Action::ReleaseAll => self.held.clear(),
                 Action::MoveBy(by) => self.pointer += by,
                 Action::MoveTo(at) => self.pointer = at,
+                Action::Open(which) => self.log.push(format!("open {which}")),
+                Action::NextScreen => self.log.push("next screen".to_owned()),
                 Action::Scroll(by) => self.wheel += by,
                 Action::Window { by, grow } => {
                     self.window.0 += by;
@@ -678,7 +680,8 @@ fn every_button_can_do_everything_and_lets_go_again() {
             let quiet =
                 matches!(does, Does::Nothing | Does::Middle | Does::Keyboard | Does::Laser | Does::Carry);
             // The log leaves out the Windows key when it is alone.
-            let quiet = quiet || does == Does::StartMenu;
+            // Shortcuts that stand for nothing yet.
+            let quiet = quiet || does == Does::StartMenu || does.name().starts_with("Shortcut");
             assert_eq!(keys.is_empty(), quiet, "{button:?} {does:?} {keys:?}");
             assert!(pc.held.is_empty(), "{button:?} {does:?} left {:?} down", pc.held);
         }
@@ -1038,4 +1041,59 @@ fn the_wheel_does_what_was_put_on_it() {
         s.sticks(Vec2::ZERO, Vec2::ZERO)
     });
     assert_eq!(pc.brain.mode(), Mode::Carrying);
+}
+
+/// The top button talks, and pastes when held; the bottom one clicks, and
+/// opens the start menu when held.
+fn two_jobs() -> Pc {
+    let mut pc = Pc::with(SONY);
+    let mut wishes = everything();
+    wishes.layout.set_held(Button::Top, Does::Paste);
+    wishes.layout.set_held(Button::Bottom, Does::Enter);
+    wishes.layout.set_held(Button::Share, Does::Copy);
+    wishes.layout.set_held(Button::Right, Does::Click);
+    pc.brain.set_preferences(wishes);
+    pc
+}
+
+#[test]
+fn a_short_press_acts_when_let_go_and_a_hold_does_the_second_job() {
+    let mut pc = two_jobs();
+    assert_eq!(pc.pressed(|s| s.down(Button::Bottom).wait_ms(200)), Vec::<String>::new());
+    assert_eq!(pc.pressed(|s| s.up(Button::Bottom).wait_ms(50)), ["MouseLeft"]);
+    assert_eq!(pc.pressed(|s| s.down(Button::Bottom).wait_ms(500)), ["Enter"]);
+    assert_eq!(pc.pressed(|s| s.wait_ms(900).up(Button::Bottom).wait_ms(50)), Vec::<String>::new(), "once");
+    assert_eq!(pc.pressed(|s| s.down(Button::Share).wait_ms(500).up(Button::Share)), ["Ctrl+C"]);
+    // Click as the second job stays down until the button is let go.
+    pc.play(|s| s.down(Button::Right).wait_ms(500));
+    assert!(pc.held.contains(&PcKey::MouseLeft));
+    pc.play(|s| s.up(Button::Right).wait_ms(20));
+    assert!(pc.held.is_empty());
+}
+
+#[test]
+fn a_button_without_a_second_job_still_drags() {
+    let mut pc = two_jobs();
+    pc.play(|s| s.down(Button::Left).wait_ms(20));
+    assert!(pc.held.contains(&PcKey::MouseRight), "down at once");
+}
+
+#[test]
+fn holding_both_small_buttons_still_switches_off() {
+    let mut pc = two_jobs();
+    let keys = pc.pressed(|s| s.down(Button::Share).down(Button::Options).wait_ms(1_200));
+    assert_eq!(keys, Vec::<String>::new());
+    assert!(matches!(pc.brain.mode(), Mode::Off(_)), "{:?}", pc.brain.mode());
+}
+
+#[test]
+fn a_real_click_teaches_the_habits_and_nothing_about_the_hand() {
+    let mut brain = Brain::new(Preferences::default());
+    let targets = [Target::new(Area::new(100.0, 100.0, 160.0, 130.0), TargetKind::Click)];
+    let desk = Desk { pointer: Vec2::ZERO, screen: SCREEN, targets: &targets, program: 5 };
+    brain.mouse_clicked(Vec2::new(900.0, 900.0), &desk);
+    assert!(brain.habits().is_empty(), "nothing is there");
+    brain.mouse_clicked(Vec2::new(120.0, 110.0), &desk);
+    assert!(!brain.habits().is_empty());
+    assert!(brain.habits().days().is_empty(), "no score for it");
 }

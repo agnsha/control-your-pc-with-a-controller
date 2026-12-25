@@ -418,7 +418,7 @@ pub(crate) fn bend(stick: Vec2, dead: f32, curve: f32) -> Vec2 {
 }
 
 /// The smallest thing at this place.
-fn smallest(desk: &Desk<'_>, at: Vec2) -> Option<Target> {
+pub(crate) fn smallest(desk: &Desk<'_>, at: Vec2) -> Option<Target> {
     let room = |t: &Target| t.area.size().x * t.area.size().y;
     desk.targets
         .iter()

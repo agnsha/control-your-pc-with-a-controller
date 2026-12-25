@@ -2,7 +2,7 @@
 //! and out, so all of it can be tested without a window.
 
 use crate::session::Show;
-use crate::settings::{Choices, SPEEDS};
+use crate::settings::{Changes, Choices, SPEEDS};
 use crate::troubles::STEAM;
 use brain::{Does, Layout, Mode, OffReason, WHEEL};
 use model::{Button, Link};
@@ -29,6 +29,8 @@ pub struct Around {
     pub heard: bool,
     /// When nothing was learned in this run yet.
     pub learned: Learned,
+    /// Shared buttons from the clipboard that wait for a yes.
+    pub offer: Option<(Choices, Changes)>,
 }
 
 /// What the rest of the app has to do after a click.
@@ -42,6 +44,10 @@ pub enum Wanted {
     AutoStart(bool),
     /// Forget what was learned.
     Forget,
+    /// Put the buttons on the clipboard.
+    Copy,
+    /// Read the clipboard, and offer what is there.
+    Paste,
     /// Measure the resting controller.
     HoldStill,
     /// Do something about a trouble.
@@ -71,7 +77,7 @@ fn programs(choices: &Choices, around: &Around) -> Vec<String> {
 fn uses(choices: &Choices, does: Does) -> bool {
     let brain = &choices.usual.brain;
     let on_wheel = brain.wheel && brain.slices.contains(&does);
-    on_wheel || brain.layout.each().any(|(_, d)| d == does)
+    on_wheel || brain.layout.each().chain(brain.layout.each_held()).any(|(_, d)| d == does)
 }
 
 fn switches(choices: &Choices, around: &Around) -> Vec<Switch> {
@@ -88,6 +94,7 @@ fn switches(choices: &Choices, around: &Around) -> Vec<Switch> {
         (Switch::FindPointer, brain.find),
         (Switch::Laser, uses(choices, Does::Laser)),
         (Switch::Carry, uses(choices, Does::Carry)),
+        (Switch::LearnMouse, all.learn_mouse),
         (Switch::SleepLight, all.sleep_light),
         (Switch::Light, all.light),
         (Switch::Rumble, all.rumble),
@@ -139,7 +146,9 @@ pub fn facts(choices: &Choices, now: Option<&Show>, around: &Around) -> Facts {
             | Mode::Carrying => None,
         },
         layout: choices.within(whose, false).brain.layout.each().collect(),
+        holds: choices.within(whose, false).brain.layout.each_held().collect(),
         wheel: choices.usual.brain.slices,
+        shortcuts: (0..choices.opens.len()).map(|i| choices.shortcut(i)).collect(),
         programs: programs.iter().map(|name| pretty(name)).collect(),
         program,
         has_own: choices.programs.contains_key(whose),
@@ -148,6 +157,7 @@ pub fn facts(choices: &Choices, now: Option<&Show>, around: &Around) -> Facts {
         learned: now.and_then(|n| n.learned.clone()).unwrap_or_else(|| around.learned.clone()),
         speech: around.speech.0.clone(),
         speech_needs: around.speech.1,
+        offer: around.offer.as_ref().map(|(_, changes)| (changes.in_words(), changes.differ != [0; 4])),
         speak: speak_button(choices),
         speaking: matches!(mode, Mode::Writing { listening: true }),
         heard: around.heard,
@@ -171,6 +181,7 @@ pub fn apply(want: Want, choices: &mut Choices, around: &mut Around) -> Option<W
             return Some(Wanted::Choices(done));
         }
         Want::Button(button, does) => choices.set_button(around.chosen.as_deref(), button, does),
+        Want::Hold(button, does) => choices.set_hold(around.chosen.as_deref(), button, does),
         Want::Wheel(slice, does) => choices.set_slice(slice, does),
         Want::UsualWheel => choices.usual.brain.slices = WHEEL,
         Want::Program(which) => {
@@ -190,9 +201,26 @@ pub fn apply(want: Want, choices: &mut Choices, around: &mut Around) -> Option<W
             for (button, does) in layout.each() {
                 choices.set_button(around.chosen.as_deref(), button, does);
             }
+            // "As usual" also takes away, or gives back, the second jobs.
+            if kind == ReadyMade::Usual {
+                let usual =
+                    if around.chosen.is_some() { choices.usual.brain.layout } else { Layout::default() };
+                for (button, does) in usual.each_held() {
+                    choices.set_hold(around.chosen.as_deref(), button, does);
+                }
+            }
         }
         Want::Look(look) => choices.usual.look = look,
         Want::Forget => return Some(Wanted::Forget),
+        Want::CopyButtons => return Some(Wanted::Copy),
+        Want::PasteButtons => {
+            around.offer = None;
+            return Some(Wanted::Paste);
+        }
+        Want::UseButtons => {
+            let text = around.offer.take().map(|(theirs, _)| theirs.share_text())?;
+            (*choices, _) = choices.with_shared(&text);
+        }
         Want::HoldStill => return Some(Wanted::HoldStill),
         Want::File => return Some(Wanted::WayOut(WayOut::File)),
         Want::WayOut(way) => return Some(Wanted::WayOut(way)),
@@ -226,6 +254,9 @@ fn flip(switch: Switch, on: bool, choices: &mut Choices) {
             if choices.usual.brain.layout.of(button) == does {
                 choices.set_button(None, button, usual);
             }
+            if choices.usual.brain.layout.held(button) == does {
+                choices.set_hold(None, button, Does::Nothing);
+            }
         }
     };
     if switch == Switch::Laser {
@@ -245,6 +276,7 @@ fn flip(switch: Switch, on: bool, choices: &mut Choices) {
         Switch::Hop => &mut all.brain.hop,
         Switch::GlideScroll => &mut all.brain.glide,
         Switch::FindPointer => &mut all.brain.find,
+        Switch::LearnMouse => &mut all.learn_mouse,
         Switch::SleepLight => &mut all.sleep_light,
         Switch::Light => &mut all.light,
         Switch::Rumble => &mut all.rumble,
@@ -319,7 +351,7 @@ pub fn speak_button(choices: &Choices) -> Option<Button> {
 mod tests {
     use super::*;
 
-    const SWITCHES: [Switch; 16] = [
+    const SWITCHES: [Switch; 17] = [
         Switch::LockOn,
         Switch::Frame,
         Switch::Swipes,
@@ -331,6 +363,7 @@ mod tests {
         Switch::FindPointer,
         Switch::Laser,
         Switch::Carry,
+        Switch::LearnMouse,
         Switch::SleepLight,
         Switch::Light,
         Switch::Rumble,

@@ -39,6 +39,32 @@ pub enum Does {
     Carry,
     Mute,
     Keyboard,
+    NewTab,
+    ReopenTab,
+    PreviousTab,
+    SelectAll,
+    Cut,
+    Redo,
+    Save,
+    ClipboardHistory,
+    Emoji,
+    SnapLeft,
+    SnapRight,
+    Maximize,
+    Minimize,
+    NextScreen,
+    VolumeUp,
+    VolumeDown,
+    ZoomIn,
+    ZoomOut,
+    Shortcut1,
+    Shortcut2,
+    Shortcut3,
+    Shortcut4,
+    Shortcut5,
+    Shortcut6,
+    Shortcut7,
+    Shortcut8,
     Nothing,
 }
 
@@ -49,13 +75,15 @@ pub(crate) enum Way {
     Hold(PcKey),
     /// Pressed once, with others held around it.
     Press(&'static [PcKey], PcKey),
+    /// One of the person's own, from 0.
+    Shortcut(u8),
     /// Needs the rest of the brain.
     Special,
 }
 
 impl Does {
     /// All of them, in the order of the list to pick from.
-    pub const ALL: [Self; 34] = [
+    pub const ALL: [Self; 60] = [
         Self::Click,
         Self::RightClick,
         Self::MiddleClick,
@@ -89,6 +117,32 @@ impl Does {
         Self::Carry,
         Self::Mute,
         Self::Keyboard,
+        Self::NewTab,
+        Self::ReopenTab,
+        Self::PreviousTab,
+        Self::SelectAll,
+        Self::Cut,
+        Self::Redo,
+        Self::Save,
+        Self::ClipboardHistory,
+        Self::Emoji,
+        Self::SnapLeft,
+        Self::SnapRight,
+        Self::Maximize,
+        Self::Minimize,
+        Self::NextScreen,
+        Self::VolumeUp,
+        Self::VolumeDown,
+        Self::ZoomIn,
+        Self::ZoomOut,
+        Self::Shortcut1,
+        Self::Shortcut2,
+        Self::Shortcut3,
+        Self::Shortcut4,
+        Self::Shortcut5,
+        Self::Shortcut6,
+        Self::Shortcut7,
+        Self::Shortcut8,
         Self::Nothing,
     ];
 
@@ -129,6 +183,32 @@ impl Does {
             Self::Carry => "Move the window",
             Self::Mute => "Mute",
             Self::Keyboard => "Controller keyboard",
+            Self::NewTab => "New tab",
+            Self::ReopenTab => "Reopen closed tab",
+            Self::PreviousTab => "Previous tab",
+            Self::SelectAll => "Select all",
+            Self::Cut => "Cut",
+            Self::Redo => "Redo",
+            Self::Save => "Save",
+            Self::ClipboardHistory => "Clipboard history",
+            Self::Emoji => "Emoji panel",
+            Self::SnapLeft => "Snap left",
+            Self::SnapRight => "Snap right",
+            Self::Maximize => "Maximize",
+            Self::Minimize => "Minimize",
+            Self::NextScreen => "Next screen",
+            Self::VolumeUp => "Volume up",
+            Self::VolumeDown => "Volume down",
+            Self::ZoomIn => "Zoom in",
+            Self::ZoomOut => "Zoom out",
+            Self::Shortcut1 => "Shortcut 1",
+            Self::Shortcut2 => "Shortcut 2",
+            Self::Shortcut3 => "Shortcut 3",
+            Self::Shortcut4 => "Shortcut 4",
+            Self::Shortcut5 => "Shortcut 5",
+            Self::Shortcut6 => "Shortcut 6",
+            Self::Shortcut7 => "Shortcut 7",
+            Self::Shortcut8 => "Shortcut 8",
             Self::Nothing => "Nothing",
         }
     }
@@ -166,6 +246,31 @@ impl Does {
             Self::NextSlide => Way::Press(&[], PcKey::PageDown),
             Self::PreviousSlide => Way::Press(&[], PcKey::PageUp),
             Self::Mute => Way::Press(&[], PcKey::Mute),
+            Self::NewTab => Way::Press(&[PcKey::Ctrl], PcKey::T),
+            Self::ReopenTab => Way::Press(&[PcKey::Ctrl, PcKey::Shift], PcKey::T),
+            Self::PreviousTab => Way::Press(&[PcKey::Ctrl, PcKey::Shift], PcKey::Tab),
+            Self::SelectAll => Way::Press(&[PcKey::Ctrl], PcKey::Vk(b'A')),
+            Self::Cut => Way::Press(&[PcKey::Ctrl], PcKey::Vk(b'X')),
+            Self::Redo => Way::Press(&[PcKey::Ctrl], PcKey::Vk(b'Y')),
+            Self::Save => Way::Press(&[PcKey::Ctrl], PcKey::Vk(b'S')),
+            Self::ClipboardHistory => Way::Press(&[PcKey::Windows], PcKey::V),
+            Self::Emoji => Way::Press(&[PcKey::Windows], PcKey::Period),
+            Self::SnapLeft => Way::Press(&[PcKey::Windows], PcKey::Left),
+            Self::SnapRight => Way::Press(&[PcKey::Windows], PcKey::Right),
+            Self::Maximize => Way::Press(&[PcKey::Windows], PcKey::Up),
+            Self::Minimize => Way::Press(&[PcKey::Windows], PcKey::Down),
+            Self::VolumeUp => Way::Press(&[], PcKey::VolumeUp),
+            Self::VolumeDown => Way::Press(&[], PcKey::VolumeDown),
+            Self::ZoomIn => Way::Press(&[PcKey::Ctrl], PcKey::Vk(0xBB)),
+            Self::ZoomOut => Way::Press(&[PcKey::Ctrl], PcKey::Vk(0xBD)),
+            Self::Shortcut1 => Way::Shortcut(0),
+            Self::Shortcut2 => Way::Shortcut(1),
+            Self::Shortcut3 => Way::Shortcut(2),
+            Self::Shortcut4 => Way::Shortcut(3),
+            Self::Shortcut5 => Way::Shortcut(4),
+            Self::Shortcut6 => Way::Shortcut(5),
+            Self::Shortcut7 => Way::Shortcut(6),
+            Self::Shortcut8 => Way::Shortcut(7),
             Self::Speak
             | Self::Escape
             | Self::Erase
@@ -175,10 +280,105 @@ impl Does {
             | Self::Laser
             | Self::Carry
             | Self::Keyboard
+            | Self::NextScreen
             | Self::Nothing => Way::Special,
         }
     }
 }
+
+/// The same actions in groups, for picking from. Each is in one of them.
+pub const GROUPS: [(&str, &[Does]); 6] = [
+    (
+        "Basics",
+        &[
+            Does::Click,
+            Does::RightClick,
+            Does::MiddleClick,
+            Does::Speak,
+            Does::Enter,
+            Does::Escape,
+            Does::Erase,
+            Does::Tab,
+            Does::Middle,
+            Does::NextScreen,
+            Does::Keyboard,
+            Does::Nothing,
+        ],
+    ),
+    (
+        "Editing",
+        &[
+            Does::Copy,
+            Does::Cut,
+            Does::Paste,
+            Does::Undo,
+            Does::Redo,
+            Does::SelectAll,
+            Does::Save,
+            Does::ClipboardHistory,
+            Does::Emoji,
+        ],
+    ),
+    (
+        "Windows",
+        &[
+            Does::StartMenu,
+            Does::Windows,
+            Does::Taskbar,
+            Does::Desktop,
+            Does::Screenshot,
+            Does::SnapLeft,
+            Does::SnapRight,
+            Does::Maximize,
+            Does::Minimize,
+            Does::Carry,
+            Does::Laser,
+        ],
+    ),
+    (
+        "Web",
+        &[
+            Does::NewTab,
+            Does::CloseTab,
+            Does::ReopenTab,
+            Does::PreviousTab,
+            Does::NextTab,
+            Does::Refresh,
+            Does::Back,
+            Does::Forward,
+            Does::ZoomIn,
+            Does::ZoomOut,
+            Does::FullScreen,
+        ],
+    ),
+    (
+        "Media",
+        &[
+            Does::PlayPause,
+            Does::PreviousTrack,
+            Does::NextTrack,
+            Does::VolumeDown,
+            Does::VolumeUp,
+            Does::Mute,
+            Does::VideoFullScreen,
+            Does::PreviousSlide,
+            Does::NextSlide,
+        ],
+    ),
+    (
+        "Yours",
+        &[
+            Does::Shortcut1,
+            Does::Shortcut2,
+            Does::Shortcut3,
+            Does::Shortcut4,
+            Does::Shortcut5,
+            Does::Shortcut6,
+            Does::Shortcut7,
+            Does::Shortcut8,
+        ],
+    ),
+];
 
 /// The quick wheel as it comes, clockwise from the top. What is used most is
 /// straight up, down, left and right.
@@ -194,13 +394,17 @@ pub const WHEEL: [Does; 8] = [
 ];
 
 /// What the buttons do that can be changed. The triggers, L1 and the D-pad
-/// always do the same.
+/// always do the same. Each can have a second job for when it is held, which is
+/// `Nothing` for one that has none.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Layout([Does; 9]);
+pub struct Layout {
+    press: [Does; 9],
+    hold: [Does; 9],
+}
 
 impl Default for Layout {
     fn default() -> Self {
-        Self([
+        let press = [
             Does::Click,
             Does::Escape,
             Does::RightClick,
@@ -210,7 +414,8 @@ impl Default for Layout {
             Does::Middle,
             Does::Screenshot,
             Does::StartMenu,
-        ])
+        ];
+        Self { press, hold: [Does::Nothing; 9] }
     }
 }
 
@@ -273,7 +478,18 @@ impl Layout {
 
     /// Every button that can be changed, and what it does.
     pub fn each(&self) -> impl Iterator<Item = (Button, Does)> {
-        Self::BUTTONS.into_iter().zip(self.0)
+        Self::BUTTONS.into_iter().zip(self.press)
+    }
+
+    /// Every button that can be changed, and its job when it is held.
+    pub fn each_held(&self) -> impl Iterator<Item = (Button, Does)> {
+        Self::BUTTONS.into_iter().zip(self.hold)
+    }
+
+    /// What a button does when it is held. `Nothing` for no second job.
+    #[must_use]
+    pub fn held(&self, button: Button) -> Does {
+        self.each_held().find_map(|(b, does)| (b == button).then_some(does)).unwrap_or(Does::Nothing)
     }
 
     /// For a video that fills the screen. The right trigger still clicks.
@@ -290,15 +506,33 @@ impl Layout {
     /// Gives a button something else to do. Ignores one that can't be
     /// changed.
     pub fn set(&mut self, button: Button, does: Does) {
-        if let Some(place) = Self::BUTTONS.iter().position(|b| *b == button).and_then(|i| self.0.get_mut(i)) {
-            *place = does;
-        }
+        put(&mut self.press, button, does);
+    }
+
+    /// Gives a button a second job for when it is held, or takes it away with
+    /// `Nothing`.
+    pub fn set_held(&mut self, button: Button, does: Does) {
+        put(&mut self.hold, button, does);
+    }
+}
+
+fn put(jobs: &mut [Does; 9], button: Button, does: Does) {
+    if let Some(place) = Layout::BUTTONS.iter().position(|b| *b == button).and_then(|i| jobs.get_mut(i)) {
+        *place = does;
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_action_is_in_one_group() {
+        for does in Does::ALL {
+            let found = GROUPS.iter().flat_map(|(_, all)| all.iter()).filter(|d| **d == does).count();
+            assert_eq!(found, 1, "{does:?}");
+        }
+    }
 
     #[test]
     fn every_name_finds_its_own_action() {

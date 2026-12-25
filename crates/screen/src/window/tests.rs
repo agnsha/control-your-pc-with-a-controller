@@ -1,6 +1,6 @@
 use super::*;
 use crate::{ButtonNames, Learned, Shown, Slide, Switch, WayOut};
-use brain::{Layout, WHEEL};
+use brain::{Does, Layout, WHEEL};
 use model::{ButtonSet, PadFamily};
 use pretend::Chance;
 
@@ -16,7 +16,9 @@ pub(crate) fn facts() -> Facts {
         on: true,
         why_off: None,
         layout: Layout::default().each().collect(),
+        holds: Layout::default().each_held().collect(),
         wheel: WHEEL,
+        shortcuts: vec!["nothing".into(); 8],
         programs: vec!["Chrome".into(), "VLC".into()],
         program: None,
         has_own: false,
@@ -33,6 +35,7 @@ pub(crate) fn facts() -> Facts {
         speak: Some(Button::Top),
         speaking: false,
         heard: false,
+        offer: Some(("This changes 3 buttons, 1 held button, 2 wheel slices, 1 shortcut.".into(), true)),
         look: Look::Light,
         dark: false,
         calm: false,
@@ -88,6 +91,13 @@ impl Person {
                     }
                 }
             }
+            Want::Hold(button, does) => {
+                for (which, what) in &mut facts.holds {
+                    if *which == button {
+                        *what = does;
+                    }
+                }
+            }
             Want::Wheel(slice, does) => facts.wheel[slice] = does,
             Want::UsualWheel => facts.wheel = WHEEL,
             Want::Program(which) => {
@@ -97,7 +107,14 @@ impl Person {
             Want::Look(look) => facts.look = look,
             Want::Forget => facts.learned = Learned::default(),
             Want::GuideSeen => facts.first_time = false,
-            Want::PutAway(_) | Want::ReadyMade(_) | Want::HoldStill | Want::File | Want::WayOut(_) => {}
+            Want::PutAway(_)
+            | Want::ReadyMade(_)
+            | Want::CopyButtons
+            | Want::PasteButtons
+            | Want::UseButtons
+            | Want::HoldStill
+            | Want::File
+            | Want::WayOut(_) => {}
         }
     }
 
@@ -182,6 +199,7 @@ fn every_switch_can_be_reached_and_goes_both_ways() {
         Switch::FindPointer,
         Switch::Laser,
         Switch::Carry,
+        Switch::LearnMouse,
         Switch::SleepLight,
         Switch::Light,
         Switch::Rumble,
@@ -282,6 +300,8 @@ fn a_sheet_closes_by_escape_and_by_a_click_beside_it() {
         Sheet::Wheel(None),
         Sheet::Wheel(Some(3)),
         Sheet::ReadyMade,
+        Sheet::Shortcuts,
+        Sheet::Paste,
         Sheet::Forget,
     ] {
         for by_key in [true, false] {
@@ -478,10 +498,16 @@ fn pictures() {
             now_s += 1.0 / 60.0;
             window.frame(now_s, 1040 * 3 / 2, 716 * 3 / 2, facts);
         }
-        std::fs::write(format!("/tmp/w-{name}.png"), window.canvas().png().unwrap()).unwrap();
+        let file = std::env::temp_dir().join(format!("w-{name}.png"));
+        std::fs::write(file, window.canvas().png().unwrap()).unwrap();
     };
     for (look, tag) in [(Look::Light, "light"), (Look::Dark, "dark")] {
         let mut now = Facts { look, ..facts() };
+        // Second jobs and shortcuts, to see that the longest words fit.
+        now.holds[3].1 = Does::ClipboardHistory;
+        now.holds[5].1 = Does::VideoFullScreen;
+        now.shortcuts[0] = "Ctrl+Shift+T".into();
+        now.shortcuts[1] = "open https://example.com/a/very/long/address/that/goes/on/and/on".into();
         for page in Page::ALL {
             window.go_to(page);
             now.pad.buttons = if page == Page::Home {
@@ -500,6 +526,8 @@ fn pictures() {
             ("button", Sheet::Button(Button::Top)),
             ("wheel", Sheet::Wheel(None)),
             ("ready", Sheet::ReadyMade),
+            ("shortcuts", Sheet::Shortcuts),
+            ("paste", Sheet::Paste),
             ("forget", Sheet::Forget),
         ] {
             window.go_to(Page::Home);

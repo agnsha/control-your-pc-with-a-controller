@@ -17,6 +17,10 @@ pub enum Action {
     Up(PcKey),
     /// Let go of everything that is down.
     ReleaseAll,
+    /// Open what the shortcut of this number, from 0, stands for.
+    Open(u8),
+    /// Put the pointer in the middle of the next screen.
+    NextScreen,
     /// Move the window in front, and make it larger, both in pixels.
     Window {
         /// Right and down.
@@ -70,10 +74,34 @@ pub enum PcKey {
     F,
     PageUp,
     PageDown,
+    /// Any other key, by Windows' number for it, for a person's shortcuts.
+    Vk(u8),
 }
 
 impl PcKey {
-    /// Every key, in the order of their numbers.
+    /// Where the numbers of [`PcKey::Vk`] begin.
+    const OTHERS: u16 = 256;
+
+    /// A number for this key, to tell another process about it.
+    #[must_use]
+    #[allow(clippy::wildcard_enum_match_arm)] // All others have their place in the list.
+    pub fn number(self) -> u16 {
+        match self {
+            Self::Vk(code) => Self::OTHERS + u16::from(code),
+            named => Self::ALL.iter().position(|k| *k == named).map_or(u16::MAX, |i| i as u16),
+        }
+    }
+
+    /// The key of a number. `None` for a number that stands for none.
+    #[must_use]
+    pub fn from_number(number: u16) -> Option<Self> {
+        match number.checked_sub(Self::OTHERS) {
+            Some(code) => u8::try_from(code).ok().map(Self::Vk),
+            None => Self::ALL.get(usize::from(number)).copied(),
+        }
+    }
+
+    /// Every key with a name, in the order of their numbers.
     pub const ALL: [Self; 37] = [
         Self::MouseLeft,
         Self::MouseRight,
@@ -133,8 +161,11 @@ mod tests {
     #[test]
     fn every_key_is_listed_at_its_own_number() {
         for (i, key) in PcKey::ALL.into_iter().enumerate() {
-            assert_eq!(key as usize, i, "{key:?}");
+            assert_eq!(usize::from(key.number()), i, "{key:?}");
         }
-        assert_eq!(PcKey::PageDown as usize + 1, PcKey::ALL.len(), "a new last key belongs in the list too");
+        for key in PcKey::ALL.into_iter().chain([PcKey::Vk(0), PcKey::Vk(255)]) {
+            assert_eq!(PcKey::from_number(key.number()), Some(key));
+        }
+        assert_eq!(PcKey::from_number(99), None);
     }
 }

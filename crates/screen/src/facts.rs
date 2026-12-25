@@ -20,6 +20,7 @@ pub enum Switch {
     FindPointer,
     Laser,
     Carry,
+    LearnMouse,
     SleepLight,
     Light,
     Rumble,
@@ -137,8 +138,12 @@ pub struct Facts {
     pub why_off: Option<&'static str>,
     /// What the buttons do, for the program chosen below.
     pub layout: Vec<(Button, Does)>,
+    /// What they do when held. `Nothing` for no second job.
+    pub holds: Vec<(Button, Does)>,
     /// The slices of the quick wheel, clockwise from the top.
     pub wheel: [Does; 8],
+    /// What the eight own shortcuts do, in words.
+    pub shortcuts: Vec<String>,
     /// Programs to choose from.
     pub programs: Vec<String>,
     /// The chosen one.
@@ -157,6 +162,9 @@ pub struct Facts {
     pub speech_needs: Option<WayOut>,
     /// The button that starts speaking.
     pub speak: Option<Button>,
+    /// Shared buttons that wait: what they would change, in words, and whether
+    /// there is anything to use.
+    pub offer: Option<(String, bool)>,
     /// Windows types what the person says at the moment.
     pub speaking: bool,
     /// Something was typed into the box of the guide.
@@ -186,6 +194,8 @@ pub enum Want {
     Slide(Slide, f32, bool),
     /// Gives a button something to do.
     Button(Button, Does),
+    /// Gives a button a second job for when it is held, or `Nothing`.
+    Hold(Button, Does),
     /// Puts something on the quick wheel.
     Wheel(usize, Does),
     /// The usual quick wheel.
@@ -200,6 +210,12 @@ pub enum Want {
     Forget,
     /// Measures the resting controller.
     HoldStill,
+    /// Puts the buttons on the clipboard, to give to somebody.
+    CopyButtons,
+    /// Reads shared buttons from the clipboard.
+    PasteButtons,
+    /// Uses the shared buttons that were read.
+    UseButtons,
     /// Opens the settings file.
     File,
     /// Does something about a notice.

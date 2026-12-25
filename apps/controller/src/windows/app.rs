@@ -8,7 +8,7 @@ use crate::files::Files;
 use crate::input::{self, Ending};
 use crate::panel::{self, Around, Wanted, speak_button};
 use crate::session::{Place, Session, Show, Told, learned as so_far};
-use crate::settings::{Choices, Settings};
+use crate::settings::{Choices, Open, Settings, may_open};
 use crate::troubles::{Trouble, Troubles, signs};
 use brain::{Habits, Mode, News, OffReason};
 use desktop::{Desktop, Entry, Front, Happening, Missing, SettingsPage, Used};
@@ -79,6 +79,7 @@ pub fn run(words: &[OsString]) -> Result<(), Box<dyn Error>> {
     let heart = Heart::start(std::io::stdout())?;
     let show = Arc::new(Newest::new());
     let learned = Arc::new(Newest::new());
+    let open = Arc::new(Newest::new());
     let (tell, told) = channel();
 
     let (habits, damaged) = files.habits();
@@ -92,6 +93,7 @@ pub fn run(words: &[OsString]) -> Result<(), Box<dyn Error>> {
     let input = std::thread::Builder::new().name("input".into()).spawn({
         let (show, waker, board) = (Arc::clone(&show), desktop.waker(), Arc::clone(finder.board()));
         let (learned, failed) = (Arc::clone(&learned), Arc::clone(&failed));
+        let open = Arc::clone(&open);
         move || {
             let ran = catch_unwind(AssertUnwindSafe(|| {
                 let session = Session::new(WindowsOutlet::default(), settings, board, place_of);
@@ -103,8 +105,16 @@ pub fn run(words: &[OsString]) -> Result<(), Box<dyn Error>> {
                     Source::nothing()
                 });
                 let wake = || waker.wake();
-                let around =
-                    input::Around { told, guessing, heart, show: &show, learned: &learned, wake: &wake, log };
+                let around = input::Around {
+                    told,
+                    guessing,
+                    heart,
+                    show: &show,
+                    learned: &learned,
+                    open: &open,
+                    wake: &wake,
+                    log,
+                };
                 input::run(session, source, around)
             }));
             if ran.as_ref().is_ok_and(|ending| *ending == Ending::GuardIsGone) {
@@ -161,7 +171,8 @@ pub fn run(words: &[OsString]) -> Result<(), Box<dyn Error>> {
     if with_window {
         app.open_panel();
     }
-    let ended = app.run(&mut desktop, &show, &learned);
+    app.tell_wrong_lines();
+    let ended = app.run(&mut desktop, &show, &learned, &open);
     // Hanging up ends the input thread, which lets go of everything.
     let (files, fresh) = (app.files.clone(), app.fresh);
     drop(app);
@@ -189,7 +200,12 @@ fn recording_to_play(words: &[OsString]) -> Result<Option<Vec<recorder::Entry>>,
 }
 
 fn place_of(at: Vec2) -> Option<Place> {
-    desktop::screen_at(at).map(|s| Place { all: s.all, free: s.free, zoom: s.zoom })
+    desktop::screen_at(at).map(|s| Place {
+        all: s.all,
+        free: s.free,
+        zoom: s.zoom,
+        next: desktop::screen_after(at).unwrap_or(s.all),
+    })
 }
 
 /// Notes how long looking takes and how much it finds, to find out later why
@@ -256,6 +272,7 @@ impl App {
         desktop: &mut Desktop,
         show: &Newest<Show>,
         learned: &Newest<Habits>,
+        open: &Newest<u8>,
     ) -> Result<(), Box<dyn Error>> {
         loop {
             let moves = self.shelf.is_moving() || self.panel.is_moving();
@@ -276,6 +293,9 @@ impl App {
                     Some(true) => {}
                 }
             }
+            if let Some(which) = open.take() {
+                self.open_shortcut(which);
+            }
             if let Some(listens) = self.speaking.look() {
                 if matches!(self.shelf.mode(), Mode::Writing { .. }) {
                     self.listens = Some(listens);
@@ -295,7 +315,8 @@ impl App {
             self.drawn = Instant::now();
             let calm = self.around.calm || self.choices.usual.calm;
             self.shelf.draw(calm, &self.speaking, self.missing, &self.choices);
-            self.draw_panel();
+            self.draw_panel(desktop);
+            desktop.hear_mouse(self.choices.usual.learn_mouse);
             if self.fresh {
                 return Ok(());
             }
@@ -315,6 +336,8 @@ impl App {
                 true
             }
             Happening::OtherWindow => self.look_at_front(),
+            Happening::MouseUsed => self.tell(Told::Mouse(None)),
+            Happening::MouseClicked(x, y) => self.tell(Told::Mouse(Some(Vec2::new(x as f32, y as f32)))),
             Happening::Away(away) => self.tell(Told::News(News::Locked(away))),
             Happening::ScreensChanged => self.tell(Told::ScreensChanged),
             Happening::OffKeys => self.tell(Told::News(News::OffOrOn)),
@@ -385,7 +408,7 @@ impl App {
     }
 
     /// Draws the window, and does what the person asks for in it.
-    fn draw_panel(&mut self) {
+    fn draw_panel(&mut self, desktop: &Desktop) {
         // What a click changes is in the next picture, and that is due now.
         for _ in 0..2 {
             if self.panel.is_open() {
@@ -398,7 +421,7 @@ impl App {
                 break;
             }
             for want in wants {
-                self.grant(want);
+                self.grant(want, desktop);
             }
         }
     }
@@ -449,6 +472,28 @@ impl App {
         }
         if wrong.is_none() {
             self.tell(Told::Say("New settings are in use.".into(), Mood::Moving));
+        }
+        self.tell_wrong_lines();
+    }
+
+    fn tell_wrong_lines(&mut self) {
+        let lines: Vec<String> = self.files.wrong_lines.iter().take(5).map(ToString::to_string).collect();
+        if !lines.is_empty() {
+            let text = format!("Settings file: check line {}.", lines.join(", "));
+            self.tell(Told::Say(text, Mood::Warning));
+        }
+    }
+
+    /// Opens the address or the file of a shortcut. It is checked once more,
+    /// because a file may have gone since the settings were read.
+    fn open_shortcut(&mut self, which: u8) {
+        let target = self.choices.opens.get(usize::from(which)).and_then(Option::as_deref);
+        match target.map(|target| (may_open(target), target)) {
+            Some((Open::Fine, target)) => desktop::open_file(std::path::Path::new(target)),
+            _ => {
+                let text = format!("Shortcut {}: the file is not there.", which + 1);
+                self.tell(Told::Say(text, Mood::Warning));
+            }
         }
     }
 
@@ -505,7 +550,7 @@ impl App {
         self.tell(Told::Window(self.shows))
     }
 
-    fn grant(&mut self, want: Want) {
+    fn grant(&mut self, want: Want, desktop: &Desktop) {
         match panel::apply(want, &mut self.choices, &mut self.around) {
             None => {}
             Some(Wanted::OnOff) => {
@@ -522,6 +567,18 @@ impl App {
                 self.around.learned = screen::Learned::default();
                 self.keep_habits(&Habits::default());
                 self.tell(Told::Habits(Box::default()));
+            }
+            Some(Wanted::Copy) => {
+                let text = if desktop.copy_text(&self.choices.share_text()) {
+                    "Your buttons are on the clipboard."
+                } else {
+                    "The clipboard is in use. Try again."
+                };
+                self.tell(Told::Say(text.into(), Mood::Moving));
+            }
+            Some(Wanted::Paste) => {
+                let text = desktop.paste_text().unwrap_or_default();
+                self.around.offer = Some(self.choices.with_shared(&text));
             }
             Some(Wanted::HoldStill) => {
                 self.tell(Told::HoldStill);

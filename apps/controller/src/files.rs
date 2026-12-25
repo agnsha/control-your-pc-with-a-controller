@@ -19,6 +19,8 @@ pub struct Files {
     last_good: Choices,
     /// The settings file is no text.
     unreadable: bool,
+    /// The lines of the settings file that made no sense when it was read.
+    pub wrong_lines: Vec<usize>,
 }
 
 impl Files {
@@ -31,7 +33,13 @@ impl Files {
     }
 
     fn at(folder: PathBuf) -> Self {
-        let files = Self { folder, settings_from: None, last_good: Choices::default(), unreadable: false };
+        let files = Self {
+            folder,
+            settings_from: None,
+            last_good: Choices::default(),
+            unreadable: false,
+            wrong_lines: Vec::new(),
+        };
         // The list is written every time, so it always fits this version.
         let mut texts = vec![(files.buttons(), BUTTONS.replace('\n', "\r\n"))];
         if !files.settings().exists() {
@@ -123,6 +131,7 @@ impl Files {
             self.settings_from = None;
             return None;
         };
+        self.wrong_lines.clear();
         let text = as_text(&bytes);
         self.unreadable = text.is_none();
         let Some(text) = text else {
@@ -130,6 +139,7 @@ impl Files {
         };
         let (settings, wrong) = Choices::from_text(&text, &self.last_good);
         self.last_good.clone_from(&settings);
+        self.wrong_lines.clone_from(&wrong);
         Some((settings, (!wrong.is_empty()).then_some(Trouble::SettingsLine)))
     }
 

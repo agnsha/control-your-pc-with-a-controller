@@ -236,6 +236,10 @@ pub mod showing {
 
 /// Moving around the PC.
 pub mod moving {
+    /// A button with a second job does it after being held this long. Longer
+    /// than an ordinary press, shorter than waiting.
+    pub const HOLD_FOR_SECOND_US: u64 = 350_000;
+
     /// Seconds. A longer gap between readings moves nothing.
     pub const LONGEST_GAP: f32 = 0.05;
     /// Stick travel ignored around the middle, 0 to 1.
@@ -530,6 +534,10 @@ pub mod guarding {
 
 /// Looking for things to point at.
 pub mod looking {
+    /// While the real mouse teaches, it asks for a look no more often than
+    /// this.
+    pub const MOUSE_LOOK_EVERY_US: u64 = 700_000;
+
     /// Microseconds after a click, or another window coming to the front,
     /// before looking again. Menus and pages need a moment to appear.
     pub const AFTER_CHANGE_US: u64 = 120_000;

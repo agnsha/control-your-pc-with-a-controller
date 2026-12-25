@@ -1,6 +1,7 @@
 //! Everything here talks to Windows.
 #![allow(unsafe_code)]
 
+mod clipboard;
 mod events;
 mod front;
 mod layer;
@@ -12,7 +13,7 @@ mod voice;
 
 use events::note;
 pub use events::{Desktop, Happening, Waker, show_the_other};
-pub use front::{Front, Screen, front, screen_at};
+pub use front::{Front, Screen, front, screen_after, screen_at};
 pub use layer::{Layer, wait_for_picture};
 pub use panel::{PanelKey, PanelWindow, TextBox, Used};
 pub use registry::{start_with_windows, starts_with_windows};

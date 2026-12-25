@@ -1,6 +1,6 @@
 //! Thousands of random readings: nothing may crash, get stuck or lose count.
 
-use brain::{Brain, Desk, Does, Layout, Method, Mode, News, Output, Preferences, Typist};
+use brain::{Brain, Chord, Desk, Does, Layout, Method, Mode, News, Output, Preferences, Shortcut, Typist};
 use model::{
     Action, Area, ButtonSet, PadAbilities, PadId, PadRecord, PcKey, Target, TargetKind, TextEdit, Touch, Vec2,
 };
@@ -194,6 +194,11 @@ impl Pc {
                     self.pointer = *at;
                     screen.contains(*at)
                 }
+                Action::Open(which) => *which < 8 && !matches!(mode, Mode::Off(_)),
+                Action::NextScreen => {
+                    self.pointer = screen.middle();
+                    !matches!(mode, Mode::Off(_))
+                }
                 Action::Scroll(by) => by.is_finite(),
                 Action::Window { by, grow } => by.is_finite() && grow.is_finite() && mode == Mode::Carrying,
                 Action::Feel(_) => continue,
@@ -220,6 +225,7 @@ proptest! {
             prop_oneof![9 => reading().prop_map(Ok), 1 => news().prop_map(Err)], 1..150),
         lock_on in any::<bool>(),
         layout in proptest::collection::vec(0..Does::ALL.len(), 9),
+        held in proptest::collection::vec(proptest::option::of(0..Does::ALL.len()), 9),
         slices in proptest::array::uniform8(0..Does::ALL.len()),
         ideas in proptest::array::uniform3(any::<bool>()),
         usual in any::<bool>(),
@@ -238,6 +244,11 @@ proptest! {
         for (button, does) in Layout::BUTTONS.into_iter().zip(layout).filter(|_| !usual) {
             wishes.layout.set(button, Does::ALL[does]);
         }
+        for (button, does) in Layout::BUTTONS.into_iter().zip(held) {
+            wishes.layout.set_held(button, does.map_or(Does::Nothing, |d| Does::ALL[d]));
+        }
+        let keys = Chord::parse("Ctrl+Shift+T").map_or(Shortcut::Unset, Shortcut::Keys);
+        wishes.shortcuts = [keys, Shortcut::Open, Shortcut::Unset, keys, Shortcut::Open, keys, keys, keys];
         let mut brain = Brain::new(wishes);
         let mut pc = Pc::default();
         let mut time_us = 0;

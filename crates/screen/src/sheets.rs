@@ -6,7 +6,7 @@ use crate::motion::id;
 use crate::theme as t;
 use crate::ui::{Kind, Ui};
 use crate::window::{Sheet, Window, does_icon};
-use brain::Does;
+use brain::{Does, GROUPS};
 use model::{Area, Vec2};
 
 const fn at(x: f32, y: f32) -> Vec2 {
@@ -15,10 +15,11 @@ const fn at(x: f32, y: f32) -> Vec2 {
 
 pub(crate) const fn size(sheet: Sheet) -> Vec2 {
     match sheet {
-        Sheet::Button(_) => at(640.0, 600.0),
+        Sheet::Button(_) => at(640.0, 342.0),
         Sheet::Wheel(_) => at(720.0, 600.0),
-        Sheet::ReadyMade => at(600.0, 418.0),
-        Sheet::Forget => at(420.0, 214.0),
+        Sheet::ReadyMade => at(600.0, 474.0),
+        Sheet::Shortcuts => at(600.0, 520.0),
+        Sheet::Paste | Sheet::Forget => at(420.0, 214.0),
     }
 }
 
@@ -26,16 +27,28 @@ pub(crate) const fn size(sheet: Sheet) -> Vec2 {
 pub(crate) fn draw(w: &mut Window, sheet: Sheet, area: Area, facts: &Facts) -> bool {
     match sheet {
         Sheet::Button(button) => {
-            let now = facts.layout.iter().find(|(b, _)| *b == button).map(|(_, does)| *does);
+            let held = w.held;
+            let jobs = if held { &facts.holds } else { &facts.layout };
+            let now = jobs.iter().find(|(b, _)| *b == button).map(|(_, does)| *does);
             let whose = facts.program.and_then(|i| facts.programs.get(i));
             let under = whose.map_or_else(|| "In every program".to_owned(), |name| format!("Only in {name}"));
             let closed = head(&mut w.ui, area, facts.names.of(button), &under);
-            let picked = list(&mut w.ui, Area { min: area.min + at(20.0, 84.0), max: area.max }, now, 3);
-            w.wants.extend(picked.map(|does| Want::Button(button, does)));
+            let tabs = Area::new(area.max.x - 290.0, area.min.y + 20.0, area.max.x - 68.0, area.min.y + 56.0);
+            if let Some(i) = w.ui.choices(id("press or hold", 0), tabs, &["Press", "Hold"], usize::from(held))
+            {
+                (w.held, w.group) = (i == 1, None);
+                w.ui.m.keep_going();
+            }
+            let picked =
+                list(&mut w.ui, Area { min: area.min + at(20.0, 84.0), max: area.max }, now, &mut w.group);
+            let want = if held { Want::Hold } else { Want::Button };
+            w.wants.extend(picked.map(|does| want(button, does)));
             closed || picked.is_some()
         }
         Sheet::Wheel(slice) => wheel(w, slice, area, facts),
         Sheet::ReadyMade => ready_made(w, area, facts),
+        Sheet::Shortcuts => shortcuts(w, area, facts),
+        Sheet::Paste => paste(w, area, facts),
         Sheet::Forget => forget(w, area),
     }
 }
@@ -48,12 +61,23 @@ fn head(ui: &mut Ui, area: Area, title: &str, under: &str) -> bool {
     ui.button(id("sheet close", 0), close, Some("x"), "", Kind::Quiet)
 }
 
-/// Everything that a button can do.
-fn list(ui: &mut Ui, area: Area, now: Option<Does>, columns: usize) -> Option<Does> {
+/// Everything that a button can do, one group at a time. It opens with the
+/// group of what the button does now.
+fn list(ui: &mut Ui, area: Area, now: Option<Does>, group: &mut Option<usize>) -> Option<Does> {
     let theme = ui.t;
+    let of_now = GROUPS.iter().position(|(_, all)| now.is_some_and(|d| all.contains(&d)));
+    let chosen = group.or(of_now).unwrap_or(0);
+    let names = GROUPS.map(|(name, _)| name);
+    let tabs = Area { min: area.min + at(4.0, 0.0), max: at(area.max.x - 24.0, area.min.y + 34.0) };
+    if let Some(i) = ui.choices(id("group", 0), tabs, &names, chosen) {
+        *group = Some(i);
+        ui.m.keep_going();
+    }
+    let area = Area { min: area.min + at(0.0, 46.0), ..area };
+    let columns = 3;
     let wide = (area.size().x - 20.0) / columns as f32;
     let mut picked = None;
-    for (i, does) in Does::ALL.into_iter().enumerate() {
+    for (i, does) in GROUPS.get(chosen).map_or(&[][..], |g| g.1).iter().copied().enumerate() {
         let min = area.min + at((i % columns) as f32 * wide, (i / columns) as f32 * 41.0);
         let place = Area { min, max: min + at(wide - 6.0, 37.0) };
         let touch = ui.touch(id("does", i), place);
@@ -121,6 +145,7 @@ fn wheel(w: &mut Window, slice: Option<usize>, area: Area, facts: &Facts) -> boo
             w.wants.push(Want::UsualWheel);
         }
         if open.is_some() {
+            w.group = None;
             w.sheet = Some((Sheet::Wheel(open), false));
             w.ui.m.keep_going();
         }
@@ -130,7 +155,7 @@ fn wheel(w: &mut Window, slice: Option<usize>, area: Area, facts: &Facts) -> boo
         ["Up", "Up and right", "Right", "Down and right", "Down", "Down and left", "Left", "Up and left"];
     let closed = head(&mut w.ui, area, sides.get(slice).copied().unwrap_or("Slice"), "On the quick wheel");
     let now = facts.wheel.get(slice).copied();
-    let picked = list(&mut w.ui, Area { min: area.min + at(20.0, 84.0), max: area.max }, now, 3);
+    let picked = list(&mut w.ui, Area { min: area.min + at(20.0, 84.0), max: area.max }, now, &mut w.group);
     if let Some(does) = picked {
         w.wants.push(Want::Wheel(slice, does));
     }
@@ -171,8 +196,72 @@ fn ready_made(w: &mut Window, area: Area, facts: &Facts) -> bool {
             picked = Some(kind);
         }
     }
+    let place = Area::new(area.min.x + 20.0, area.max.y - 56.0, area.min.x + 204.0, area.max.y - 20.0);
+    if w.ui.button(id("to shortcuts", 0), place, Some("command"), "Your shortcuts", Kind::Plain) {
+        w.sheet = Some((Sheet::Shortcuts, false));
+        w.ui.m.keep_going();
+    }
+    let y = area.max.y - 56.0;
+    let copy = Area::new(area.min.x + 212.0, y, area.min.x + 396.0, y + 36.0);
+    let copied = w.ui.button(id("copy buttons", 0), copy, Some("copy"), "Copy my buttons", Kind::Plain);
+    if copied {
+        w.wants.push(Want::CopyButtons);
+    }
+    let paste = Area::new(area.min.x + 404.0, y, area.max.x - 20.0, y + 36.0);
+    if w.ui.button(id("paste buttons", 0), paste, Some("clipboard-paste"), "Paste buttons", Kind::Plain) {
+        w.wants.push(Want::PasteButtons);
+        w.sheet = Some((Sheet::Paste, false));
+        w.ui.m.keep_going();
+    }
     w.wants.extend(picked.map(Want::ReadyMade));
-    closed || picked.is_some()
+    closed || picked.is_some() || copied
+}
+
+/// Asks before buttons from somebody else are used.
+fn paste(w: &mut Window, area: Area, facts: &Facts) -> bool {
+    let ui = &mut w.ui;
+    let theme = ui.t;
+    ui.c.text("Buttons from the clipboard", area.min + at(28.0, 46.0), t::HEAD, Align::Left, theme.text);
+    let (says, differs) =
+        facts.offer.as_ref().map_or(("Reading the clipboard.", false), |(s, d)| (s.as_str(), *d));
+    ui.c.paragraph(says, area.min + at(28.0, 76.0), t::BODY, area.size().x - 56.0, Align::Left, theme.soft);
+    let y = area.max.y - 58.0;
+    let keep = Area::new(area.max.x - 262.0, y, area.max.x - 142.0, y + 36.0);
+    let take = Area::new(area.max.x - 134.0, y, area.max.x - 24.0, y + 36.0);
+    let kept =
+        ui.button(id("paste", 0), keep, None, if differs { "Keep mine" } else { "Close" }, Kind::Plain);
+    let used = differs && ui.button(id("paste", 1), take, None, "Use them", Kind::Main);
+    if used {
+        w.wants.push(Want::UseButtons);
+    }
+    kept || used
+}
+
+fn shortcuts(w: &mut Window, area: Area, facts: &Facts) -> bool {
+    let ui = &mut w.ui;
+    let theme = ui.t;
+    let closed = head(ui, area, "Your shortcuts", "Give them to a button or a slice of the wheel.");
+    for (i, says) in facts.shortcuts.iter().enumerate().take(8) {
+        let y = area.min.y + 108.0 + i as f32 * 40.0;
+        let name = format!("Shortcut {}", i + 1);
+        ui.c.text(&name, at(area.min.x + 28.0, y), t::NAME, Align::Left, theme.text);
+        let (says, ink) =
+            if says == "nothing" { ("not set yet", theme.faint) } else { (says.as_str(), theme.soft) };
+        ui.c.short(says, at(area.min.x + 150.0, y), t::BODY, area.size().x - 180.0, Align::Left, ink);
+    }
+    let y = area.max.y - 56.0;
+    let place = Area::new(area.min.x + 20.0, y, area.min.x + 220.0, y + 36.0);
+    if ui.button(id("shortcut file", 0), place, Some("file-text"), "Open settings file", Kind::Main) {
+        w.wants.push(Want::File);
+    }
+    ui.c.text(
+        "Change them there, and save.",
+        at(area.min.x + 236.0, y + 23.0),
+        t::SMALL,
+        Align::Left,
+        theme.soft,
+    );
+    closed
 }
 
 fn forget(w: &mut Window, area: Area) -> bool {

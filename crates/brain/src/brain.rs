@@ -2,7 +2,11 @@
 
 use crate::habits::Habits;
 use crate::layout::{Does, Layout, WHEEL, Way};
-use crate::moving::{Arrows, Asked, Carried, Carrying, Moment, Moving, Pick, Picking, Quick, chord};
+use crate::lock_on::smallest;
+use crate::moving::{
+    Arrows, Asked, Carried, Carrying, Moment, Moving, Pick, Picking, Quick, chord, shortcut,
+};
+use crate::shortcut::Shortcut;
 use crate::trigger::{Edge, Trigger};
 use crate::typist::{Method, Output, Typist, View};
 use model::tuning::{habits as habit, moving as tune};
@@ -120,6 +124,8 @@ pub struct Preferences {
     pub find: bool,
     /// What the buttons do.
     pub layout: Layout,
+    /// The person's own shortcuts.
+    pub shortcuts: [Shortcut; 8],
 }
 
 impl Default for Preferences {
@@ -140,6 +146,7 @@ impl Default for Preferences {
             glide: false,
             find: false,
             layout: Layout::default(),
+            shortcuts: [Shortcut::Unset; 8],
         }
     }
 }
@@ -304,6 +311,14 @@ impl Brain {
         let day = self.habits.today();
         self.habits = habits;
         self.habits.set_day(day);
+    }
+
+    /// The person clicked with the real mouse. That tells what they click in
+    /// this program, and nothing about their hand on the controller.
+    pub fn mouse_clicked(&mut self, at: Vec2, desk: &Desk<'_>) {
+        if let Some(target) = smallest(desk, at) {
+            self.habits.clicked(desk.program, &target, desk.screen);
+        }
     }
 
     /// The thing the pointer holds on to or is going to, for a moment after
@@ -598,6 +613,8 @@ impl Brain {
     fn perform(&mut self, does: Does, out: &mut Decision) {
         match (does.way(), does) {
             (Way::Press(held, key), _) => chord(held, key, &mut out.actions),
+            (Way::Shortcut(which), _) => shortcut(which, &self.preferences.shortcuts, &mut out.actions),
+            (Way::Special, Does::NextScreen) => out.actions.push(Action::NextScreen),
             (Way::Special, Does::Windows) => self.open_row(Row::Windows, out),
             (Way::Special, Does::Taskbar) => self.open_row(Row::Taskbar, out),
             (Way::Special, Does::Laser) => self.switch_laser(out),

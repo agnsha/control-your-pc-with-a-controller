@@ -24,6 +24,8 @@ pub struct Place {
     pub free: Area,
     /// How much Windows enlarges things on it.
     pub zoom: f32,
+    /// All of the screen after this one; this one when there is no other.
+    pub next: Area,
 }
 
 /// What floats on the desktop right now.
@@ -133,6 +135,8 @@ pub enum Told {
     Habits(Box<Habits>),
     /// Which day it is, counted since 1970.
     Day(u32),
+    /// The real mouse is in use; with a place when it just clicked there.
+    Mouse(Option<Vec2>),
 }
 
 /// What the session wants from the thread around it.
@@ -144,6 +148,8 @@ pub enum Wish {
     Feel(PadId, Feel),
     /// Write this down for later.
     Log(String),
+    /// Open what the shortcut of this number stands for.
+    Open(u8),
 }
 
 struct Pad {
@@ -235,7 +241,7 @@ impl<O: Outlet> Session<O> {
             before: None,
             board,
             when: When::default(),
-            place: screens(Vec2::ZERO).unwrap_or(Place { all: place, free: place, zoom: 1.0 }),
+            place: screens(Vec2::ZERO).unwrap_or(Place { all: place, free: place, zoom: 1.0, next: place }),
             screens: Box::new(screens),
             sign: None,
             waiting: VecDeque::new(),
@@ -315,6 +321,7 @@ impl<O: Outlet> Session<O> {
                 self.knows = None;
             }
             Told::Day(day) => self.brain.set_day(day),
+            Told::Mouse(click) => self.mouse(click),
             Told::Habits(habits) => {
                 self.brain.set_habits(*habits);
                 self.knows = None;
@@ -322,6 +329,30 @@ impl<O: Outlet> Session<O> {
             }
         }
         wishes
+    }
+
+    /// The real mouse, when it is to teach: a look at the screen while it is
+    /// used, and at a click a note of what was under it.
+    fn mouse(&mut self, click: Option<Vec2>) {
+        let off =
+            matches!(self.brain.mode(), Mode::Off(OffReason::Person | OffReason::Game | OffReason::Locked));
+        if !self.settings.learn_mouse || off {
+            return;
+        }
+        let Some(at) = click else {
+            self.find_screen();
+            self.board.ask(self.place.all);
+            return;
+        };
+        // The app's own click, with the controller, was counted already.
+        if self.sender.held().contains(&PcKey::MouseLeft) {
+            return;
+        }
+        let targets = self.board.targets();
+        let desk = Desk { pointer: at, screen: self.place.all, targets: &targets, program: self.program };
+        self.brain.mouse_clicked(at, &desk);
+        self.learned_us.get_or_insert(self.now_us);
+        self.knows = None;
     }
 
     /// What was learned since the last time, now and then or `at_once`.
@@ -635,7 +666,13 @@ impl<O: Outlet> Session<O> {
         self.at_top = self.sender.pointer().y > self.place.all.middle().y;
     }
 
-    fn carry_out(&mut self, decision: Decision, wishes: &mut Vec<Wish>) {
+    fn carry_out(&mut self, mut decision: Decision, wishes: &mut Vec<Wish>) {
+        // Only this side knows the other screens.
+        for action in &mut decision.actions {
+            if *action == Action::NextScreen {
+                *action = Action::MoveTo(self.place.next.middle());
+            }
+        }
         let mode = self.brain.mode();
         for action in &decision.actions {
             match action {
@@ -663,7 +700,8 @@ impl<O: Outlet> Session<O> {
                     self.board.wipe();
                     self.when.changed(self.now_us);
                 }
-                Action::Edit(_) | Action::MoveBy(_) | Action::MoveTo(_) => {}
+                Action::Open(which) => wishes.push(Wish::Open(*which)),
+                Action::Edit(_) | Action::MoveBy(_) | Action::MoveTo(_) | Action::NextScreen => {}
             }
         }
         self.sender.carry_out(&decision.actions);

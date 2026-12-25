@@ -3,6 +3,7 @@
 use crate::layout::Way;
 use crate::lock_on::{LockOn, Steer, bend};
 use crate::repeat::Repeat;
+use crate::shortcut::Shortcut;
 use crate::{Desk, Does, Habits, Layout, Preferences, Row, WHEEL};
 use model::tuning::{moving as tune, typing};
 use model::{Action, Area, Button, ButtonSet, Feel, PadRecord, PcKey, Touch, Vec2};
@@ -33,6 +34,15 @@ pub(crate) fn chord(held: &[PcKey], key: PcKey, out: &mut Vec<Action>) {
     out.extend(held.iter().map(|k| Action::Down(*k)));
     out.extend([Action::Down(key), Action::Up(key)]);
     out.extend(held.iter().rev().map(|k| Action::Up(*k)));
+}
+
+/// Does what one of the person's own shortcuts stands for.
+pub(crate) fn shortcut(which: u8, all: &[Shortcut; 8], out: &mut Vec<Action>) {
+    match all.get(usize::from(which)) {
+        Some(Shortcut::Keys(chord)) => chord.press(out),
+        Some(Shortcut::Open) => out.push(Action::Open(which)),
+        Some(Shortcut::Unset) | None => {}
+    }
 }
 
 /// The D-pad as arrow keys, repeating while held.
@@ -75,6 +85,19 @@ pub(crate) struct Moving {
     coast: Coast,
     shake: Shake,
     hop: Repeat<Button>,
+    /// Buttons with a second job that are down.
+    waiting: [Option<Waiting>; Layout::BUTTONS.len()],
+}
+
+/// A button with two jobs, while it is not yet clear which one is meant.
+#[derive(Clone, Copy, Debug)]
+struct Waiting {
+    since_us: u64,
+    /// What a short press does, and a hold.
+    press: Does,
+    hold: Does,
+    /// The hold was done, so letting go does nothing.
+    held: bool,
 }
 
 /// Two fingers on the touchpad.
@@ -210,6 +233,9 @@ impl Moving {
         }
         let mut erasing = false;
         for (place, (button, does)) in wishes.layout.each().enumerate() {
+            let overridden =
+                writing && does != Does::Speak && matches!(button, Button::Left | Button::Right | Button::R1);
+            let second = if overridden { Does::Nothing } else { wishes.layout.held(button) };
             let (does, special) = match (writing, button, does) {
                 (_, _, Does::Speak) | (false, _, _) => (does, None),
                 (true, Button::Left, _) => (Does::Erase, None),
@@ -220,6 +246,43 @@ impl Moving {
             // These two can still become the pair that switches the app off,
             // so they count when they are let go.
             let late = matches!(button, Button::Share | Button::Options);
+            if second != Does::Nothing && now.pressed.has(button) {
+                let since_us = now.record.time_us;
+                if let Some(slot) = self.waiting.get_mut(place) {
+                    *slot = Some(Waiting { since_us, press: does, hold: second, held: false });
+                }
+            }
+            if let Some(two) = self.waiting.get(place).copied().flatten() {
+                erasing |= two.held && two.hold == Does::Erase && now.record.buttons.has(button);
+                let long = now.record.time_us.saturating_sub(two.since_us) >= tune::HOLD_FOR_SECOND_US;
+                // Share and Options together switch the app off, not this.
+                let pair = late
+                    && (!may_act
+                        || (now.record.buttons.has(Button::Share)
+                            && now.record.buttons.has(Button::Options)));
+                if now.let_go.has(button) {
+                    if let Some(slot) = self.waiting.get_mut(place) {
+                        *slot = None;
+                    }
+                    self.clicks.set(place, None, out);
+                    if !two.held && !(late && !may_act) {
+                        asked = self.tap(two.press, button, now, desk, habits, wishes, out).or(asked);
+                    }
+                } else if long && !two.held && !pair {
+                    if let Some(slot) = self.waiting.get_mut(place) {
+                        *slot = Some(Waiting { held: true, ..two });
+                    }
+                    match two.hold.way() {
+                        // Down until the button is let go.
+                        Way::Hold(key) => self.click(place, Some(true), key, now, desk, habits, out),
+                        Way::Press(..) | Way::Shortcut(_) | Way::Special => {
+                            asked = self.tap(two.hold, button, now, desk, habits, wishes, out).or(asked);
+                        }
+                    }
+                    out.push(Action::Feel(Feel::Tick));
+                }
+                continue;
+            }
             let started = if late { may_act && now.let_go.has(button) } else { now.pressed.has(button) };
             if started && special.is_some() {
                 asked = special;
@@ -240,6 +303,8 @@ impl Moving {
                 Way::Hold(key) => self.click(place, changed(now, button), key, now, desk, habits, out),
                 Way::Press(held, key) if started => chord(held, key, out),
                 Way::Press(..) => {}
+                Way::Shortcut(which) if started => shortcut(which, &wishes.shortcuts, out),
+                Way::Shortcut(_) => {}
                 Way::Special if does == Does::Erase => erasing |= now.record.buttons.has(button),
                 Way::Special if started => asked = self.special(does, button, late, now, desk, out).or(asked),
                 Way::Special => {}
@@ -256,6 +321,36 @@ impl Moving {
         }
         self.escape_or_back(now, out);
         asked
+    }
+
+    /// Does a job once, as for a short press of a button that has two.
+    #[allow(clippy::too_many_arguments)]
+    fn tap(
+        &mut self,
+        does: Does,
+        button: Button,
+        now: &Moment<'_>,
+        desk: &Desk<'_>,
+        habits: &mut Habits,
+        wishes: &Preferences,
+        out: &mut Vec<Action>,
+    ) -> Option<Asked> {
+        match does.way() {
+            Way::Shortcut(which) => shortcut(which, &wishes.shortcuts, out),
+            // Something else may be holding it for a drag.
+            Way::Hold(key) if !self.clicks.holds(key) => {
+                let to = self.lock.finish();
+                out.extend(to.map(Action::MoveTo));
+                self.lock.clicked(to.unwrap_or(desk.pointer), now.record.time_us, desk, habits);
+                chord(&[], key, out);
+            }
+            Way::Hold(_) => {}
+            Way::Press(held, key) => chord(held, key, out),
+            Way::Special if does == Does::Erase => chord(&[], PcKey::Backspace, out),
+            // `late`, so escape counts at once and does not wait to be back.
+            Way::Special => return self.special(does, button, true, now, desk, out),
+        }
+        None
     }
 
     /// The arrows go to the next thing on that side. False when there is none,
@@ -300,6 +395,9 @@ impl Moving {
         } else if does == Does::Middle {
             self.lock.stop();
             out.push(Action::MoveTo(desk.screen.middle()));
+        } else if does == Does::NextScreen {
+            self.lock.stop();
+            out.push(Action::NextScreen);
         }
         [
             (Does::Speak, Asked::Speak),

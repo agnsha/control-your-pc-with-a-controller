@@ -64,12 +64,16 @@ impl Look for Rows {
 
 /// Two screens side by side, the left one enlarged.
 fn screens(at: Vec2) -> Option<Place> {
-    let place =
-        |all: Area, zoom| Place { all, free: Area { max: all.max - Vec2::new(0.0, 48.0), ..all }, zoom };
+    let place = |all: Area, zoom, next| Place {
+        all,
+        free: Area { max: all.max - Vec2::new(0.0, 48.0), ..all },
+        zoom,
+        next,
+    };
     Some(if at.x < 0.0 {
-        place(Area::new(-1280.0, 0.0, 0.0, 720.0), 1.5)
+        place(Area::new(-1280.0, 0.0, 0.0, 720.0), 1.5, Area::new(0.0, 0.0, 1920.0, 1080.0))
     } else {
-        place(Area::new(0.0, 0.0, 1920.0, 1080.0), 1.0)
+        place(Area::new(0.0, 0.0, 1920.0, 1080.0), 1.0, Area::new(-1280.0, 0.0, 0.0, 720.0))
     })
 }
 
@@ -114,7 +118,7 @@ impl Storm {
             match wish {
                 Wish::Ask(request) => self.asked.push(request.id),
                 Wish::Log(line) => assert!(!line.contains("a mistake"), "{line} after {note}"),
-                Wish::Feel(..) => {}
+                Wish::Feel(..) | Wish::Open(_) => {}
             }
         }
     }
@@ -200,9 +204,18 @@ impl Storm {
                     let does = brain::Does::ALL[self.chance.below(brain::Does::ALL.len())];
                     let keyboard = button == Button::Top && self.one_in(2);
                     layout.set(button, if keyboard { brain::Does::Keyboard } else { does });
+                    if self.one_in(2) {
+                        layout.set_held(button, brain::Does::ALL[self.chance.below(brain::Does::ALL.len())]);
+                    }
                 }
                 let brain = brain::Preferences {
                     layout,
+                    shortcuts: std::array::from_fn(|_| match self.chance.below(3) {
+                        0 => brain::Shortcut::Unset,
+                        1 => brain::Shortcut::Open,
+                        _ => brain::Chord::parse("Ctrl+Shift+Win+Q")
+                            .map_or(brain::Shortcut::Unset, brain::Shortcut::Keys),
+                    }),
                     magnet: self.chance.unit(),
                     slices: std::array::from_fn(|_| {
                         brain::Does::ALL[self.chance.below(brain::Does::ALL.len())]

@@ -116,6 +116,8 @@ impl<O: Outlet> Sender<O> {
                     }
                 }
                 Action::ReleaseAll => self.let_go(),
+                // Both are the app's job.
+                Action::Open(_) | Action::NextScreen => {}
                 // The reader does this one.
                 Action::Window { by, grow } => {
                     let whole = |v: Vec2| (v.x as i32, v.y as i32);

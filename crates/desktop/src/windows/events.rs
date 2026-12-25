@@ -1,8 +1,9 @@
 use super::{Tray, Used, either_way, panel, tray};
+use model::tuning::looking;
 use std::cell::RefCell;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::RemoteDesktop::{
     NOTIFY_FOR_THIS_SESSION, WTSRegisterSessionNotification, WTSUnRegisterSessionNotification,
@@ -12,14 +13,19 @@ use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWi
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, RegisterHotKey, UnregisterHotKey, VK_P,
 };
+use windows::Win32::UI::Input::{
+    GetRawInputData, HRAWINPUT, RAWINPUT, RAWINPUTDEVICE, RAWINPUTHEADER, RID_INPUT, RIDEV_INPUTSINK,
+    RIDEV_REMOVE, RIM_TYPEMOUSE, RegisterRawInputDevices,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
     ASFW_ANY, AllowSetForegroundWindow, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW,
-    EVENT_SYSTEM_FOREGROUND, MSG, MWMO_INPUTAVAILABLE, MsgWaitForMultipleObjectsEx, PBT_APMRESUMEAUTOMATIC,
-    PBT_APMRESUMESUSPEND, PBT_APMSUSPEND, PM_REMOVE, PeekMessageW, QS_ALLINPUT, RegisterClassW,
-    RegisterWindowMessageW, SPI_SETWORKAREA, TranslateMessage, UnregisterClassW, WINDOW_EX_STYLE,
-    WINEVENT_OUTOFCONTEXT, WM_CLOSE, WM_CONTEXTMENU, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_ENDSESSION,
-    WM_HOTKEY, WM_LBUTTONUP, WM_POWERBROADCAST, WM_RBUTTONUP, WM_SETTINGCHANGE, WM_WTSSESSION_CHANGE,
-    WNDCLASSW, WS_POPUP, WTS_SESSION_LOCK, WTS_SESSION_UNLOCK,
+    EVENT_SYSTEM_FOREGROUND, GetCursorPos, GetSystemMetrics, MSG, MWMO_INPUTAVAILABLE,
+    MsgWaitForMultipleObjectsEx, PBT_APMRESUMEAUTOMATIC, PBT_APMRESUMESUSPEND, PBT_APMSUSPEND, PM_REMOVE,
+    PeekMessageW, QS_ALLINPUT, RI_MOUSE_LEFT_BUTTON_DOWN, RI_MOUSE_RIGHT_BUTTON_DOWN, RegisterClassW,
+    RegisterWindowMessageW, SM_SWAPBUTTON, SPI_SETWORKAREA, TranslateMessage, UnregisterClassW,
+    WINDOW_EX_STYLE, WINEVENT_OUTOFCONTEXT, WM_CLOSE, WM_CONTEXTMENU, WM_DISPLAYCHANGE, WM_DPICHANGED,
+    WM_ENDSESSION, WM_HOTKEY, WM_INPUT, WM_LBUTTONUP, WM_POWERBROADCAST, WM_RBUTTONUP, WM_SETTINGCHANGE,
+    WM_WTSSESSION_CHANGE, WNDCLASSW, WS_POPUP, WTS_SESSION_LOCK, WTS_SESSION_UNLOCK,
 };
 use windows::core::{Error, PCWSTR, Result, w};
 
@@ -66,6 +72,10 @@ pub enum Happening {
     /// The icon was clicked, or the app was started once more: show the
     /// window.
     ShowPanel,
+    /// The real mouse is being used. Told now and then, not at each move.
+    MouseUsed,
+    /// The main button of the real mouse went down, at this pixel.
+    MouseClicked(i32, i32),
     /// Windows wants the app to end.
     Close,
 }
@@ -76,6 +86,7 @@ thread_local! {
     static HEARD: RefCell<Vec<Happening>> = const { RefCell::new(Vec::new()) };
     static ICON_LOST: RefCell<bool> = const { RefCell::new(false) };
     static AWAY: RefCell<(bool, bool)> = const { RefCell::new((false, false)) };
+    static MOUSE_TOLD: std::cell::Cell<Option<Instant>> = const { std::cell::Cell::new(None) };
     static TASKBAR_IS_NEW: u32 = {
         // SAFETY: a constant name.
         unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) }
@@ -140,7 +151,7 @@ impl Waker {
 /// The app's invisible window, which Windows talks to.
 #[derive(Debug)]
 pub struct Desktop {
-    window: HWND,
+    pub(super) window: HWND,
     hook: HWINEVENTHOOK,
     bell: Waker,
     /// Set by a second start.
@@ -148,6 +159,7 @@ pub struct Desktop {
     waiting: std::collections::VecDeque<Happening>,
     /// The icon near the clock.
     pub tray: Tray,
+    hears_mouse: bool,
 }
 
 impl Desktop {
@@ -201,7 +213,8 @@ impl Desktop {
             let bell = Waker(Arc::new(Bell(CreateEventW(None, false, false, None)?)));
             let ask = Bell(CreateEventW(None, false, false, SHOW_PANEL)?);
             let tray = Tray::new(window, icon, tip)?;
-            Ok(Self { window, hook, bell, ask, waiting: std::collections::VecDeque::new(), tray })
+            let waiting = std::collections::VecDeque::new();
+            Ok(Self { window, hook, bell, ask, waiting, tray, hears_mouse: false })
         }
     }
 
@@ -211,6 +224,26 @@ impl Desktop {
         let together = MOD_CONTROL | MOD_ALT | MOD_SHIFT | MOD_NOREPEAT;
         // SAFETY: the window is alive.
         unsafe { RegisterHotKey(Some(self.window), 1, together, u32::from(VK_P.0)) }.is_ok()
+    }
+
+    /// Starts or stops hearing the real mouse, also while other programs are
+    /// in front. This is Raw Input, which only listens: it holds nothing up
+    /// and changes nothing. Call it as often as wanted.
+    pub fn hear_mouse(&mut self, wanted: bool) {
+        if wanted == self.hears_mouse {
+            return;
+        }
+        let device = RAWINPUTDEVICE {
+            // The mouse, among the usual things on a desk.
+            usUsagePage: 1,
+            usUsage: 2,
+            dwFlags: if wanted { RIDEV_INPUTSINK } else { RIDEV_REMOVE },
+            hwndTarget: if wanted { self.window } else { HWND::default() },
+        };
+        // SAFETY: one device, with its size; the window is alive.
+        if unsafe { RegisterRawInputDevices(&[device], size_of::<RAWINPUTDEVICE>() as u32) }.is_ok() {
+            self.hears_mouse = wanted;
+        }
     }
 
     /// For other threads, to wake this one.
@@ -272,6 +305,7 @@ impl Desktop {
 
 impl Drop for Desktop {
     fn drop(&mut self) {
+        self.hear_mouse(false);
         // SAFETY: undoes what `open` did, once, on the same thread.
         unsafe {
             if !self.hook.is_invalid() {
@@ -296,10 +330,51 @@ unsafe extern "system" fn front_changed(_: HWINEVENTHOOK, _: u32, _: HWND, _: i3
     note(Happening::OtherWindow);
 }
 
+/// Notes what the real mouse did. What this app sent itself does not count.
+fn mouse(handle: HRAWINPUT) {
+    let mut raw = RAWINPUT::default();
+    let mut size = size_of::<RAWINPUT>() as u32;
+    let head = size_of::<RAWINPUTHEADER>() as u32;
+    // SAFETY: the answer is written to a local of the size passed along.
+    let read =
+        unsafe { GetRawInputData(handle, RID_INPUT, Some((&raw mut raw).cast()), &raw mut size, head) };
+    if read == u32::MAX || raw.header.dwType != RIM_TYPEMOUSE.0 {
+        return;
+    }
+    // SAFETY: the kind was just checked.
+    let (extra, buttons) =
+        unsafe { (raw.data.mouse.ulExtraInformation, raw.data.mouse.Anonymous.Anonymous.usButtonFlags) };
+    if extra as usize == model::FROM_THIS_APP {
+        return;
+    }
+    let due = MOUSE_TOLD
+        .get()
+        .is_none_or(|told| told.elapsed() >= Duration::from_micros(looking::MOUSE_LOOK_EVERY_US));
+    if due {
+        MOUSE_TOLD.set(Some(Instant::now()));
+        note(Happening::MouseUsed);
+    }
+    // Raw input counts the buttons as they are built, not as they are set up.
+    // SAFETY: always callable.
+    let swapped = unsafe { GetSystemMetrics(SM_SWAPBUTTON) } != 0;
+    let main = if swapped { RI_MOUSE_RIGHT_BUTTON_DOWN } else { RI_MOUSE_LEFT_BUTTON_DOWN };
+    let mut at = POINT::default();
+    // SAFETY: `at` is valid for writing.
+    if u32::from(buttons) & main != 0 && unsafe { GetCursorPos(&raw mut at) }.is_ok() {
+        note(Happening::MouseClicked(at.x, at.y));
+    }
+}
+
 /// # Safety
 /// Only for Windows to call.
 unsafe extern "system" fn hear(window: HWND, message: u32, about: WPARAM, more: LPARAM) -> LRESULT {
     match message {
+        WM_INPUT => {
+            mouse(HRAWINPUT(more.0 as *mut _));
+            // Windows tidies up in here.
+            // SAFETY: passed on as it came.
+            return unsafe { DefWindowProcW(window, message, about, more) };
+        }
         WM_HOTKEY => note(Happening::OffKeys),
         tray::CLICKED => match more.0 as u32 {
             WM_LBUTTONUP => note(Happening::ShowPanel),

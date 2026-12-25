@@ -88,7 +88,7 @@ impl Rig {
         screen.0.borrow_mut().pointer = (400, 520);
         let finder = Finder::start(|| Some(OneButton)).unwrap();
         let area = Area::new(0.0, 0.0, 1920.0, 1080.0);
-        let place = Place { all: area, free: area, zoom: 1.0 };
+        let place = Place { all: area, free: area, zoom: 1.0, next: area };
         let board = Arc::clone(finder.board());
         let session = Session::new(screen.clone(), settings, board, move |_| Some(place));
         let mut rig = Self {
@@ -381,7 +381,7 @@ fn a_changed_screen_is_noticed_while_the_pointer_stays_on_it() {
         let size = Rc::clone(&size);
         move |_| {
             let area = Area::new(0.0, 0.0, size.get(), 1080.0);
-            Some(Place { all: area, free: area, zoom: 1.0 })
+            Some(Place { all: area, free: area, zoom: 1.0, next: area })
         }
     };
     let mut session = Session::new(Pretend::default(), Settings::default(), Arc::default(), screens);
@@ -577,7 +577,7 @@ fn the_light_sleeps_with_the_controller_on_the_table_and_wakes_in_the_hand() {
         let all = std::mem::take(&mut desk.wishes);
         let lights = all.into_iter().filter_map(|w| match w {
             Wish::Feel(_, Feel::Light(r, g, b)) => Some([r, g, b]),
-            Wish::Ask(_) | Wish::Feel(..) | Wish::Log(_) => None,
+            Wish::Ask(_) | Wish::Feel(..) | Wish::Log(_) | Wish::Open(_) => None,
         });
         lights.collect::<Vec<_>>()
     };
@@ -621,4 +621,17 @@ fn the_dot_follows_the_pointer_while_it_is_on() {
     desk.play(|s| s.tap(Button::R1));
     let show = desk.show();
     assert!(show.laser && show.pointer.is_some());
+}
+
+#[test]
+fn the_real_mouse_teaches_only_when_asked_to() {
+    for learn_mouse in [false, true] {
+        let mut rig = Rig::new(Settings { learn_mouse, ..Settings::default() });
+        rig.play(|s| s.wait_ms(1_500));
+        rig.session.take(Told::Mouse(None), 2_000_000);
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        // The one button of the pretend screen.
+        rig.session.take(Told::Mouse(Some(BUTTON.middle())), 2_100_000);
+        assert_eq!(rig.session.learned(2_100_000, true).is_some(), learn_mouse);
+    }
 }
