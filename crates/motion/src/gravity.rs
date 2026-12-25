@@ -38,3 +38,46 @@ impl Gravity {
         Vec2::new(-turn.copysign(around_vertical), -gyro.x)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const UP: Vec3 = Vec3::new(0.0, 1.0, 0.0);
+
+    fn settle(seconds: f32, felt: Vec3) -> Vec3 {
+        let mut gravity = Gravity::default();
+        gravity.step(Vec3::ZERO, Some(UP), 0.004);
+        for _ in 0..(seconds / 0.004) as u32 {
+            gravity.step(Vec3::ZERO, Some(felt), 0.004);
+        }
+        gravity.up.unwrap()
+    }
+
+    #[test]
+    fn a_new_down_is_believed_slowly_and_then_fully() {
+        let tilted = Vec3::new(0.6, 0.8, 0.0);
+        let after = |seconds| (settle(seconds, tilted) - tilted).length();
+        assert!(after(0.0) > 0.6);
+        // One time constant leaves about a third of the way to go.
+        assert!((0.15..0.3).contains(&after(tune::GRAVITY_TIME)), "{}", after(tune::GRAVITY_TIME));
+        assert!(after(5.0) < 0.01);
+    }
+
+    #[test]
+    fn a_shake_does_not_count_as_down() {
+        assert_eq!(settle(1.0, Vec3::new(2.0, 1.0, 0.0)), UP);
+    }
+
+    #[test]
+    fn leaning_a_little_still_counts_as_a_full_turn() {
+        let mut gravity = Gravity::default();
+        gravity.step(Vec3::ZERO, Some(Vec3::new(0.0, 0.8, -0.6)), 0.004);
+        // Turned exactly around the pad's own up, 37 degrees off vertical.
+        assert_eq!(gravity.aim(Vec3::new(0.0, -50.0, 0.0)).x, 50.0);
+        // Rolling a flat pad is no turn at all.
+        let mut flat = Gravity::default();
+        flat.step(Vec3::ZERO, Some(UP), 0.004);
+        assert_eq!(flat.aim(Vec3::new(0.0, 0.0, 50.0)).x.abs(), 0.0);
+    }
+}

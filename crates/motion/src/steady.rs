@@ -18,3 +18,22 @@ impl Steady {
         calmed * direct + self.slow
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Share of a sudden movement that gets through in its first 4 ms.
+    fn at_once(speed: f32) -> f32 {
+        Steady::default().step(Vec2::new(speed, 0.0), 0.004).x / speed
+    }
+
+    #[test]
+    fn slow_movement_is_smoothed_fast_movement_is_not_and_between_is_half() {
+        let slow = 0.004 / tune::SMOOTH_TIME;
+        assert!((at_once(tune::SMOOTH_BELOW) - slow).abs() < 0.001);
+        let halfway = f32::midpoint(tune::SMOOTH_BELOW, tune::DIRECT_ABOVE);
+        assert!((at_once(halfway) - f32::midpoint(slow, 1.0)).abs() < 0.001);
+        assert_eq!(at_once(tune::DIRECT_ABOVE), 1.0);
+    }
+}
