@@ -126,6 +126,8 @@ pub struct Session<O: Outlet> {
     quick_since_us: Option<u64>,
     signal: Signal,
     stillness: Stillness,
+    /// Where the pointer was when typing began.
+    typing_at: Option<Vec2>,
     at_top: bool,
     now_us: u64,
 }
@@ -156,6 +158,7 @@ impl<O: Outlet> Session<O> {
             quick_since_us: None,
             signal: Signal::default(),
             stillness: Stillness::Known,
+            typing_at: None,
             at_top: false,
             now_us: 0,
         }
@@ -337,6 +340,7 @@ impl<O: Outlet> Session<O> {
         let desk = Desk { pointer, screen: self.place.all, targets: &targets };
         let decision = self.brain.step(record, self.settings.flip.turn(turned), &desk);
         self.carry_out(decision, wishes);
+        self.check_mouse(pointer, wishes);
         self.check_hands(record, wishes);
         self.check_stillness();
         let wireless = self.pads.get(&record.pad).is_some_and(|p| p.info.link != model::Link::Cable);
@@ -368,6 +372,22 @@ impl<O: Outlet> Session<O> {
         if empty && !self.sender.held().is_empty() {
             wishes.push(Wish::Log(format!("a mistake: {:?} stayed down", self.sender.held())));
             self.sender.release_all();
+        }
+    }
+
+    /// The app leaves the pointer alone while the keyboard is open. If it
+    /// moves, somebody took the real mouse, most likely to click elsewhere in
+    /// the text, so the words from before are no longer in front of the cursor.
+    fn check_mouse(&mut self, pointer: Vec2, wishes: &mut Vec<Wish>) {
+        if self.brain.mode() != Mode::Typing {
+            self.typing_at = None;
+            return;
+        }
+        let was = *self.typing_at.get_or_insert(pointer);
+        if was.distance(pointer) > tune::MOUSE_MOVED * self.place.zoom {
+            self.typing_at = Some(pointer);
+            let decision = self.brain.happened(News::OtherWindow);
+            self.carry_out(decision, wishes);
         }
     }
 

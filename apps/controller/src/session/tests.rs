@@ -416,3 +416,20 @@ fn a_creeping_pointer_can_be_fixed_from_the_menu() {
     rig.play(|s| s.wait_ms(3_300).aim_by(Vec2::new(40.0, 0.0), 1_500));
     assert!(rig.sign().contains("again"), "{}", rig.sign());
 }
+
+#[test]
+fn a_real_mouse_moved_while_typing_means_the_text_is_another_one() {
+    let mut rig = Rig::with_pad();
+    rig.play(|s| s.tap(Button::Top).tap(Button::Bottom).wait_ms(20));
+    let id = rig.wishes.iter().rev().find_map(|w| if let Wish::Ask(r) = w { Some(r.id) } else { None });
+    let offer = Guess { id: id.unwrap(), words: vec!["hello".into()], next: None };
+    let typed = rig.screen.0.borrow().text.clone();
+    let mut other = |by: i32| {
+        rig.screen.0.borrow_mut().pointer.0 += by;
+        rig.play(|s| s.wait_ms(20));
+        rig.tell(Told::Guess(offer.clone()));
+        rig.play(|s| s.tap(Button::Up).wait_ms(20));
+        rig.screen.0.borrow().text.clone()
+    };
+    assert_eq!(other(200), typed, "a word from before the click replaces nothing");
+}

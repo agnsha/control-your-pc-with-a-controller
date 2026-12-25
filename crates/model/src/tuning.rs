@@ -227,6 +227,9 @@ pub mod trial {
 
 /// Showing pictures.
 pub mod showing {
+    /// Pixels, before enlarging. A real mouse that moves this far while typing
+    /// was moved on purpose; a bump against the desk moves it less.
+    pub const MOUSE_MOVED: f32 = 24.0;
     /// Microseconds between pictures at least. Faster than most screens, and
     /// it leaves the processor alone in between.
     pub const PICTURE_EVERY_US: u64 = 7_000;
