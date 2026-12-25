@@ -327,6 +327,32 @@ pub mod moving {
     /// Stick travel, 0 to 1, that counts as a push in quick actions.
     pub const PUSH: f32 = 0.6;
 
+    /// Microseconds before a held arrow goes on to the next button.
+    pub const HOP_AFTER_US: u64 = 350_000;
+    /// Microseconds between buttons while an arrow is held.
+    pub const HOP_EVERY_US: u64 = 130_000;
+
+    /// Microseconds. Letting go of the stick may take this long.
+    pub const COAST_REMEMBERS_US: u64 = 90_000;
+    /// Notches a second that a page glides on from.
+    pub const COAST_FROM: f32 = 9.0;
+    /// Share of the speed that it glides on with.
+    pub const COAST_SHARE: f32 = 0.9;
+    /// Seconds after which about a third of the speed is left.
+    pub const COAST_SLOWS: f32 = 0.42;
+    /// Notches a second. Slower than this is standing still.
+    pub const COAST_ENDS: f32 = 0.6;
+
+    /// Stick travel to the side that belongs to shaking.
+    pub const SHAKE_FAR: f32 = 0.6;
+    /// Times that the stick changes sides.
+    pub const SHAKE_TURNS: u32 = 5;
+    /// Microseconds that all of them take at most.
+    pub const SHAKE_WITHIN_US: u64 = 1_100_000;
+
+    /// Screen widths a second that a window is moved at full push.
+    pub const CARRY_SPEED: f32 = 0.7;
+
     /// Microseconds between ticks at least, so quick aiming is not one buzz.
     pub const TICK_EVERY_US: u64 = 50_000;
 
@@ -358,6 +384,12 @@ pub mod lock_on {
     /// Microseconds over which the speed of the stick is measured. A single
     /// reading is too short: its steps are coarse.
     pub const SPEED_OVER_US: u64 = 7_000;
+
+    /// How much less a thing off to the side counts than one straight ahead,
+    /// when the arrows go from button to button.
+    pub const HOP_ACROSS: f32 = 2.2;
+    /// Microseconds after such a step in which the arrows are no keys.
+    pub const HOPPED_US: u64 = 600_000;
 
     /// Share of the speed at the start of a push.
     pub const STARTS_AT: f32 = 0.2;

@@ -17,6 +17,13 @@ pub enum Action {
     Up(PcKey),
     /// Let go of everything that is down.
     ReleaseAll,
+    /// Move the window in front, and make it larger, both in pixels.
+    Window {
+        /// Right and down.
+        by: Vec2,
+        /// Wider and higher.
+        grow: Vec2,
+    },
     /// Let the person feel or see something on the controller.
     Feel(Feel),
 }
@@ -61,11 +68,13 @@ pub enum PcKey {
     PreviousTrack,
     Forward,
     F,
+    PageUp,
+    PageDown,
 }
 
 impl PcKey {
     /// Every key, in the order of their numbers.
-    pub const ALL: [Self; 35] = [
+    pub const ALL: [Self; 37] = [
         Self::MouseLeft,
         Self::MouseRight,
         Self::MouseMiddle,
@@ -101,6 +110,8 @@ impl PcKey {
         Self::PreviousTrack,
         Self::Forward,
         Self::F,
+        Self::PageUp,
+        Self::PageDown,
     ];
 }
 
@@ -124,6 +135,6 @@ mod tests {
         for (i, key) in PcKey::ALL.into_iter().enumerate() {
             assert_eq!(key as usize, i, "{key:?}");
         }
-        assert_eq!(PcKey::F as usize + 1, PcKey::ALL.len(), "a new last key belongs in the list too");
+        assert_eq!(PcKey::PageDown as usize + 1, PcKey::ALL.len(), "a new last key belongs in the list too");
     }
 }

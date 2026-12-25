@@ -27,6 +27,8 @@ struct Pc {
     log: Vec<String>,
     text: String,
     wheel: Vec2,
+    /// How far the window in front was moved, and how much it grew.
+    window: (Vec2, Vec2),
     lights: Vec<Feel>,
     asks: Vec<Request>,
 }
@@ -34,6 +36,11 @@ struct Pc {
 /// With every extra switched on.
 fn everything() -> Preferences {
     Preferences { swipes: true, wheel: true, gestures: true, ..Preferences::default() }
+}
+
+/// With what is new in version 1 as well.
+fn with_ideas() -> Preferences {
+    Preferences { hop: true, glide: true, find: true, ..everything() }
 }
 
 impl Pc {
@@ -49,6 +56,7 @@ impl Pc {
             log: Vec::new(),
             text: String::new(),
             wheel: Vec2::ZERO,
+            window: (Vec2::ZERO, Vec2::ZERO),
             lights: Vec::new(),
             asks: Vec::new(),
         };
@@ -98,6 +106,10 @@ impl Pc {
                 Action::MoveBy(by) => self.pointer += by,
                 Action::MoveTo(at) => self.pointer = at,
                 Action::Scroll(by) => self.wheel += by,
+                Action::Window { by, grow } => {
+                    self.window.0 += by;
+                    self.window.1 += grow;
+                }
                 Action::Feel(feel) => self.lights.push(feel),
                 Action::Edit(TextEdit::Type(text)) => self.text.push_str(&text),
                 Action::Edit(TextEdit::Erase(count)) => (0..count).for_each(|_| {
@@ -663,7 +675,7 @@ fn every_button_can_do_everything_and_lets_go_again() {
             wishes.layout.set(button, does);
             pc.brain.set_preferences(wishes);
             let keys = pc.pressed(|s| s.tap(button).wait_ms(50));
-            let quiet = matches!(does, Does::Nothing | Does::Middle | Does::Keyboard);
+            let quiet = matches!(does, Does::Nothing | Does::Middle | Does::Keyboard | Does::Laser | Does::Carry);
             // The log leaves out the Windows key when it is alone.
             let quiet = quiet || does == Does::StartMenu;
             assert_eq!(keys.is_empty(), quiet, "{button:?} {does:?} {keys:?}");
@@ -872,4 +884,146 @@ fn at_first_only_pointing_clicking_scrolling_and_speaking_are_on() {
     assert_eq!((pc.brain.mode(), pc.log.len()), (Mode::Moving, 0), "nor does L1");
     assert_eq!(pc.pressed(|s| s.pull_right().release_right()), ["MouseLeft"]);
     assert_eq!(pc.pressed(|s| s.tap(Button::Top)), ["Windows+H"]);
+}
+
+#[test]
+fn the_arrows_go_from_button_to_button() {
+    let mut pc = Pc::with(SONY);
+    pc.brain.set_preferences(with_ideas());
+    let button = |x: f32, y: f32| Target::new(Area::new(x, y, x + 80.0, y + 30.0), TargetKind::Click);
+    pc.targets = vec![button(400.0, 400.0), button(600.0, 400.0), button(400.0, 480.0), button(900.0, 900.0)];
+    pc.pointer = Vec2::new(420.0, 410.0);
+    let inside = |pc: &Pc, i: usize| pc.targets[i].area.contains(pc.pointer);
+    assert!(pc.pressed(|s| s.tap(Button::DpadRight).wait_ms(200)).is_empty());
+    assert!(inside(&pc, 1), "{:?}", pc.pointer);
+    pc.play(|s| s.tap(Button::DpadLeft).wait_ms(200));
+    assert!(inside(&pc, 0), "{:?}", pc.pointer);
+    pc.play(|s| s.tap(Button::Down).wait_ms(200));
+    assert!(inside(&pc, 2), "the next one below and not the one far away: {:?}", pc.pointer);
+    pc.play(|s| s.tap(Button::Right));
+    let at_the_edge = pc.pressed(|s| s.wait_ms(100).tap(Button::DpadLeft));
+    assert!(at_the_edge.is_empty(), "nothing on that side is not a key all at once: {at_the_edge:?}");
+    assert_eq!(pc.pressed(|s| s.wait_ms(900).tap(Button::DpadLeft)), ["Left"], "and later it is");
+}
+
+#[test]
+fn in_a_text_the_arrows_stay_arrows() {
+    let mut pc = Pc::with(SONY);
+    pc.brain.set_preferences(with_ideas());
+    let text = Target::new(Area::new(400.0, 400.0, 800.0, 430.0), TargetKind::Text);
+    let button = Target::new(Area::new(400.0, 500.0, 480.0, 530.0), TargetKind::Click);
+    pc.targets = vec![text, button];
+    pc.pointer = Vec2::new(450.0, 410.0);
+    assert_eq!(pc.pressed(|s| s.tap(Button::Down)), ["Down"]);
+}
+
+#[test]
+fn a_page_glides_on_after_the_stick_is_let_go_and_any_button_stops_it() {
+    let glided = |wishes: Preferences, then: Option<Button>| {
+        let mut pc = Pc::with(SONY);
+        pc.brain.set_preferences(wishes);
+        pc.play(|s| s.sticks(Vec2::new(0.0, 1.0), Vec2::ZERO).wait_ms(150).sticks(Vec2::ZERO, Vec2::ZERO).wait_ms(10));
+        let at = pc.wheel.y;
+        if let Some(button) = then {
+            pc.play(|s| s.tap(button));
+        }
+        pc.play(|s| s.wait_ms(3_000));
+        let end = pc.wheel.y;
+        pc.play(|s| s.wait_ms(1_000));
+        assert_eq!(pc.wheel.y, end, "it comes to rest");
+        end - at
+    };
+    assert!(glided(everything(), None).abs() < 0.5);
+    let far = glided(with_ideas(), None);
+    assert!((5.0..15.0).contains(&far), "{far}");
+    assert!(glided(with_ideas(), Some(Button::Right)) < 3.0);
+}
+
+#[test]
+fn shaking_the_stick_asks_for_the_pointer_once() {
+    let mut pc = Pc::with(SONY);
+    pc.brain.set_preferences(with_ideas());
+    let shake = |s: &mut PadScript| {
+        for i in 0..6 {
+            let x = if i % 2 == 0 { 0.9 } else { -0.9 };
+            s.sticks(Vec2::ZERO, Vec2::new(x, 0.1)).wait_ms(80);
+        }
+        s.sticks(Vec2::ZERO, Vec2::ZERO).wait_ms(20);
+    };
+    pc.play(|s| {
+        shake(s);
+        s
+    });
+    assert_eq!(pc.brain.searches(), 1);
+    // Steering to and fro is not shaking.
+    pc.play(|s| {
+        for i in 0..8 {
+            let x = if i % 2 == 0 { 0.8 } else { -0.8 };
+            s.sticks(Vec2::ZERO, Vec2::new(x, 0.0)).wait_ms(400);
+        }
+        s.sticks(Vec2::ZERO, Vec2::ZERO)
+    });
+    assert_eq!(pc.brain.searches(), 1);
+}
+
+#[test]
+fn the_sticks_carry_a_window_until_a_button_puts_it_down() {
+    let mut pc = Pc::with(SONY);
+    let mut wishes = everything();
+    wishes.layout.set(Button::Top, Does::Carry);
+    pc.brain.set_preferences(wishes);
+    pc.play(|s| s.tap(Button::Top).wait_ms(20));
+    assert_eq!(pc.brain.mode(), Mode::Carrying);
+    let pointer = pc.pointer;
+    pc.play(|s| s.sticks(Vec2::ZERO, Vec2::new(1.0, 0.0)).wait_ms(500).sticks(Vec2::ZERO, Vec2::ZERO).wait_ms(10));
+    pc.play(|s| s.sticks(Vec2::new(0.0, -0.8), Vec2::ZERO).wait_ms(200).sticks(Vec2::ZERO, Vec2::ZERO).wait_ms(10));
+    let (by, grow) = pc.window;
+    assert!((by.x / (0.5 * tune::CARRY_SPEED * 1_920.0) - 1.0).abs() < 0.08 && by.y == 0.0, "{by:?}");
+    assert!(grow.y < -20.0 && grow.x == 0.0, "{grow:?}");
+    assert_eq!(pc.pointer, pointer, "the pointer stays");
+    assert_eq!(pc.pressed(|s| s.tap(Button::DpadLeft)), ["Windows+Left"]);
+    assert!(pc.pressed(|s| s.tap(Button::Bottom).wait_ms(20)).is_empty(), "putting it down is no click");
+    assert_eq!(pc.brain.mode(), Mode::Moving);
+    pc.play(|s| s.tap(Button::Top).wait_ms(9_000));
+    assert_eq!(pc.brain.mode(), Mode::Moving, "it ends by itself");
+}
+
+#[test]
+fn the_laser_goes_on_and_off_and_never_stays_on_when_the_controller_is_off() {
+    let mut pc = Pc::with(SONY);
+    let mut wishes = everything();
+    wishes.layout = Layout::for_slides();
+    pc.brain.set_preferences(wishes);
+    assert_eq!(pc.pressed(|s| s.tap(Button::Bottom)), ["PageDown"]);
+    pc.play(|s| s.tap(Button::R1));
+    assert!(pc.brain.laser());
+    pc.tell(News::OffOrOn);
+    assert!(!pc.brain.laser());
+    pc.tell(News::OffOrOn);
+    assert!(!pc.brain.laser());
+    pc.play(|s| s.wait_ms(20).tap(Button::R1).tap(Button::R1));
+    assert!(!pc.brain.laser());
+}
+
+#[test]
+fn the_wheel_does_what_was_put_on_it() {
+    let mut pc = Pc::with(SONY);
+    let mut wishes = everything();
+    wishes.slices[2] = Does::Paste;
+    pc.brain.set_preferences(wishes);
+    let right = |s: &mut PadScript| {
+        s.down(Button::L1).wait_ms(50).sticks(Vec2::ZERO, Vec2::new(1.0, 0.0)).wait_ms(50).up(Button::L1).wait_ms(20);
+    };
+    let keys = pc.pressed(|s| {
+        right(s);
+        s.sticks(Vec2::ZERO, Vec2::ZERO).wait_ms(50)
+    });
+    assert_eq!(keys, ["Ctrl+V"]);
+    wishes.slices[2] = Does::Carry;
+    pc.brain.set_preferences(wishes);
+    pc.play(|s| {
+        right(s);
+        s.sticks(Vec2::ZERO, Vec2::ZERO)
+    });
+    assert_eq!(pc.brain.mode(), Mode::Carrying);
 }

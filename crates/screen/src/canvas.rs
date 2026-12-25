@@ -34,8 +34,9 @@ impl Default for Moved {
     }
 }
 
+/// Where and how everything is drawn at the moment.
 #[derive(Clone, Copy, Debug)]
-struct Placed {
+pub(crate) struct Placed {
     scale: f32,
     offset: Vec2,
     fade: f32,
@@ -139,31 +140,44 @@ impl Canvas {
         picture.ok_or("an empty picture")?.encode_png().map_err(|e| e.to_string())
     }
 
-    /// Draws something moved, sized or faded as one.
-    pub(crate) fn moved<T>(&mut self, how: Moved, draw: impl FnOnce(&mut Self) -> T) -> T {
+    /// How things are drawn now, to come back to it.
+    pub(crate) const fn placed(&self) -> Placed {
+        self.placed
+    }
+
+    pub(crate) const fn back_to(&mut self, before: Placed) {
+        self.placed = before;
+    }
+
+    /// Draws what follows moved, sized or faded as one.
+    pub(crate) fn go(&mut self, how: Moved) {
         let before = self.placed;
         let still = how.zoom == 1.0 && how.by == Vec2::ZERO;
         self.placed.offset = before.offset + (how.about * (1.0 - how.zoom) + how.by) * before.scale;
         self.placed.scale *= how.zoom;
         self.placed.fade *= how.fade.clamp(0.0, 1.0);
         self.placed.still &= still;
-        let done = draw(self);
-        self.placed = before;
-        done
     }
 
-    /// Draws something of which only the part inside a place is seen.
-    pub(crate) fn clipped<T>(&mut self, area: Area, draw: impl FnOnce(&mut Self) -> T) -> T {
-        let before = self.placed;
+    /// Shows only the part of what follows that is inside a place.
+    pub(crate) fn cut(&mut self, area: Area) {
         let area = self.to_pixels_area(area);
-        let clip = before.clip;
+        let clip = self.placed.clip;
         self.placed.clip = Area {
             min: Vec2::new(area.min.x.max(clip.min.x), area.min.y.max(clip.min.y)),
             max: Vec2::new(area.max.x.min(clip.max.x), area.max.y.min(clip.max.y)),
         };
-        let done = draw(self);
-        self.placed = before;
-        done
+    }
+
+    /// Turns a place in pixels into units.
+    pub(crate) fn to_units(&self, at: Vec2) -> Vec2 {
+        (at - self.placed.offset) * (1.0 / self.placed.scale)
+    }
+
+    /// A line around a place that is given in pixels.
+    pub(crate) fn edge_in_pixels(&mut self, area: Area, radius: f32, thick: f32, ink: Ink) {
+        let corner = Corner::new(radius * self.placed.scale, area);
+        self.put(What::Edge { area, corner, thick: thick * self.placed.scale }, ink);
     }
 
     /// Turns units into a place in pixels.
@@ -187,6 +201,7 @@ impl Canvas {
         let fade = self.placed.fade;
         let what = match what {
             What::Box { area, corner, below } => What::Box { area, corner, below: below.fade(fade) },
+            What::Mask { mask, x, y, below } => What::Mask { mask, x, y, below: below.fade(fade) },
             other => other,
         };
         let ink = ink.fade(fade);
@@ -284,7 +299,7 @@ impl Canvas {
         if ink.a > 0 {
             let shapes = &mut self.shapes;
             self.letters.line(text, face, face.size * self.placed.scale, (place.x, place.y), |mask, x, y| {
-                shapes.push(Shape { what: What::Mask { mask, x, y }, ink, clip });
+                shapes.push(Shape { what: What::Mask { mask, x, y, below: ink }, ink, clip });
             });
         }
         width
@@ -369,6 +384,18 @@ impl Canvas {
         ink: Ink,
         path: impl FnOnce() -> Option<Path>,
     ) {
+        self.path_down(whose, at, zoom, (ink, ink), path);
+    }
+
+    /// The same, from one colour at the top to another at the bottom.
+    pub(crate) fn path_down(
+        &mut self,
+        whose: u64,
+        at: Vec2,
+        zoom: f32,
+        (ink, below): (Ink, Ink),
+        path: impl FnOnce() -> Option<Path>,
+    ) {
         if ink.a == 0 || self.placed.fade <= 0.0 {
             return;
         }
@@ -392,7 +419,7 @@ impl Canvas {
         };
         let Some(mask) = mask else { return };
         self.masks.entry(id).or_insert_with(|| (Arc::clone(&mask), true));
-        self.put(What::Mask { mask, x: left as i32, y: top as i32 }, ink);
+        self.put(What::Mask { mask, x: left as i32, y: top as i32, below }, ink);
     }
 }
 
@@ -402,7 +429,7 @@ fn mask_of(id: u64, path: &Path) -> Option<Mask> {
     let (width, height) = (bounds.right().ceil() - left + 1.0, bounds.bottom().ceil() - top + 1.0);
     let mut mask = tiny_skia::Mask::new(width as u32, height as u32)?;
     mask.fill_path(path, FillRule::Winding, true, Transform::from_translate(-left, -top));
-    Some(Mask { id, left: left as i32, top: top as i32, width: width as usize, cover: mask.data().to_vec() })
+    Some(Mask { id, left: left as i32, top: top as i32, width: width as usize, cover: mask.data().to_vec(), is_letter: false })
 }
 
 pub(crate) fn name_number(name: &str) -> u64 {

@@ -94,6 +94,8 @@ pub(crate) struct LockOn {
     echo_until_us: u64,
     /// Since when the stick rests after moving the pointer.
     rested_us: Option<u64>,
+    /// When the arrows went to something.
+    hopped_us: Option<u64>,
 }
 
 impl LockOn {
@@ -168,6 +170,47 @@ impl LockOn {
             }
         }
         self.glide_on(time_us)
+    }
+
+    /// The nearest thing on one side of the pointer.
+    fn beside(side: Vec2, desk: &Desk<'_>) -> Option<Target> {
+        let from = desk.pointer;
+        let here = smallest(desk, from).map_or(Area { min: from, max: from }, |t| t.area);
+        let across = Vec2::new(-side.y, side.x);
+        let cost = |t: &Target| {
+            let near = t.area.keep_inside(here.middle());
+            let ahead = (near - here.middle()).dot(side) - here.size().dot(Vec2::new(side.x.abs(), side.y.abs())) / 2.0;
+            let beside = (near - here.middle()).dot(across).abs();
+            let on_that_side = (t.area.middle() - here.middle()).dot(side) > 2.0 && ahead > -4.0;
+            on_that_side.then_some(ahead.max(0.0) + beside * tune::HOP_ACROSS)
+        };
+        let things = desk.targets.iter().filter(|t| t.kind != TargetKind::Scroll && t.area != here);
+        things.filter_map(|t| cost(t).map(|c| (c, t))).min_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, t)| *t)
+    }
+
+    /// Is there something on that side? Not while in a text.
+    pub(crate) fn can_hop(&self, side: Vec2, desk: &Desk<'_>) -> bool {
+        let in_text = smallest(desk, desk.pointer).is_some_and(|t| t.kind == TargetKind::Text);
+        let going = self.glide.is_some() && self.on.is_some();
+        (going || !in_text || self.on.is_some()) && Self::beside(side, desk).is_some()
+    }
+
+    /// Did the arrows go somewhere a moment ago?
+    pub(crate) fn has_hopped(&self, time_us: u64) -> bool {
+        self.hopped_us.is_some_and(|at| time_us.saturating_sub(at) < tune::HOPPED_US)
+    }
+
+    /// Goes to the next thing on one side.
+    pub(crate) fn hop(&mut self, side: Vec2, time_us: u64, desk: &Desk<'_>) {
+        // From where it is going, not from half way there.
+        let pointer = self.glide.map_or(desk.pointer, |g| g.to);
+        let Some(target) = Self::beside(side, &Desk { pointer, ..*desk }) else { return };
+        self.stop();
+        self.trail = None;
+        self.on = Some((target, time_us));
+        self.hopped_us = Some(time_us);
+        let to = meant::landing(&target, pointer);
+        self.glide = Some(Glide { from: desk.pointer, to, since_us: time_us, felt: true });
     }
 
     /// Jumps the rest of the way at once, as before a click.

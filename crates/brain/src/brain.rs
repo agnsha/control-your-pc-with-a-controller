@@ -2,7 +2,7 @@
 
 use crate::habits::Habits;
 use crate::layout::{Does, Layout, WHEEL, Way};
-use crate::moving::{Arrows, Asked, Moment, Moving, Pick, Picking, Quick, chord};
+use crate::moving::{Arrows, Asked, Carried, Carrying, Moment, Moving, Pick, Picking, Quick, chord};
 use crate::trigger::{Edge, Trigger};
 use crate::typist::{Method, Output, Typist, View};
 use model::tuning::{habits as habit, moving as tune};
@@ -41,6 +41,8 @@ pub enum Mode {
     },
     /// Going along a row to pick from.
     Picking(Row),
+    /// The sticks move and size the window in front.
+    Carrying,
 }
 
 /// Something to pick from, shown by Windows.
@@ -106,8 +108,16 @@ pub struct Preferences {
     pub swipe_speed: f32,
     /// Holding L1 opens the quick wheel.
     pub wheel: bool,
+    /// The slices of the quick wheel, clockwise from the top.
+    pub slices: [Does; 8],
     /// Two fingers on the touchpad also zoom and go back and forward.
     pub gestures: bool,
+    /// The arrows go from button to button.
+    pub hop: bool,
+    /// A page goes on gliding after the stick is let go.
+    pub glide: bool,
+    /// Shaking the right stick shows where the pointer is.
+    pub find: bool,
     /// What the buttons do.
     pub layout: Layout,
 }
@@ -124,7 +134,11 @@ impl Default for Preferences {
             swipes: false,
             swipe_speed: 1.0,
             wheel: false,
+            slices: WHEEL,
             gestures: false,
+            hop: false,
+            glide: false,
+            find: false,
             layout: Layout::default(),
         }
     }
@@ -161,6 +175,10 @@ pub struct Brain {
     rested: Rested,
     both_since_us: Option<u64>,
     ticked_us: u64,
+    carrying: Carrying,
+    laser: bool,
+    /// How often the person asked where the pointer is.
+    searches: u32,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -241,6 +259,9 @@ impl Brain {
             rested: Rested::default(),
             both_since_us: None,
             ticked_us: 0,
+            carrying: Carrying::default(),
+            laser: false,
+            searches: 0,
         }
     }
 
@@ -263,7 +284,7 @@ impl Brain {
             Mode::Off(_) => Feel::Light(90, 0, 0),
             Mode::Moving => Feel::Light(0, 60, 160),
             Mode::Typing | Mode::Writing { .. } => Feel::Light(0, 130, 40),
-            Mode::Quick | Mode::Picking(_) => Feel::Light(170, 90, 0),
+            Mode::Quick | Mode::Picking(_) | Mode::Carrying => Feel::Light(170, 90, 0),
         }
     }
 
@@ -290,6 +311,19 @@ impl Brain {
     #[must_use]
     pub fn aim(&self) -> Option<Area> {
         self.before.and_then(|b| self.moving.aim(b.time_us))
+    }
+
+    /// A dot of light is on the pointer, for talks.
+    #[must_use]
+    pub const fn laser(&self) -> bool {
+        self.laser && !matches!(self.mode, Mode::Off(_))
+    }
+
+    /// Goes up by one each time that the person shakes the stick to find the
+    /// pointer.
+    #[must_use]
+    pub const fn searches(&self) -> u32 {
+        self.searches
     }
 
     /// What the keyboard looks like, while it is open.
@@ -329,7 +363,7 @@ impl Brain {
                 // away. Later it means that something was picked with a mouse.
                 let now_us = self.before.map_or(0, |b| b.time_us);
                 let settled = now_us.saturating_sub(self.began_us) >= tune::ROW_OPENS_US;
-                if matches!(self.mode, Mode::Picking(_)) && settled {
+                if matches!(self.mode, Mode::Picking(_) | Mode::Carrying) && settled {
                     self.enter(Mode::Moving, &mut out);
                 }
                 return out;
@@ -402,12 +436,13 @@ impl Brain {
             Mode::Moving | Mode::Writing { .. } => self.move_around(&now, may_act, desk, &mut out),
             Mode::Picking(_) => self.pick(&now, &mut out),
             Mode::Typing => self.type_on(&now, may_act, &mut out),
+            Mode::Carrying => self.carry(&now, desk, &mut out),
             Mode::Quick => {
                 if now.let_go.has(Button::L1) {
-                    let picked = self.quick.slice().and_then(|slice| WHEEL.get(slice));
+                    let picked = self.quick.slice().and_then(|slice| self.preferences.slices.get(slice)).copied();
                     self.enter(Mode::Moving, &mut out);
                     if let Some(does) = picked {
-                        self.perform(*does, &mut out);
+                        self.perform(does, &mut out);
                     }
                 } else {
                     self.quick.step(&now, &mut out.actions);
@@ -467,7 +502,15 @@ impl Brain {
             (Some(reason), Mode::Off(shown)) if reason == shown => {}
             (Some(reason), _) => self.enter(Mode::Off(reason), out),
             (None, Mode::Off(_)) => self.enter(Mode::Moving, out),
-            (None, Mode::Moving | Mode::Typing | Mode::Quick | Mode::Writing { .. } | Mode::Picking(_)) => {}
+            (
+                None,
+                Mode::Moving
+                | Mode::Typing
+                | Mode::Quick
+                | Mode::Writing { .. }
+                | Mode::Picking(_)
+                | Mode::Carrying,
+            ) => {}
         }
     }
 
@@ -483,6 +526,8 @@ impl Brain {
         self.moving = Moving::default();
         self.quick = Quick::default();
         self.picking = Picking::default();
+        self.carrying = Carrying::default();
+        self.laser &= !matches!(mode, Mode::Off(_));
         self.swiped = None;
         let now_us = self.before.map_or(0, |b| b.time_us);
         (self.used_us, self.began_us) = (now_us, now_us);
@@ -532,6 +577,9 @@ impl Brain {
             Some(Asked::Done) => {
                 self.enter(Mode::Moving, out);
             }
+            Some(Asked::Laser) => self.switch_laser(out),
+            Some(Asked::Carry) => self.enter(Mode::Carrying, out),
+            Some(Asked::Find) => self.searches = self.searches.wrapping_add(1),
             None => {
                 let time_us = now.record.time_us;
                 if out.actions.len() > before || now.record.buttons != ButtonSet::EMPTY {
@@ -551,7 +599,14 @@ impl Brain {
             (Way::Press(held, key), _) => chord(held, key, &mut out.actions),
             (Way::Special, Does::Windows) => self.open_row(Row::Windows, out),
             (Way::Special, Does::Taskbar) => self.open_row(Row::Taskbar, out),
-            (Way::Hold(_) | Way::Special, _) => {}
+            (Way::Special, Does::Laser) => self.switch_laser(out),
+            (Way::Special, Does::Carry) => self.enter(Mode::Carrying, out),
+            (Way::Special, Does::Speak) => self.speak(out),
+            (Way::Special, Does::Keyboard) => self.enter(Mode::Typing, out),
+            (Way::Special, Does::Escape) => chord(&[], PcKey::Escape, &mut out.actions),
+            (Way::Special, Does::Erase) => chord(&[], PcKey::Backspace, &mut out.actions),
+            (Way::Hold(key), _) => chord(&[], key, &mut out.actions),
+            (Way::Special, _) => {}
         }
     }
 
@@ -571,6 +626,20 @@ impl Brain {
             self.enter(Mode::Writing { listening: true }, out);
         }
         chord(&[PcKey::Windows], PcKey::H, &mut out.actions);
+    }
+
+    fn switch_laser(&mut self, out: &mut Decision) {
+        self.laser = !self.laser;
+        out.actions.push(Action::Feel(Feel::Tick));
+    }
+
+    fn carry(&mut self, now: &Moment<'_>, desk: &Desk<'_>, out: &mut Decision) {
+        let time_us = now.record.time_us;
+        match self.carrying.step(now, desk.screen, &mut out.actions) {
+            Carried::Waits if time_us.saturating_sub(self.used_us) < tune::ROW_CLOSES_US => {}
+            Carried::Moved => self.used_us = time_us,
+            Carried::Waits | Carried::Done => self.enter(Mode::Moving, out),
+        }
     }
 
     fn open_row(&mut self, row: Row, out: &mut Decision) {

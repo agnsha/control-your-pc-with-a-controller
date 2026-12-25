@@ -72,6 +72,9 @@ pub(crate) struct Moving {
     fingers: [Option<Touch>; 2],
     pair: Option<Pair>,
     clicks: Clicks,
+    coast: Coast,
+    shake: Shake,
+    hop: Repeat<Button>,
 }
 
 /// Two fingers on the touchpad.
@@ -133,6 +136,10 @@ pub(crate) enum Asked {
     Row(Row, Option<f32>),
     /// Speaking is over.
     Done,
+    Laser,
+    Carry,
+    /// Where is the pointer?
+    Find,
 }
 
 /// Which mouse buttons are down, and what holds each of them. Two things can
@@ -187,14 +194,20 @@ impl Moving {
         self.touch(now, desk, wishes.gestures, out);
         self.click(TRIGGER, now.pull, PcKey::MouseLeft, now, desk, habits, out);
 
-        let scroll = bend(now.record.left_stick, tune::STICK_DEAD, tune::SCROLL_CURVE)
-            * (tune::SCROLL_SPEED * wishes.scroll_speed * now.dt);
-        if scroll != Vec2::ZERO {
-            out.push(Action::Scroll(scroll));
+        let speed = bend(now.record.left_stick, tune::STICK_DEAD, tune::SCROLL_CURVE)
+            * (tune::SCROLL_SPEED * wishes.scroll_speed);
+        let speed = if wishes.glide { self.coast.step(speed, now) } else { speed };
+        if speed * now.dt != Vec2::ZERO {
+            out.push(Action::Scroll(speed * now.dt));
         }
-        self.arrows.step(now.record, out);
+        if !(wishes.hop && !writing && self.hop_on(now, desk)) {
+            self.arrows.step(now.record, out);
+        }
 
         let mut asked = swipe;
+        if wishes.find && self.shake.step(now.record.right_stick, now.record.time_us) {
+            asked = Some(Asked::Find);
+        }
         let mut erasing = false;
         for (place, (button, does)) in wishes.layout.each().enumerate() {
             let (does, special) = match (writing, button, does) {
@@ -245,6 +258,28 @@ impl Moving {
         asked
     }
 
+    /// The arrows go to the next thing on that side. False when there is none,
+    /// or in a text, where they move the cursor as always.
+    fn hop_on(&mut self, now: &Moment<'_>, desk: &Desk<'_>) -> bool {
+        let sides = [
+            (Button::Up, Vec2::new(0.0, -1.0)),
+            (Button::Down, Vec2::new(0.0, 1.0)),
+            (Button::DpadLeft, Vec2::new(-1.0, 0.0)),
+            (Button::DpadRight, Vec2::new(1.0, 0.0)),
+        ];
+        let held = sides.into_iter().find(|(button, _)| now.record.buttons.has(*button));
+        if held.is_none_or(|(_, side)| !self.lock.can_hop(side, desk)) {
+            self.hop = Repeat::default();
+            // An arrow that is still down from a hop is not a key all at once.
+            return held.is_some() && self.lock.has_hopped(now.record.time_us);
+        }
+        let due = self.hop.step(held.map(|h| h.0), now.record.time_us, tune::HOP_AFTER_US, tune::HOP_EVERY_US);
+        if let (Some(_), Some((_, side))) = (due, held) {
+            self.lock.hop(side, now.record.time_us, desk);
+        }
+        true
+    }
+
     /// The work of a button that is more than one key.
     fn special(
         &mut self,
@@ -270,6 +305,8 @@ impl Moving {
             (Does::Keyboard, Asked::Keyboard),
             (Does::Windows, Asked::Row(Row::Windows, None)),
             (Does::Taskbar, Asked::Row(Row::Taskbar, None)),
+            (Does::Laser, Asked::Laser),
+            (Does::Carry, Asked::Carry),
         ]
         .into_iter()
         .find_map(|(what, asked)| (what == does).then_some(asked))
@@ -408,6 +445,127 @@ impl Moving {
             self.esc = None;
             chord(&[], PcKey::Escape, out);
         }
+    }
+}
+
+/// A page that goes on after the stick was let go, and gets slower, as on a
+/// phone.
+#[derive(Clone, Copy, Debug, Default)]
+struct Coast {
+    /// Notches a second.
+    speed: Vec2,
+    /// The fastest a moment ago, and when.
+    fast: Option<(Vec2, u64)>,
+}
+
+impl Coast {
+    fn step(&mut self, pushed: Vec2, now: &Moment<'_>) -> Vec2 {
+        let time_us = now.record.time_us;
+        if pushed != Vec2::ZERO {
+            // Letting go takes a few readings, so the slower ones among them
+            // do not count.
+            let is_old = |at: u64| time_us.saturating_sub(at) > tune::COAST_REMEMBERS_US;
+            if self.fast.is_none_or(|(fast, at)| pushed.length() >= fast.length() || is_old(at)) {
+                self.fast = Some((pushed, time_us));
+            }
+            self.speed = Vec2::ZERO;
+            return pushed;
+        }
+        if let Some((fast, at)) = self.fast.take()
+            && time_us.saturating_sub(at) <= tune::COAST_REMEMBERS_US
+            && fast.length() >= tune::COAST_FROM
+        {
+            self.speed = fast * tune::COAST_SHARE;
+        }
+        // Any press means: stop here.
+        if now.pressed != ButtonSet::EMPTY || now.press == Some(true) || now.left_pressed {
+            self.speed = Vec2::ZERO;
+        }
+        self.speed = self.speed * (-now.dt / tune::COAST_SLOWS).exp();
+        if self.speed.length() < tune::COAST_ENDS {
+            self.speed = Vec2::ZERO;
+        }
+        self.speed
+    }
+}
+
+/// The right stick goes quickly from side to side, as a hand shakes a mouse
+/// to find the pointer.
+#[derive(Clone, Copy, Debug, Default)]
+struct Shake {
+    /// The side it was on last.
+    right: bool,
+    turns: u32,
+    since_us: u64,
+}
+
+impl Shake {
+    fn step(&mut self, stick: Vec2, time_us: u64) -> bool {
+        if stick.x.abs() < tune::SHAKE_FAR || stick.x.abs() < 2.0 * stick.y.abs() {
+            return false;
+        }
+        let right = stick.x > 0.0;
+        if self.turns == 0 || time_us.saturating_sub(self.since_us) > tune::SHAKE_WITHIN_US {
+            *self = Self { right, turns: 1, since_us: time_us };
+            return false;
+        }
+        if right == self.right {
+            return false;
+        }
+        (self.right, self.turns) = (right, self.turns + 1);
+        if self.turns < tune::SHAKE_TURNS {
+            return false;
+        }
+        self.turns = 0;
+        true
+    }
+}
+
+/// The sticks move and size the window in front.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Carrying {
+    /// Parts of pixels that were left over.
+    rest: [Vec2; 2],
+}
+
+/// How moving a window goes on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Carried {
+    Waits,
+    Moved,
+    Done,
+}
+
+impl Carrying {
+    pub(crate) fn step(&mut self, now: &Moment<'_>, screen: Area, out: &mut Vec<Action>) -> Carried {
+        for (button, key) in [
+            (Button::Up, PcKey::Up),
+            (Button::Down, PcKey::Down),
+            (Button::DpadLeft, PcKey::Left),
+            (Button::DpadRight, PcKey::Right),
+        ] {
+            if now.pressed.has(button) {
+                chord(&[PcKey::Windows], key, out);
+                return Carried::Moved;
+            }
+        }
+        let done = [Button::Right, Button::Left, Button::Top, Button::R1, Button::L1];
+        if now.press == Some(true) || now.left_pressed || done.into_iter().any(|b| now.pressed.has(b)) {
+            return Carried::Done;
+        }
+        let speed = tune::CARRY_SPEED * screen.size().x * now.dt;
+        let mut whole = [now.record.right_stick, now.record.left_stick];
+        for (stick, rest) in whole.iter_mut().zip(&mut self.rest) {
+            let by = bend(*stick, tune::STICK_DEAD, tune::STICK_CURVE) * speed + *rest;
+            *stick = Vec2::new(by.x.trunc(), by.y.trunc());
+            *rest = by - *stick;
+        }
+        let [by, grow] = whole;
+        if by == Vec2::ZERO && grow == Vec2::ZERO {
+            return Carried::Waits;
+        }
+        out.push(Action::Window { by, grow });
+        Carried::Moved
     }
 }
 

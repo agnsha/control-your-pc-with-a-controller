@@ -14,6 +14,8 @@ pub(crate) struct Mask {
     pub(crate) top: i32,
     pub(crate) width: usize,
     pub(crate) cover: Vec<u8>,
+    /// Letters get a little thicker when they are dark.
+    pub(crate) is_letter: bool,
 }
 
 impl Mask {
@@ -154,7 +156,7 @@ impl Letters {
             });
             let whose = u64::from(id.0) << 40 | u64::from(eighths) << 8 | u64::from(right) << 4 | u64::from(down);
             let (left, top) = (bounds.min.x as i32, bounds.min.y as i32);
-            Arc::new(Mask { id: whose << 2 | weight as u64, left, top, width, cover })
+            Arc::new(Mask { id: whose << 2 | weight as u64, left, top, width, cover, is_letter: true })
         });
         self.ready.insert(key, mask.clone());
         mask

@@ -33,6 +33,10 @@ pub enum Does {
     PlayPause,
     NextTrack,
     PreviousTrack,
+    NextSlide,
+    PreviousSlide,
+    Laser,
+    Carry,
     Mute,
     Keyboard,
     Nothing,
@@ -51,7 +55,7 @@ pub(crate) enum Way {
 
 impl Does {
     /// All of them, in the order of the list to pick from.
-    pub const ALL: [Self; 30] = [
+    pub const ALL: [Self; 34] = [
         Self::Click,
         Self::RightClick,
         Self::MiddleClick,
@@ -79,6 +83,10 @@ impl Does {
         Self::PlayPause,
         Self::NextTrack,
         Self::PreviousTrack,
+        Self::NextSlide,
+        Self::PreviousSlide,
+        Self::Laser,
+        Self::Carry,
         Self::Mute,
         Self::Keyboard,
         Self::Nothing,
@@ -115,6 +123,10 @@ impl Does {
             Self::PlayPause => "Play or pause",
             Self::NextTrack => "Next track",
             Self::PreviousTrack => "Previous track",
+            Self::NextSlide => "Next slide or page",
+            Self::PreviousSlide => "Previous slide or page",
+            Self::Laser => "Laser dot",
+            Self::Carry => "Move the window",
             Self::Mute => "Mute",
             Self::Keyboard => "Controller keyboard",
             Self::Nothing => "Nothing",
@@ -151,6 +163,8 @@ impl Does {
             Self::PlayPause => Way::Press(&[], PcKey::PlayPause),
             Self::NextTrack => Way::Press(&[], PcKey::NextTrack),
             Self::PreviousTrack => Way::Press(&[], PcKey::PreviousTrack),
+            Self::NextSlide => Way::Press(&[], PcKey::PageDown),
+            Self::PreviousSlide => Way::Press(&[], PcKey::PageUp),
             Self::Mute => Way::Press(&[], PcKey::Mute),
             Self::Speak
             | Self::Escape
@@ -158,14 +172,16 @@ impl Does {
             | Self::Middle
             | Self::Windows
             | Self::Taskbar
+            | Self::Laser
+            | Self::Carry
             | Self::Keyboard
             | Self::Nothing => Way::Special,
         }
     }
 }
 
-/// The quick wheel, clockwise from the top. What is used most is straight
-/// up, down, left and right.
+/// The quick wheel as it comes, clockwise from the top. What is used most is
+/// straight up, down, left and right.
 pub const WHEEL: [Does; 8] = [
     Does::Windows,
     Does::Screenshot,
@@ -199,6 +215,43 @@ impl Default for Layout {
 }
 
 impl Layout {
+    /// Buttons for going through web pages.
+    #[must_use]
+    pub fn for_browsing() -> Self {
+        Self::default().with(&[
+            (Button::Right, Does::Back),
+            (Button::R1, Does::NextTab),
+            (Button::Share, Does::CloseTab),
+            (Button::Options, Does::Refresh),
+        ])
+    }
+
+    /// Buttons for reading something long.
+    #[must_use]
+    pub fn for_reading() -> Self {
+        Self::default().with(&[
+            (Button::Bottom, Does::NextSlide),
+            (Button::Left, Does::PreviousSlide),
+            (Button::R1, Does::FullScreen),
+        ])
+    }
+
+    /// Buttons for giving a talk.
+    #[must_use]
+    pub fn for_slides() -> Self {
+        Self::default().with(&[
+            (Button::Bottom, Does::NextSlide),
+            (Button::Left, Does::PreviousSlide),
+            (Button::R1, Does::Laser),
+            (Button::Right, Does::Escape),
+        ])
+    }
+
+    fn with(mut self, changes: &[(Button, Does)]) -> Self {
+        changes.iter().for_each(|(button, does)| self.set(*button, *does));
+        self
+    }
+
     /// The buttons that can be changed.
     pub const BUTTONS: [Button; 9] = [
         Button::Bottom,
@@ -225,16 +278,13 @@ impl Layout {
 
     /// For a video that fills the screen. The right trigger still clicks.
     #[must_use]
-    pub fn for_video(mut self) -> Self {
-        for (button, does) in [
+    pub fn for_video(self) -> Self {
+        self.with(&[
             (Button::Bottom, Does::PlayPause),
             (Button::Left, Does::VideoFullScreen),
             (Button::Right, Does::Escape),
             (Button::R1, Does::NextTrack),
-        ] {
-            self.set(button, does);
-        }
-        self
+        ])
     }
 
     /// Gives a button something else to do. Ignores one that can't be

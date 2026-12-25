@@ -24,7 +24,7 @@ timer folder-open file-text info triangle-alert circle-check circle-x pointer la
 delete plus minus radar waves gauge brain graduation-cap rocket joystick wind picture-in-picture-2 shield-check
 maximize minimize refresh-cw house space globe film clapperboard square-stack panels-top-left lightbulb
 hand-grab circle-help grip activity audio-lines move-diagonal-2 scan-search monitor-up mouse circle-dot
-option command chevrons-up chevrons-down app-window-mac list-video pencil log-in message-circle bug heart
+option command chevron-up book-open eye chevrons-up chevrons-down app-window-mac list-video pencil log-in message-circle bug heart
 """.split()
 
 SVG = "{http://www.w3.org/2000/svg}"

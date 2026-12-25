@@ -195,6 +195,9 @@ impl Pc {
                     screen.contains(*at)
                 }
                 Action::Scroll(by) => by.is_finite(),
+                Action::Window { by, grow } => {
+                    by.is_finite() && grow.is_finite() && mode == Mode::Carrying
+                }
                 Action::Feel(_) => continue,
                 Action::Edit(_) => mode == Mode::Typing,
             };
@@ -219,6 +222,8 @@ proptest! {
             prop_oneof![9 => reading().prop_map(Ok), 1 => news().prop_map(Err)], 1..150),
         lock_on in any::<bool>(),
         layout in proptest::collection::vec(0..Does::ALL.len(), 9),
+        slices in proptest::array::uniform8(0..Does::ALL.len()),
+        ideas in proptest::array::uniform3(any::<bool>()),
         usual in any::<bool>(),
         places in proptest::collection::vec((0.0..1800.0_f32, 0.0..1000.0_f32, 1.0..120.0_f32, 1.0..80.0_f32), 0..12),
     ) {
@@ -227,7 +232,11 @@ proptest! {
             .into_iter()
             .map(|(x, y, w, h)| Target::new(Area::new(x, y, x + w, y + h), TargetKind::Click))
             .collect();
-        let mut wishes = Preferences { lock_on, swipes: true, wheel: true, gestures: true, ..Preferences::default() };
+        let [hop, glide, find] = ideas;
+        let slices = slices.map(|i| Does::ALL[i]);
+        let mut wishes = Preferences {
+            lock_on, swipes: true, wheel: true, gestures: true, hop, glide, find, slices, ..Preferences::default()
+        };
         for (button, does) in Layout::BUTTONS.into_iter().zip(layout).filter(|_| !usual) {
             wishes.layout.set(button, Does::ALL[does]);
         }

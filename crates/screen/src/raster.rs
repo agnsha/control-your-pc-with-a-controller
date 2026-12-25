@@ -30,7 +30,8 @@ pub(crate) enum What {
     /// Light that fades from the middle of a place to its edge.
     Glow { area: Area },
     /// Letters and drawn shapes.
-    Mask { mask: Arc<Mask>, x: i32, y: i32 },
+    /// `below` is the colour at the lower end.
+    Mask { mask: Arc<Mask>, x: i32, y: i32, below: Ink },
     /// Everything below, blurred, as if seen through frosted glass.
     Frost { area: Area, corner: Corner },
 }
@@ -204,7 +205,9 @@ impl Rows<'_> {
             What::Edge { area, corner, thick } => self.edge(part, area, *corner, *thick, ink),
             What::Shadow { area, radius, soft } => self.shadow(part, area, *radius, *soft, ink),
             What::Glow { area } => self.glow(part, area, ink),
-            What::Mask { mask, x, y } => self.mask(part, mask, x + mask.left, y + mask.top, ink),
+            What::Mask { mask, x, y, below } => {
+                self.mask(part, mask, x + mask.left, y + mask.top, (ink, *below));
+            }
             What::Frost { area, corner } => {
                 let Some(frost) = frost else { return };
                 let inside = part.within(Part::around(area));
@@ -322,7 +325,7 @@ impl Rows<'_> {
         }
     }
 
-    fn mask(&mut self, part: Part, mask: &Mask, left: i32, top: i32, ink: Ink) {
+    fn mask(&mut self, part: Part, mask: &Mask, left: i32, top: i32, (ink, below): (Ink, Ink)) {
         if mask.width == 0 {
             return;
         }
@@ -333,8 +336,14 @@ impl Rows<'_> {
             return;
         }
         let solid = premultiplied(ink, 1.0);
-        let dark = ink.is_dark();
+        let dark = ink.is_dark() && mask.is_letter;
+        let high = mask.height() as f32;
         for y in inside.top..inside.bottom {
+            let solid = if ink == below {
+                solid
+            } else {
+                premultiplied(ink.mix(below, ((y - top) as f32 + 0.5) / high), 1.0)
+            };
             let start = (y - top) as usize * mask.width + (inside.left - left) as usize;
             let shares = mask.cover.get(start..).unwrap_or_default();
             for (pixel, share) in self.row(y, inside.left, inside.right).iter_mut().zip(shares) {
@@ -555,7 +564,7 @@ fn bounds(shape: &Shape) -> Part {
             let grow = model::Vec2::new(*soft, *soft);
             Part::around(&Area { min: area.min - grow, max: area.max + grow })
         }
-        What::Mask { mask, x, y } => {
+        What::Mask { mask, x, y, .. } => {
             let (left, top) = (x + mask.left, y + mask.top);
             Part { left, top, right: left + mask.width as i32, bottom: top + mask.height() as i32 }
         }
@@ -582,8 +591,8 @@ fn number(shape: &Shape) -> u64 {
         What::Edge { area, corner: c, thick } => corner(float(place(mixed(all, 2), area), *thick), c),
         What::Shadow { area, radius, soft } => float(float(place(mixed(all, 3), area), *radius), *soft),
         What::Glow { area } => place(mixed(all, 4), area),
-        What::Mask { mask, x, y } => {
-            mixed(mixed(mixed(all, 5), mask.id), u64::from(*x as u32) << 32 | u64::from(*y as u32))
+        What::Mask { mask, x, y, below } => {
+            mixed(mixed(mixed(all, 5 + ink(*below) * 8), mask.id), u64::from(*x as u32) << 32 | u64::from(*y as u32))
         }
         What::Frost { area, corner: c } => corner(place(mixed(all, 6), area), c),
     }
