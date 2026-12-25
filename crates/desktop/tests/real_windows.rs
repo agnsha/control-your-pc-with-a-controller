@@ -9,7 +9,8 @@ use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{HWND, LPARAM, POINT, WPARAM};
 use windows::Win32::Graphics::Gdi::{GetDC, GetPixel, ReleaseDC};
 use windows::Win32::System::Registry::{
-    HKEY_CURRENT_USER, REG_DWORD, REG_QWORD, RegDeleteTreeW, RegSetKeyValueW,
+    HKEY, HKEY_CURRENT_USER, REG_DWORD, REG_QWORD, RegCloseKey, RegCreateKeyW, RegDeleteTreeW,
+    RegOverridePredefKey, RegSetKeyValueW,
 };
 use windows::Win32::System::Threading::GetCurrentProcess;
 use windows::Win32::System::Threading::{GR_GDIOBJECTS, GR_USEROBJECTS, GetGuiResources};
@@ -18,6 +19,36 @@ use windows::core::{PCWSTR, w};
 
 /// Both tests count things that belong to the whole process.
 static ALONE: Mutex<()> = Mutex::new(());
+
+/// While this lives, this process has an empty registry of its own in place
+/// of the person's, so that no test changes how their PC is set up.
+struct OwnRegistry(HKEY);
+
+const SCRATCH: PCWSTR = w!("Software\\Controller app test");
+
+impl OwnRegistry {
+    fn new() -> Self {
+        let mut key = HKEY::default();
+        // SAFETY: a constant name, and a local that is written to.
+        unsafe {
+            RegCreateKeyW(HKEY_CURRENT_USER, SCRATCH, &raw mut key).ok().unwrap();
+            RegOverridePredefKey(HKEY_CURRENT_USER, Some(key)).ok().unwrap();
+        }
+        Self(key)
+    }
+}
+
+impl Drop for OwnRegistry {
+    fn drop(&mut self) {
+        // SAFETY: the key was opened above. Only once the person's registry
+        // is back does the name lead to the scratch key.
+        unsafe {
+            RegOverridePredefKey(HKEY_CURRENT_USER, None).ok().unwrap();
+            RegCloseKey(self.0).ok().unwrap();
+            RegDeleteTreeW(HKEY_CURRENT_USER, SCRATCH).ok().unwrap();
+        }
+    }
+}
 
 const ICON: [u32; 256] = [0xFF33_66CC; 256];
 
@@ -296,6 +327,8 @@ fn moving_pictures_keep_a_steady_pace() {
 
 #[test]
 fn windows_tells_the_day_and_how_it_should_look() {
+    let _alone = ALONE.lock();
+    let _own = OwnRegistry::new();
     let seconds = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
     let there = (seconds / 86_400) as u32;
     assert!((there - 1..=there + 1).contains(&desktop::today()), "{} is not {there}", desktop::today());
@@ -324,6 +357,8 @@ fn a_second_start_shows_the_window_of_the_first() {
 
 #[test]
 fn starting_with_windows_comes_and_goes() {
+    let _alone = ALONE.lock();
+    let _own = OwnRegistry::new();
     let program = std::env::current_exe().unwrap();
     desktop::start_with_windows(None, "").unwrap();
     assert!(!desktop::starts_with_windows());
@@ -336,6 +371,8 @@ fn starting_with_windows_comes_and_goes() {
 
 #[test]
 fn whoever_uses_the_microphone_is_found() {
+    let _alone = ALONE.lock();
+    let _own = OwnRegistry::new();
     const USERS: PCWSTR =
         w!("Software\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\microphone");
     const VOICE: PCWSTR = w!(

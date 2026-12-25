@@ -82,7 +82,40 @@ fn a_click_types_scrolls_and_lands_on_the_right_pixel() {
 
 #[test]
 fn every_key_goes_down_and_up_as_the_key_it_is() {
+    // These act wherever they are pressed: the Start menu, sound, music.
+    press_all(|number| !EVERYWHERE.contains(&number));
+}
+
+#[test]
+#[ignore = "mutes the PC, plays music and takes a screenshot"]
+fn keys_that_act_everywhere_go_down_and_up_too() {
+    press_all(|number| EVERYWHERE.contains(&number));
+}
+
+const EVERYWHERE: [i32; 10] = [0x5B, 0x2C, 0xA6, 0xA7, 0xAD, 0xAE, 0xAF, 0xB0, 0xB1, 0xB3];
+
+fn press_all(these: impl Fn(i32) -> bool) {
     let _alone = ALONE.lock();
+    // The keys go to a window of this test, never to somebody's work.
+    // SAFETY: plain window calls on one thread with constant names.
+    let window = unsafe {
+        let style = WS_POPUP | WS_VISIBLE;
+        CreateWindowExW(
+            WS_EX_TOPMOST,
+            w!("#32770"),
+            w!(""),
+            style,
+            100,
+            100,
+            500,
+            300,
+            None,
+            None,
+            None,
+            None,
+        )
+    }
+    .unwrap();
     // The numbers Windows gives to keys, from its documentation.
     let numbers = [
         1, 2, 4, 0x0D, 0x1B, 0x09, 0x10, 0x11, 0x12, 0x5B, 0x26, 0x28, 0x25, 0x27, 0x2C, 0xA6, 0xAF, 0xAE,
@@ -96,8 +129,12 @@ fn every_key_goes_down_and_up_as_the_key_it_is() {
     };
     assert_eq!(numbers.len(), PcKey::ALL.len());
     let mut sender = Sender::new(WindowsOutlet::default());
-    sender.carry_out(&[Action::MoveTo(Vec2::new(5.5, 5.5))]);
-    for (key, number) in PcKey::ALL.into_iter().zip(numbers) {
+    let click = [Action::Down(PcKey::MouseLeft), Action::Up(PcKey::MouseLeft)];
+    sender.carry_out(&[&[Action::MoveTo(Vec2::new(300.5, 200.5))][..], &click].concat());
+    let_windows_work();
+    for (key, number) in PcKey::ALL.into_iter().zip(numbers).filter(|(_, number)| these(*number)) {
+        // SAFETY: a plain question.
+        assert_eq!(unsafe { GetForegroundWindow() }, window, "before {key:?}");
         sender.carry_out(&[Action::Down(key)]);
         assert!(is_down(number), "{key:?}");
         sender.carry_out(&[Action::Up(key)]);

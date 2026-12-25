@@ -168,3 +168,31 @@ fn value(element: &IUIAutomationElement) -> Option<String> {
         Some(pattern.CurrentValue().ok()?.to_string().chars().take(MOST).collect())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Needs a real desktop. Silent, and shows no text, only how much.
+    #[test]
+    #[ignore = "looks at what is really on the screen"]
+    fn it_finds_text_and_the_voice_starts_and_stops() {
+        // SAFETY: once, at the start of this thread; COM is ready after it.
+        let voice: ISpVoice = unsafe {
+            CoInitializeEx(None, COINIT_MULTITHREADED).unwrap();
+            CoCreateInstance(&SpVoice, None, CLSCTX_ALL).unwrap()
+        };
+        println!("{:?}", wanted().map(|found| found.map(|text| text.chars().count())));
+        assert!(!speaks(&voice));
+        let text = windows::core::w!("One two three four five six seven eight nine ten.");
+        // SAFETY: both strings live for good.
+        unsafe {
+            voice.SetVolume(0).unwrap();
+            voice.Speak(text, (SPF_ASYNC.0 | SPF_IS_NOT_XML.0) as u32, None).unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(500));
+            assert!(speaks(&voice));
+            voice.Speak(windows::core::w!(""), SPF_PURGEBEFORESPEAK.0 as u32, None).unwrap();
+        }
+        assert!(!speaks(&voice));
+    }
+}
