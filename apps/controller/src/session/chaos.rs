@@ -219,6 +219,7 @@ impl Storm {
                     lock_on: self.one_in(2),
                     pointer_speed: 0.2 + self.chance.unit() * 4.8,
                     scroll_speed: 0.2 + self.chance.unit() * 4.8,
+                    own_voice: self.one_in(2),
                 };
                 let (frame, sleep_light) = (self.one_in(2), self.one_in(2));
                 Told::Settings(Settings { brain, frame, sleep_light, ..Settings::default() })

@@ -30,6 +30,8 @@ pub(crate) fn facts() -> Facts {
         learned: Learned { known: 0.62, days: vec![(40, 12), (60, 24), (52, 27), (80, 44), (64, 40)] },
         speech: "Ready. Click into some text, press Triangle and talk.".into(),
         speech_needs: None,
+        speak_here: false,
+        voice_model: crate::VoiceModel::Missing,
         speak: Some(Button::Top),
         speaking: false,
         heard: false,
@@ -95,6 +97,9 @@ impl Person {
                 facts.program = which;
             }
             Want::Look(look) => facts.look = look,
+            Want::SpeakHere(here) => facts.speak_here = here,
+            Want::Download => facts.voice_model = crate::VoiceModel::Arriving(0),
+            Want::StopDownload => facts.voice_model = crate::VoiceModel::Missing,
             Want::Forget => facts.learned = Learned::default(),
             Want::GuideSeen => facts.first_time = false,
             Want::PutAway(_) | Want::ReadyMade(_) | Want::HoldStill | Want::File | Want::WayOut(_) => {}
@@ -283,6 +288,7 @@ fn a_sheet_closes_by_escape_and_by_a_click_beside_it() {
         Sheet::Wheel(Some(3)),
         Sheet::ReadyMade,
         Sheet::Forget,
+        Sheet::Speak,
     ] {
         for by_key in [true, false] {
             let mut person = Person::new(facts());
@@ -501,6 +507,7 @@ fn pictures() {
             ("wheel", Sheet::Wheel(None)),
             ("ready", Sheet::ReadyMade),
             ("forget", Sheet::Forget),
+            ("speak", Sheet::Speak),
         ] {
             window.go_to(Page::Home);
             window.open_sheet(sheet);

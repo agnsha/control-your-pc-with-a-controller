@@ -6,7 +6,9 @@ use crate::settings::Settings;
 use crate::troubles::signs;
 use brain::{Brain, Decision, Desk, Does, Habits, Mode, News, OffReason, View};
 use model::tuning::{reading, showing as tune};
-use model::{Action, Area, ButtonSet, Feel, Link, PadEvent, PadId, PadInfo, PadRecord, PcKey, Vec2};
+use model::{
+    Action, Area, ButtonSet, Feel, Link, PadEvent, PadId, PadInfo, PadRecord, PcKey, TextEdit, Vec2,
+};
 use motion::{HoldStillState, Motion};
 use screen::{ButtonNames, Learned, Mood};
 use sender::{Outlet, Sender};
@@ -125,6 +127,8 @@ pub enum Told {
     Settings(Settings),
     /// A line to show.
     Say(String, Mood),
+    /// What the person said, to be typed.
+    Dictated(String),
     /// Another program is in front. The number stands for its name.
     Program(u64),
     /// The app's window opened or closed.
@@ -309,6 +313,13 @@ impl<O: Outlet> Session<O> {
                 }
             }
             Told::Say(text, mood) => self.say(text, mood),
+            Told::Dictated(text) => {
+                // Not after speaking was closed, or begun again.
+                if self.brain.mode() == (Mode::Writing { listening: false }) {
+                    self.when.changed(now_us);
+                    self.sender.carry_out(&[Action::Edit(TextEdit::Type(text))]);
+                }
+            }
             Told::Program(program) => self.program = program,
             Told::Window(open) => {
                 self.window_open = open;

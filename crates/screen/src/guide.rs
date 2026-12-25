@@ -128,7 +128,7 @@ impl Guide {
             ),
             Step::Speak => (
                 "Speak to type",
-                format!("Press {speak} and Windows listens. Say something, then press {speak} again."),
+                format!("Press {speak}, say something, then press {speak} again."),
                 facts.speak.map(Spot::Key),
             ),
             Step::Pause => (
@@ -396,7 +396,7 @@ impl Guide {
             }
             return;
         }
-        // The box itself is a real one, so that Windows can type into it.
+        // The box itself is a real one, so that the words can be typed into it.
         ui.card(Area { min: BOX.min - at(18.0, 16.0), max: BOX.max + at(18.0, 16.0) });
         let says = match (facts.speaking, facts.heard) {
             (true, _) => "Listening. Press it again to stop.",

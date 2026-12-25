@@ -25,7 +25,7 @@ Ranked by how much they help how many people, and by how likely they are to get 
 | --- | --- | --- |
 | Jump to a button | Flick the right stick and let go | On |
 | The thin line where it lands | One pixel, faint, gone after a moment | On, with a switch on the page "Aim" |
-| Speak to type | Triangle starts and stops Windows' voice typing | On |
+| Speak to type | Triangle starts and stops voice typing, Windows' own or on this PC | On |
 | Light and ticks | Colour for the mode, a small tick on landing | On |
 | Leave games alone | Goes quiet while a game is in front | On |
 | Your own buttons, and others for one program | Choose from 34 actions | |

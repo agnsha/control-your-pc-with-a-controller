@@ -2,6 +2,7 @@
 
 mod app;
 mod guarding;
+mod own_voice;
 mod panel;
 mod shelf;
 mod speaking;

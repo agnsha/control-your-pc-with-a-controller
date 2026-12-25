@@ -13,4 +13,4 @@ Eight short shots, the strongest first. Each one shows by itself what the app is
 
 Before you film: switch the wheel, gliding pages and moving windows on under "Extras". Do a few minutes of normal use first, so that the app knows your thumb. Use 60 pictures a second, or the movement looks worse than it is. Close programs with private things in them.
 
-For honesty, say that it is new, that it was tested most with a DualShock 4, and that voice typing is Windows' own and needs the internet.
+For honesty, say that it is new, that it was tested most with a DualShock 4, and that voice typing on the PC needs one download first; without it, Windows' own is used and needs the internet.

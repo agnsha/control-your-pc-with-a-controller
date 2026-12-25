@@ -231,6 +231,9 @@ impl Choices {
             format!("rumble = {}", on(all.rumble)),
             format!("leave games alone = {}", on(all.leave_games_alone)),
             String::new(),
+            "Speak to type: this pc (needs the download) or windows.".to_owned(),
+            format!("speak with = {}", if brain.own_voice { "this pc" } else { "windows" }),
+            String::new(),
             "The window: like windows, light or dark.".to_owned(),
             format!("look = {}", look_name(all.look)),
             format!("less movement = {}", on(all.calm)),
@@ -351,6 +354,13 @@ impl Settings {
             "flip aiming" => self.flip = Flip::ALL.into_iter().find(|f| f.name() == value)?,
             "rumble" => self.rumble = switch(value)?,
             "leave games alone" => self.leave_games_alone = switch(value)?,
+            "speak with" => {
+                self.brain.own_voice = match value {
+                    "this pc" => true,
+                    "windows" => false,
+                    _ => return None,
+                }
+            }
             _ => {
                 let does = Does::named(value);
                 if let Some(slice) = SLICES.iter().position(|slice| *slice == name) {
@@ -402,6 +412,7 @@ mod tests {
                 hop: true,
                 glide: true,
                 find: true,
+                own_voice: true,
                 layout,
             },
             flip: Flip::Both,

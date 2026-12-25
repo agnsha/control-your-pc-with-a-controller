@@ -1,11 +1,10 @@
 //! Everything that floats over other windows, each on a layer of its own.
 
-use super::speaking::Speaking;
 use crate::panel::speak_button;
 use crate::session::Show;
 use crate::settings::Choices;
 use brain::{Mode, OffReason, Row};
-use desktop::{Layer, Missing};
+use desktop::Layer;
 use model::tuning::showing as tune;
 use model::{Area, Button, Vec2};
 use screen::{AROUND, Float, Floating, LINE_ROOM, Mood};
@@ -176,7 +175,7 @@ impl Shelf {
     }
 
     /// Draws what has changed.
-    pub fn draw(&mut self, calm: bool, speaking: &Speaking, missing: Option<Missing>, choices: &Choices) {
+    pub fn draw(&mut self, calm: bool, speaking: &Says<'_>, choices: &Choices) {
         let Some(now) = self.last.take() else { return };
         let (zoom, free) = (now.place.zoom, now.place.free);
         let now_s = self.began.elapsed().as_secs_f64();
@@ -192,7 +191,7 @@ impl Shelf {
             (Float::Sign(text.clone(), *mood), Spot::Down(if top { 0.0 } else { 1.0 }))
         });
         let wheel = now.quick.then_some((Float::Wheel(now.slices, now.names, now.slice), Spot::Down(0.5)));
-        let bar = bar(&now, speaking, missing, choices).map(|float| (float, Spot::Down(1.0)));
+        let bar = bar(&now, speaking, choices).map(|float| (float, Spot::Down(1.0)));
         let line = now.aim.map(|area| {
             let size = area.size() * (1.0 / zoom) + Vec2::new(2.0 * GAP, 2.0 * GAP);
             let out = (GAP + LINE_ROOM) * zoom;
@@ -212,18 +211,22 @@ impl Shelf {
     }
 }
 
+/// Gives the line about speaking, for the name of the button that does it.
+pub type Says<'a> = dyn Fn(&'static str) -> (String, Mood) + 'a;
+
 /// The line at the foot of the screen for what lasts longer than a moment.
-fn bar(now: &Show, speaking: &Speaking, missing: Option<Missing>, choices: &Choices) -> Option<Float> {
+fn bar(now: &Show, speaking: &Says<'_>, choices: &Choices) -> Option<Float> {
     let of = |button| now.names.of(button);
     let (text, mood, hints) = match now.mode {
         Mode::Writing { listening } => {
             let button = speak_button(choices).unwrap_or(Button::Top);
-            let (text, mood) = speaking.says(missing, of(button));
+            let (text, mood) = speaking(of(button));
+            let close = if listening && choices.usual.brain.own_voice { "throw away" } else { "close" };
             let hints = vec![
                 (of(button), if listening { "stop" } else { "speak" }),
                 (of(Button::Left), "erase"),
                 (of(Button::R1), "enter"),
-                (of(Button::Right), "close"),
+                (of(Button::Right), close),
             ];
             (text, mood, hints)
         }

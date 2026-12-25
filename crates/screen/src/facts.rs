@@ -123,6 +123,18 @@ pub struct Learned {
     pub days: Vec<(u32, u32)>,
 }
 
+/// The model that the app's own voice typing needs.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum VoiceModel {
+    /// Not on this PC yet.
+    #[default]
+    Missing,
+    /// Being downloaded, in percent.
+    Arriving(u8),
+    /// On this PC.
+    There,
+}
+
 /// Everything the window shows.
 #[derive(Clone, Debug, PartialEq)]
 #[allow(clippy::struct_excessive_bools)] // They are plain facts.
@@ -157,8 +169,12 @@ pub struct Facts {
     pub speech_needs: Option<WayOut>,
     /// The button that starts speaking.
     pub speak: Option<Button>,
-    /// Windows types what the person says at the moment.
+    /// What the person says is being heard at the moment.
     pub speaking: bool,
+    /// The app types it itself, not Windows.
+    pub speak_here: bool,
+    /// What that needs.
+    pub voice_model: VoiceModel,
     /// Something was typed into the box of the guide.
     pub heard: bool,
     /// Light or dark, as chosen.
@@ -198,6 +214,12 @@ pub enum Want {
     Look(Look),
     /// Forgets what was learned.
     Forget,
+    /// Speak with this PC (true) or with Windows.
+    SpeakHere(bool),
+    /// Fetches the voice model.
+    Download,
+    /// Stops fetching it.
+    StopDownload,
     /// Measures the resting controller.
     HoldStill,
     /// Opens the settings file.

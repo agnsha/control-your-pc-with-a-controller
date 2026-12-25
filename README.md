@@ -4,15 +4,15 @@ Use your whole Windows PC with a game controller. Point, click, scroll, jump fro
 
 - **A small push is small.** The pointer goes slowly and exactly. Push to the edge and it hurries.
 - **Flick to jump.** Flick the stick towards a button and let go. The pointer lands on it, and it learns how your thumb does that.
-- **Speak to type.** One button starts Windows' own voice typing.
+- **Speak to type.** One button starts Windows' own voice typing, or, after one download of 190 MB that you ask for, [whisper.cpp](https://github.com/ggml-org/whisper.cpp) on your own PC, with no internet and no account.
 - **Everything else is off** until you want it: a quick wheel, a laser dot for talks, moving windows by stick, gliding pages and more.
-- **Nothing is sent anywhere.** The app has no way to go online. What it learns is a small file of numbers on your PC.
+- **The app sends nothing anywhere.** It goes online only to fetch the voice model from huggingface.co, and only when you click the button for it. What it learns is a small file of numbers on your PC. (Windows' own voice typing is Windows': it sends your voice to Microsoft.)
 
 The first start shows you around, one thing at a time, on your own controller.
 
 ## Build it
 
-You need [Rust](https://rustup.rs) 1.100 or newer, CMake and a C compiler (SDL is built from its source).
+You need [Rust](https://rustup.rs) 1.100 or newer, CMake and a C and C++ compiler (SDL and whisper.cpp are built from their source).
 
 The Windows zip from Linux, which is how the releases are made:
 
@@ -53,7 +53,7 @@ One reading's way through the app, all on the input thread:
 
 Pictures are drawn on another thread, so nothing that moves on the screen ever makes the pointer wait. The program that is started first is only the guard: it runs the app as a second process, hears five times a second which keys are down, and lets go of them when the app goes quiet.
 
-`crates/model/tests/walls.rs` checks the walls on every test run: only the reader may use the controller library, only the sender may type or click, the brain has no clock, no chance and no way out, and nothing goes online.
+`crates/model/tests/walls.rs` checks the walls on every test run: only the reader may use the controller library, only the sender may type or click, the brain has no clock, no chance and no way out, and nothing goes online except the voice model's download.
 
 ## Read on
 
