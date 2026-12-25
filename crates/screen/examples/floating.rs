@@ -15,7 +15,7 @@ fn main() {
     };
     floating.keyboard(&Typist::new(Method::GyroSwipe, 2).view(), names, 900.0);
     save(&floating, "keyboard.png");
-    floating.quick(names, 1.5);
+    floating.quick(names, Some(1), 1.5);
     save(&floating, "quick.png");
     floating.sign("Controller on. Triangle opens the keyboard.", Mood::Moving, 1.5);
     save(&floating, "sign.png");

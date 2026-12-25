@@ -33,6 +33,7 @@ pub enum Does {
     PlayPause,
     NextTrack,
     PreviousTrack,
+    Mute,
     Keyboard,
     Nothing,
 }
@@ -50,7 +51,7 @@ pub(crate) enum Way {
 
 impl Does {
     /// All of them, in the order of the list to pick from.
-    pub const ALL: [Self; 29] = [
+    pub const ALL: [Self; 30] = [
         Self::Click,
         Self::RightClick,
         Self::MiddleClick,
@@ -78,6 +79,7 @@ impl Does {
         Self::PlayPause,
         Self::NextTrack,
         Self::PreviousTrack,
+        Self::Mute,
         Self::Keyboard,
         Self::Nothing,
     ];
@@ -113,6 +115,7 @@ impl Does {
             Self::PlayPause => "Play or pause",
             Self::NextTrack => "Next track",
             Self::PreviousTrack => "Previous track",
+            Self::Mute => "Mute",
             Self::Keyboard => "Controller keyboard",
             Self::Nothing => "Nothing",
         }
@@ -148,6 +151,7 @@ impl Does {
             Self::PlayPause => Way::Press(&[], PcKey::PlayPause),
             Self::NextTrack => Way::Press(&[], PcKey::NextTrack),
             Self::PreviousTrack => Way::Press(&[], PcKey::PreviousTrack),
+            Self::Mute => Way::Press(&[], PcKey::Mute),
             Self::Speak
             | Self::Escape
             | Self::Erase
@@ -159,6 +163,19 @@ impl Does {
         }
     }
 }
+
+/// The quick wheel, clockwise from the top. What is used most is straight
+/// up, down, left and right.
+pub const WHEEL: [Does; 8] = [
+    Does::Windows,
+    Does::Screenshot,
+    Does::NextTrack,
+    Does::CloseTab,
+    Does::PlayPause,
+    Does::Mute,
+    Does::PreviousTrack,
+    Does::Desktop,
+];
 
 /// What the buttons do that can be changed. The triggers, L1 and the D-pad
 /// always do the same.

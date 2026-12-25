@@ -7,10 +7,12 @@
 
 mod games;
 mod meddlers;
+mod voice;
 #[cfg(windows)]
 mod windows;
 
-pub use games::is_game;
+pub use games::{is_game, is_video};
 pub use meddlers::meddler;
+pub use voice::{Hears, Listening, Missing, missing};
 #[cfg(windows)]
 pub use windows::*;

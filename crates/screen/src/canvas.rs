@@ -122,6 +122,11 @@ impl Canvas {
         (Vec2::new(x, y) - self.offset) * (1.0 / self.scale)
     }
 
+    /// Turns page units into a pixel position.
+    pub(crate) fn to_pixels(&self, at: Vec2) -> Vec2 {
+        at * self.scale + self.offset
+    }
+
     fn placed(&self) -> Transform {
         Transform::from_row(self.scale, 0.0, 0.0, self.scale, self.offset.x, self.offset.y)
     }
@@ -136,6 +141,45 @@ impl Canvas {
         if let Some(path) = rounded_path(at, size, radius) {
             let stroke = Stroke { width: thick, ..Stroke::default() };
             self.pixels.stroke_path(&path, &paint(ink), &stroke, self.placed(), None);
+        }
+    }
+
+    pub(crate) fn dot(&mut self, at: Vec2, radius: f32, ink: Ink) {
+        if let Some(path) = PathBuilder::from_circle(at.x, at.y, radius) {
+            self.pixels.fill_path(&path, &paint(ink), FillRule::Winding, self.placed(), None);
+        }
+    }
+
+    /// The body of a controller, 320 wide around `middle`.
+    pub(crate) fn body(&mut self, middle: Vec2, ink: Ink) {
+        let mut path = PathBuilder::new();
+        for (i, side) in [1.0, -1.0].into_iter().enumerate() {
+            let p = |x: f32, y: f32| (middle.x + side * x, middle.y + y);
+            if i == 0 {
+                let (x, y) = p(0.0, -74.0);
+                path.move_to(x, y);
+            }
+            let curves = [
+                [(40.0, -74.0), (60.0, -80.0), (98.0, -78.0)],
+                [(140.0, -76.0), (148.0, -30.0), (158.0, 40.0)],
+                [(164.0, 88.0), (140.0, 112.0), (118.0, 96.0)],
+                [(98.0, 80.0), (92.0, 58.0), (62.0, 58.0)],
+                [(40.0, 58.0), (20.0, 58.0), (0.0, 58.0)],
+            ];
+            // Down the right side, and up the left one the other way round.
+            let points: Vec<_> = curves.into_iter().flatten().collect();
+            let mut steps: Vec<(f32, f32)> = std::iter::once((0.0, -74.0)).chain(points).collect();
+            if side < 0.0 {
+                steps.reverse();
+            }
+            for [a, b, c] in steps.get(1..).unwrap_or_default().as_chunks::<3>().0 {
+                let (a, b, c) = (p(a.0, a.1), p(b.0, b.1), p(c.0, c.1));
+                path.cubic_to(a.0, a.1, b.0, b.1, c.0, c.1);
+            }
+        }
+        path.close();
+        if let Some(path) = path.finish() {
+            self.pixels.fill_path(&path, &paint(ink), FillRule::Winding, self.placed(), None);
         }
     }
 

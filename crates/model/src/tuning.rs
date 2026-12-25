@@ -311,9 +311,9 @@ pub mod moving {
     pub const SWITCH_AFTER_US: u64 = 500_000;
     /// Microseconds between windows while the stick is held.
     pub const SWITCH_EVERY_US: u64 = 260_000;
-    /// Microseconds between tracks while the stick is held. Nobody wants to
-    /// skip more than one by accident.
-    pub const TRACK_EVERY_US: u64 = 900_000;
+    /// Microseconds that the wheel remembers its choice after the stick is back
+    /// in the middle.
+    pub const WHEEL_KEEPS_US: u64 = 350_000;
     /// Microseconds between steps along a row of windows or apps.
     pub const PICK_EVERY_US: u64 = 160_000;
     /// Microseconds within which such a row has opened, also on a slow PC.

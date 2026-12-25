@@ -1,7 +1,7 @@
 //! The modes, and what moves between them.
 
 use crate::habits::Habits;
-use crate::layout::Layout;
+use crate::layout::{Does, Layout, WHEEL, Way};
 use crate::moving::{Arrows, Asked, Moment, Moving, Pick, Picking, Quick, chord};
 use crate::trigger::{Edge, Trigger};
 use crate::typist::{Method, Output, Typist, View};
@@ -101,6 +101,10 @@ pub struct Preferences {
     pub reach: f32,
     /// Very fast flicks up and down open the windows and the taskbar.
     pub swipes: bool,
+    /// Holding L1 opens the quick wheel.
+    pub wheel: bool,
+    /// Two fingers on the touchpad also zoom and go back and forward.
+    pub gestures: bool,
     /// What the buttons do.
     pub layout: Layout,
 }
@@ -115,6 +119,8 @@ impl Default for Preferences {
             stickiness: 0.6,
             reach: 1.0,
             swipes: true,
+            wheel: true,
+            gestures: true,
             layout: Layout::default(),
         }
     }
@@ -384,7 +390,11 @@ impl Brain {
             Mode::Typing => self.type_on(&now, may_act, &mut out),
             Mode::Quick => {
                 if now.let_go.has(Button::L1) {
+                    let picked = self.quick.slice().and_then(|slice| WHEEL.get(slice));
                     self.enter(Mode::Moving, &mut out);
+                    if let Some(does) = picked {
+                        self.perform(*does, &mut out);
+                    }
                 } else {
                     self.quick.step(&now, &mut out.actions);
                 }
@@ -480,7 +490,7 @@ impl Brain {
     }
 
     fn move_around(&mut self, now: &Moment<'_>, may_act: bool, desk: &Desk<'_>, out: &mut Decision) {
-        if now.pressed.has(Button::L1) {
+        if now.pressed.has(Button::L1) && self.preferences.wheel {
             self.enter(Mode::Quick, out);
             return;
         }
@@ -517,6 +527,22 @@ impl Brain {
                 }
             }
         }
+    }
+
+    /// Does what a slice of the wheel stands for.
+    fn perform(&mut self, does: Does, out: &mut Decision) {
+        match (does.way(), does) {
+            (Way::Press(held, key), _) => chord(held, key, &mut out.actions),
+            (Way::Special, Does::Windows) => self.open_row(Row::Windows, out),
+            (Way::Special, Does::Taskbar) => self.open_row(Row::Taskbar, out),
+            (Way::Hold(_) | Way::Special, _) => {}
+        }
+    }
+
+    /// The slice of the quick wheel that is chosen now.
+    #[must_use]
+    pub fn slice(&self) -> Option<usize> {
+        if self.mode == Mode::Quick { self.quick.slice() } else { None }
     }
 
     /// The same button starts and stops Windows voice typing.

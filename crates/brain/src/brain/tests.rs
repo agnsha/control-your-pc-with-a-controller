@@ -256,7 +256,7 @@ fn quick_actions_last_while_l1_is_held() {
     }
     assert_eq!(pc.pressed(|s| s.pull_right().release_right()).len(), 1, "next tab");
     assert_eq!(pc.pressed(|s| s.pull_left().release_left()).len(), 1, "previous tab");
-    let volume = pc.pressed(|s| s.sticks(Vec2::ZERO, Vec2::new(0.0, -1.0)).wait_ms(500));
+    let volume = pc.pressed(|s| s.down(Button::Up).wait_ms(500).up(Button::Up));
     assert!(volume.len() >= 3 && volume.iter().all(|k| k == "VolumeUp"), "{volume:?}");
     pc.play(|s| s.sticks(Vec2::ZERO, Vec2::ZERO).up(Button::L1));
     assert_eq!(pc.brain.mode(), Mode::Moving);
@@ -672,14 +672,38 @@ fn every_button_can_do_everything_and_lets_go_again() {
 }
 
 #[test]
-fn the_right_stick_skips_tracks_in_quick_actions() {
+fn letting_go_of_l1_does_what_the_wheel_points_at() {
+    let turn = |slice: usize| {
+        let angle = slice as f32 / WHEEL.len() as f32 * std::f32::consts::TAU;
+        Vec2::new(angle.sin(), -angle.cos())
+    };
+    for (slice, does) in WHEEL.into_iter().enumerate() {
+        let mut pc = Pc::with(SONY);
+        pc.play(|s| s.down(Button::L1).sticks(Vec2::ZERO, turn(slice)));
+        assert_eq!(pc.brain.slice(), Some(slice), "{does:?}");
+        let keys = pc.pressed(|s| s.sticks(Vec2::ZERO, Vec2::ZERO).up(Button::L1));
+        assert_eq!(keys.len(), 1, "{does:?} did {keys:?}");
+        assert!(pc.held.is_empty());
+        assert_eq!(pc.brain.slice(), None);
+        assert_eq!(matches!(pc.brain.mode(), Mode::Picking(_)), does == Does::Windows);
+    }
     let mut pc = Pc::with(SONY);
-    pc.play(|s| s.down(Button::L1));
     let keys = pc.pressed(|s| {
-        s.sticks(Vec2::ZERO, Vec2::new(1.0, 0.2)).wait_ms(100).sticks(Vec2::ZERO, Vec2::ZERO);
-        s.sticks(Vec2::ZERO, Vec2::new(-1.0, 0.0)).wait_ms(100).sticks(Vec2::ZERO, Vec2::ZERO)
+        s.down(Button::L1).sticks(Vec2::ZERO, turn(3)).sticks(Vec2::ZERO, Vec2::ZERO).wait_ms(800);
+        s.up(Button::L1)
     });
-    assert_eq!(keys, ["NextTrack", "PreviousTrack"]);
+    assert_eq!(keys, Vec::<String>::new(), "going back to the middle and waiting changes nothing");
+}
+
+#[test]
+fn the_wheel_and_the_gestures_can_be_switched_off() {
+    let mut pc = Pc::with(SONY);
+    pc.brain.set_preferences(Preferences { wheel: false, gestures: false, ..Preferences::default() });
+    pc.play(|s| s.down(Button::L1).wait_ms(100));
+    assert_eq!(pc.brain.mode(), Mode::Moving);
+    let apart = [Vec2::new(0.4, 0.5), Vec2::new(0.6, 0.5)];
+    fingers(&mut pc, apart, [Vec2::new(0.25, 0.5), Vec2::new(0.75, 0.5)], 300);
+    assert!(pc.wheel.length() < 0.01 && pc.log.is_empty(), "{:?} {:?}", pc.wheel, pc.log);
 }
 
 #[test]

@@ -1,15 +1,17 @@
 //! The desktop thread: shows what floats, watches the PC, answers the icon.
 
-use super::{AGAIN, NAME};
+use super::panel::{Facts, OwnPanel, Wanted, speak_button};
+use super::speaking::{ASK_EVERY, Speaking, explain};
+use super::{AGAIN, NAME, QUIET};
 use crate::files::Files;
 use crate::input::{self, Around, Ending};
 use crate::session::{Place, Session, Show, Told};
-use crate::settings::Settings;
-use brain::{Mode, News, OffReason};
-use desktop::{Desktop, Entry, Front, Happening, Layer};
+use crate::settings::{Choices, Settings};
+use brain::{Habits, Mode, News, OffReason, Row};
+use desktop::{Desktop, Entry, Front, Happening, Layer, Missing, SettingsPage, Used};
 use guard::Heart;
 use model::tuning::showing as tune;
-use model::{Area, Target, Vec2};
+use model::{Area, Button, Target, Vec2};
 use screen::{Floating, Mood};
 use sender::WindowsOutlet;
 use std::error::Error;
@@ -19,7 +21,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{Sender, channel};
 use std::time::{Duration, Instant};
 use support::{Guessing, Log, Newest, Source};
-use targets::{Finder, Look, WindowsLook};
+use targets::{Finder, Look, OwnWindow, WindowsLook};
 use words::Guesser;
 
 /// How often to look at things that Windows does not tell about.
@@ -35,17 +37,21 @@ pub fn run(words: &[OsString]) -> Result<(), Box<dyn Error>> {
     if let Some(log) = &log {
         log.add(&format!("started, version {}", env!("CARGO_PKG_VERSION")));
     }
-    let (settings, complaint) = files.new_settings().unwrap_or_default();
+    let (choices, complaint) = files.new_settings().unwrap_or_default();
+    let settings = choices.usual;
     let recording = recording_to_play(words)?;
 
     let mut floating = Floating::new()?;
     floating.icon(ICON, Mood::Off);
-    let mut desktop = Desktop::open(&pixels(&floating), NAME)?;
+    let icon = pixels(&floating);
+    let mut desktop = Desktop::open(&icon, NAME)?;
+    let own = Arc::new(OwnWindow::default());
+    let panel = OwnPanel::new(NAME, &icon, Arc::clone(&own))?;
     let off_keys = desktop.claim_off_keys();
 
     let finder = Finder::start({
         let log = log.clone();
-        move || match WindowsLook::new() {
+        move || match WindowsLook::new(own) {
             Ok(eyes) => Some(Watched { eyes, log, looks: 0 }),
             Err(e) => {
                 if let Some(log) = log {
@@ -58,9 +64,15 @@ pub fn run(words: &[OsString]) -> Result<(), Box<dyn Error>> {
     let guessing = Guessing::start(Guesser::english()?)?;
     let heart = Heart::start(std::io::stdout())?;
     let show = Arc::new(Newest::new());
+    let learned = Arc::new(Newest::new());
     let (tell, told) = channel();
 
-    if words.iter().any(|word| word == AGAIN) {
+    let habits = files.habits();
+    let knows = !habits.is_empty();
+    tell.send(Told::Habits(Box::new(habits)))?;
+    let has = |wanted: &str| words.iter().any(|word| word == wanted);
+    let with_window = !has(QUIET) && !has(AGAIN);
+    if has(AGAIN) {
         tell.send(Told::Say("The app had a problem and was started again.".into(), Mood::Warning))?;
     }
     if let Some(complaint) = complaint {
@@ -78,6 +90,7 @@ pub fn run(words: &[OsString]) -> Result<(), Box<dyn Error>> {
 
     let input = std::thread::Builder::new().name("input".into()).spawn({
         let (show, waker, board) = (Arc::clone(&show), desktop.waker(), Arc::clone(finder.board()));
+        let learned = Arc::clone(&learned);
         move || {
             let ran = catch_unwind(AssertUnwindSafe(|| {
                 let mut session = Session::new(WindowsOutlet::default(), settings, board, place_of);
@@ -89,7 +102,8 @@ pub fn run(words: &[OsString]) -> Result<(), Box<dyn Error>> {
                     Source::nothing()
                 });
                 let wake = || waker.wake();
-                let around = Around { told, guessing, heart, show: &show, wake: &wake, log };
+                let around =
+                    Around { told, guessing, heart, show: &show, learned: &learned, wake: &wake, log };
                 input::run(session, source, around)
             }));
             if ran.as_ref().is_ok_and(|ending| *ending == Ending::GuardIsGone) {
@@ -103,17 +117,48 @@ pub fn run(words: &[OsString]) -> Result<(), Box<dyn Error>> {
         }
     })?;
 
-    let shelf =
-        Shelf { floating, keyboard: Layer::new()?, sign: Layer::new()?, quick: Layer::new()?, last: None };
-    let mut app = App { files, settings, tell, front: Front::default(), shelf, looked: Instant::now() };
-    app.run(&mut desktop, &show)?;
-
+    let shelf = Shelf {
+        floating,
+        keyboard: Layer::new()?,
+        sign: Layer::new()?,
+        quick: Layer::new()?,
+        bar: Layer::new()?,
+        frame: Layer::new()?,
+        framed: None,
+        barred: None,
+        last: None,
+    };
+    let mut app = App {
+        files,
+        choices,
+        in_use: settings,
+        tell,
+        front: Front::default(),
+        shelf,
+        looked: Instant::now(),
+        panel,
+        facts: Facts { auto_start: desktop::starts_with_windows(), learned: knows, ..Facts::default() },
+        missing: None,
+        speaking: Speaking::default(),
+        listens: None,
+        said_where: false,
+    };
+    app.check_speech();
+    if with_window {
+        app.open_panel();
+    }
+    let ended = app.run(&mut desktop, &show, &learned);
     // Hanging up ends the input thread, which lets go of everything.
+    let files = Some(app.files.clone());
     drop(app);
     if input.join().is_err() {
         // It never panics out of its thread.
     }
-    Ok(())
+    // The last things it learned come with its end.
+    if let (Some(habits), Some(files)) = (learned.take(), files) {
+        keep(&files, &habits);
+    }
+    ended
 }
 
 /// `--play FILE` plays a recording instead of reading a controller.
@@ -121,6 +166,12 @@ fn recording_to_play(words: &[OsString]) -> Result<Option<Vec<recorder::Entry>>,
     let Some(at) = words.iter().position(|word| word == "--play") else { return Ok(None) };
     let file = words.get(at + 1).ok_or("a recording has to come after --play")?;
     Ok(Some(recorder::read(&std::fs::read_to_string(file)?)?))
+}
+
+fn keep(files: &Files, habits: &Habits) {
+    if files.keep_habits(habits).is_err() {
+        // It is learned again next time.
+    }
 }
 
 fn place_of(at: Vec2) -> Option<Place> {
@@ -163,19 +214,43 @@ fn pixels(floating: &Floating) -> Vec<u32> {
 
 struct App {
     files: Files,
-    settings: Settings,
+    choices: Choices,
+    /// What the session was told last.
+    in_use: Settings,
     tell: Sender<Told>,
     front: Front,
     shelf: Shelf,
     looked: Instant,
+    panel: OwnPanel,
+    facts: Facts,
+    missing: Option<Missing>,
+    speaking: Speaking,
+    /// What the session thinks about listening. `None` when nobody speaks.
+    listens: Option<bool>,
+    /// The person knows where the app is when its window is closed.
+    said_where: bool,
 }
 
 impl App {
-    fn run(&mut self, desktop: &mut Desktop, show: &Newest<Show>) -> Result<(), Box<dyn Error>> {
+    fn run(
+        &mut self,
+        desktop: &mut Desktop,
+        show: &Newest<Show>,
+        learned: &Newest<Habits>,
+    ) -> Result<(), Box<dyn Error>> {
         loop {
-            let went_on = match desktop.next(LOOK_EVERY) {
+            let patience = match (self.panel.waits(), self.speaking.is_running()) {
+                (true, _) => Duration::from_millis(15),
+                (false, true) => ASK_EVERY,
+                (false, false) => LOOK_EVERY,
+            };
+            let went_on = match desktop.next(patience) {
                 Happening::Woken => match show.take() {
-                    Some(now) => self.shelf.put(now, desktop),
+                    Some(now) => {
+                        self.follow_speaking(now.mode);
+                        self.shelf.put(now, desktop);
+                        true
+                    }
                     None => true,
                 },
                 Happening::OtherWindow => self.look_at_front(),
@@ -186,6 +261,8 @@ impl App {
                     Some(went_on) => went_on,
                     None => return Ok(()),
                 },
+                Happening::ShowPanel => self.open_panel(),
+                Happening::Panel(used) => self.answer_panel(used),
                 Happening::Quiet => true,
                 Happening::Close => return Ok(()),
             };
@@ -193,11 +270,24 @@ impl App {
                 // Its thread ends the program itself after a crash.
                 return Err("the part that reads the controller has stopped".into());
             }
+            if let Some(listens) = self.speaking.look() {
+                self.listens = Some(listens);
+                self.tell(Told::News(News::Listening(listens)));
+            }
             if self.looked.elapsed() >= LOOK_EVERY {
                 self.looked = Instant::now();
                 self.look_at_front();
                 self.read_settings();
+                if self.panel.is_open() {
+                    self.check_speech();
+                }
+                if let Some(habits) = learned.take() {
+                    self.facts.learned = !habits.is_empty();
+                    keep(&self.files, &habits);
+                }
             }
+            self.shelf.put_bar(&self.speaking, self.missing, &self.choices);
+            self.panel.refresh(&self.choices, self.shelf.last.as_ref(), &self.facts);
         }
     }
 
@@ -207,38 +297,144 @@ impl App {
     }
 
     fn look_at_front(&mut self) -> bool {
-        // The app's own menu, or no window at all, changes nothing.
-        let Some(front) = desktop::front() else { return true };
+        let front = if self.panel.is_in_front() {
+            Front { window: self.panel.id(), ..Front::default() }
+        } else if let Some(front) = desktop::front() {
+            front
+        } else {
+            // The app's own menu, or no window at all, changes nothing.
+            return true;
+        };
         let before = std::mem::replace(&mut self.front, front);
+        let front = &self.front;
         let mut fine = true;
         if front.window != before.window {
             fine &= self.tell(Told::News(News::OtherWindow));
         }
         if front.game != before.game {
-            fine &= self.tell(Told::News(News::Game(front.game && self.settings.leave_games_alone)));
+            fine &= self.tell(Told::News(News::Game(front.game && self.choices.usual.leave_games_alone)));
         }
         if front.out_of_reach != before.out_of_reach {
             fine &= self.tell(Told::OutOfReach(front.out_of_reach));
         }
-        fine
+        if front.program != before.program {
+            fine &= self.tell(Told::Program(number_for(&front.program)));
+            // Windows' own parts have no buttons worth changing.
+            let shell = ["", "searchhost.exe", "startmenuexperiencehost.exe", "shellexperiencehost.exe"];
+            if !shell.contains(&front.program.as_str()) {
+                self.facts.program.clone_from(&front.program);
+            }
+        }
+        fine & self.use_choices()
     }
 
     fn read_settings(&mut self) {
-        let Some((settings, complaint)) = self.files.new_settings() else { return };
-        self.use_settings(settings);
+        let Some((choices, complaint)) = self.files.new_settings() else { return };
+        self.choices = choices;
+        self.use_choices();
         let answer =
             complaint.map_or(("New settings are in use.".to_owned(), Mood::Moving), |c| (c, Mood::Warning));
         self.tell(Told::Say(answer.0, answer.1));
     }
 
-    fn use_settings(&mut self, settings: Settings) {
-        let before = std::mem::replace(&mut self.settings, settings);
-        self.tell(Told::Settings(settings));
+    /// Tells the session what counts now, in this program.
+    fn use_choices(&mut self) -> bool {
+        let video = self.front.fills_screen && desktop::is_video(&self.front.program);
+        let settings = self.choices.within(&self.front.program, video);
+        if settings == self.in_use {
+            return true;
+        }
+        let before = std::mem::replace(&mut self.in_use, settings);
+        let mut fine = self.tell(Told::Settings(settings));
         // Only when this very setting changed, so that somebody who switched
         // the controller on in a game keeps it.
         if before.leave_games_alone != settings.leave_games_alone {
-            self.tell(Told::News(News::Game(self.front.game && settings.leave_games_alone)));
+            fine &= self.tell(Told::News(News::Game(self.front.game && settings.leave_games_alone)));
         }
+        fine
+    }
+
+    fn keep_choices(&mut self) {
+        if let Err(e) = self.files.keep_settings(&self.choices) {
+            self.tell(Told::Say(format!("The settings could not be saved: {e}"), Mood::Warning));
+        }
+    }
+
+    fn open_panel(&mut self) -> bool {
+        let place = self.shelf.last.as_ref().map(|s| s.place).or_else(|| place_of(Vec2::ZERO));
+        if let Some(place) = place {
+            self.panel.open(place);
+        }
+        self.check_speech();
+        self.tell(Told::Window(self.panel.is_open()))
+    }
+
+    fn answer_panel(&mut self, used: Used) -> bool {
+        let wanted = self.panel.used(used, &mut self.choices, &self.facts);
+        match wanted {
+            None => return self.tell(Told::Window(self.panel.is_open())),
+            Some(Wanted::OnOff) => return self.tell(Told::News(News::OffOrOn)),
+            Some(Wanted::Choices(keep)) => {
+                self.use_choices();
+                if keep {
+                    self.keep_choices();
+                }
+            }
+            Some(Wanted::AutoStart) => self.change_auto_start(),
+            Some(Wanted::Forget) => {
+                self.facts.learned = false;
+                keep(&self.files, &Habits::default());
+                return self.tell(Told::Habits(Box::default()));
+            }
+            Some(Wanted::HoldStill) => return self.tell(Told::HoldStill),
+            Some(Wanted::Speech) => desktop::open_settings(if self.missing == Some(Missing::Permission) {
+                SettingsPage::Microphone
+            } else {
+                SettingsPage::Speech
+            }),
+            Some(Wanted::File) => desktop::open_file(&self.files.settings()),
+            Some(Wanted::Closed) => {
+                if !std::mem::replace(&mut self.said_where, true) {
+                    let text = "Still running. Its icon is near the clock.";
+                    self.tell(Told::Say(text.into(), Mood::Moving));
+                }
+                return self.tell(Told::Window(false));
+            }
+        }
+        true
+    }
+
+    fn change_auto_start(&mut self) {
+        let program = std::env::current_exe().ok().filter(|_| !self.facts.auto_start);
+        if let Err(e) = desktop::start_with_windows(program.as_deref(), QUIET) {
+            self.tell(Told::Say(format!("Windows did not allow that: {e}"), Mood::Warning));
+        }
+        self.facts.auto_start = desktop::starts_with_windows();
+    }
+
+    /// Finds out whether speaking can work here.
+    fn check_speech(&mut self) {
+        self.missing = desktop::speech_misses();
+        let names = self.shelf.last.as_ref().map(|s| s.names);
+        let button = speak_button(&self.choices).map(|b| button_name(names, b));
+        self.facts.speech = match (self.missing, button) {
+            (Some(missing), _) => (explain(missing).to_owned(), true),
+            (None, Some(button)) => (format!("Ready. Click into some text, press {button} and talk."), false),
+            (None, None) => ("No button does this now. Choose one on the first page.".to_owned(), false),
+        };
+    }
+
+    /// Watches whether Windows listens, from when the person asks for it.
+    fn follow_speaking(&mut self, mode: Mode) {
+        let wants = if let Mode::Writing { listening } = mode { Some(listening) } else { None };
+        if wants == self.listens {
+            return;
+        }
+        self.listens = wants;
+        if wants == Some(true) {
+            self.missing = desktop::speech_misses();
+        }
+        self.speaking.want(wants == Some(true), desktop::who_listens());
     }
 
     /// `None` means that the person wants to quit.
@@ -248,37 +444,30 @@ impl App {
         let entries = [
             Entry::Note(self.shelf.last.as_ref().map_or_else(|| "No controller".into(), |s| s.pad.clone())),
             Entry::Line,
+            pick("Open", false),
             pick("Switched on", is_on),
-            pick("Lock on to buttons", self.settings.brain.lock_on),
-            pick("Rumble", self.settings.rumble),
-            pick("Leave games alone", self.settings.leave_games_alone),
-            Entry::Line,
-            pick("Stop a creeping pointer", false),
-            pick("What the buttons do", false),
-            pick("More settings", false),
             Entry::Line,
             pick("Quit", false),
         ];
-        let mut settings = self.settings;
         match desktop.tray.ask(&entries) {
-            Some(2) => return Some(self.tell(Told::News(News::OffOrOn))),
-            Some(3) => settings.brain.lock_on ^= true,
-            Some(4) => settings.rumble ^= true,
-            Some(5) => settings.leave_games_alone ^= true,
-            Some(7) => return Some(self.tell(Told::HoldStill)),
-            Some(8) => desktop::open_file(&self.files.buttons()),
-            Some(9) => desktop::open_file(&self.files.settings()),
-            Some(11) => return None,
-            _ => {}
+            Some(2) => Some(self.open_panel()),
+            Some(3) => Some(self.tell(Told::News(News::OffOrOn))),
+            Some(5) => None,
+            _ => Some(true),
         }
-        if settings != self.settings {
-            self.use_settings(settings);
-            if let Err(e) = self.files.keep_settings(settings) {
-                self.tell(Told::Say(format!("The settings could not be saved: {e}"), Mood::Warning));
-            }
-        }
-        Some(true)
     }
+}
+
+fn button_name(names: Option<screen::ButtonNames>, button: Button) -> &'static str {
+    names.unwrap_or(screen::ButtonNames(model::PadFamily::DualShock4)).of(button)
+}
+
+/// A number in place of the name of a program, so that no name is kept with
+/// what was learned.
+fn number_for(program: &str) -> u64 {
+    program
+        .bytes()
+        .fold(0xCBF2_9CE4_8422_2325, |all, byte| (all ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01B3))
 }
 
 /// Everything that floats over other windows.
@@ -287,8 +476,19 @@ struct Shelf {
     keyboard: Layer,
     sign: Layer,
     quick: Layer,
+    bar: Layer,
+    frame: Layer,
+    /// What the frame is around, and what the bar says.
+    framed: Option<Area>,
+    barred: Option<Bar>,
     last: Option<Show>,
 }
+
+/// Words, their colour, buttons with what they do, and where it is shown.
+type Bar = (String, Mood, Vec<(&'static str, &'static str)>, Place);
+
+/// Pixels between the frame and what it is around, before enlarging.
+const AROUND: f32 = 5.0;
 
 /// Pixels between the edge of the screen and what floats, before enlarging.
 const MARGIN: f32 = 24.0;
@@ -298,12 +498,14 @@ impl Shelf {
         self.last.as_ref().map_or(Mode::Off(OffReason::PadLost), |s| s.mode)
     }
 
-    fn put(&mut self, now: Show, desktop: &mut Desktop) -> bool {
+    fn put(&mut self, now: Show, desktop: &mut Desktop) {
         let moved = self.last.as_ref().is_none_or(|l| (l.place, l.at_top) != (now.place, now.at_top));
         if self.last.as_ref().is_none_or(|l| l.mode != now.mode || l.pad != now.pad) {
             let mood = match now.mode {
                 Mode::Off(_) => Mood::Off,
-                Mode::Moving | Mode::Typing | Mode::Quick => Mood::Moving,
+                Mode::Moving | Mode::Typing | Mode::Quick | Mode::Writing { .. } | Mode::Picking(_) => {
+                    Mood::Moving
+                }
             };
             self.floating.icon(ICON, mood);
             desktop.tray.change(&pixels(&self.floating), &format!("{NAME}: {}", now.pad));
@@ -323,23 +525,94 @@ impl Shelf {
             match &now.sign {
                 Some((text, mood)) => {
                     self.floating.sign(text, *mood, now.place.zoom);
-                    // Never where the keyboard is.
-                    place(&self.floating, &mut self.sign, &now, !now.at_top, 0.5);
+                    // Never where the keyboard or the bar is.
+                    let top = !now.at_top || has_bar(now.mode);
+                    place(&self.floating, &mut self.sign, &now, top, 0.5);
                 }
                 None => self.sign.hide(),
             }
         }
-        if moved || self.last.as_ref().is_none_or(|l| l.quick != now.quick) {
+        if moved || self.last.as_ref().is_none_or(|l| (l.quick, l.slice) != (now.quick, now.slice)) {
             if now.quick {
-                self.floating.quick(now.names, now.place.zoom);
-                place(&self.floating, &mut self.quick, &now, false, 1.0);
+                self.floating.quick(now.names, now.slice, now.place.zoom);
+                place(&self.floating, &mut self.quick, &now, false, 0.5);
             } else {
                 self.quick.hide();
             }
         }
+        if self.framed != now.aim {
+            self.framed = now.aim;
+            self.put_frame(now.aim, now.place);
+        }
         self.last = Some(now);
-        true
     }
+
+    /// A thin frame around the thing that the pointer goes to.
+    fn put_frame(&mut self, aim: Option<Area>, place: Place) {
+        let Some(area) = aim else { return self.frame.hide() };
+        let around = AROUND * place.zoom;
+        let grow = Vec2::new(around, around);
+        // Something as large as the screen would only get a line at its edge.
+        let area = Area { min: area.min - grow, max: area.max + grow };
+        let size = area.size();
+        self.floating.frame(size.x, size.y, place.zoom);
+        let (width, height) = self.floating.canvas().size();
+        let picture = self.floating.canvas();
+        if self.frame.show(area.min, width, height, |to| picture.copy_see_through(to)).is_err() {
+            self.frame.hide();
+        }
+    }
+
+    /// The line for speaking and for picking from a row. It stays as long as
+    /// they do.
+    fn put_bar(&mut self, speaking: &Speaking, missing: Option<Missing>, choices: &Choices) {
+        let bar = self.last.as_ref().and_then(|now| {
+            let of = |button| now.names.of(button);
+            let (text, mood, hints) = match now.mode {
+                Mode::Writing { listening } => {
+                    let button = speak_button(choices).unwrap_or(Button::Top);
+                    let (text, mood) = speaking.says(missing, of(button));
+                    let hints = vec![
+                        (of(button), if listening { "stop" } else { "speak" }),
+                        (of(Button::Left), "erase"),
+                        (of(Button::R1), "enter"),
+                        (of(Button::Right), "close"),
+                    ];
+                    (text, mood, hints)
+                }
+                Mode::Picking(row) => {
+                    let text = match row {
+                        Row::Windows => "Your open windows",
+                        Row::Taskbar => "The taskbar",
+                    };
+                    let hints = vec![
+                        ("Stick or arrows", "choose"),
+                        (of(Button::Bottom), "open"),
+                        (of(Button::Right), "close"),
+                    ];
+                    (text.to_owned(), Mood::Quick, hints)
+                }
+                Mode::Off(_) | Mode::Moving | Mode::Typing | Mode::Quick => return None,
+            };
+            Some((text, mood, hints, now.place))
+        });
+        if self.barred == bar {
+            return;
+        }
+        self.barred.clone_from(&bar);
+        match (&bar, &self.last) {
+            (Some((text, mood, hints, on)), Some(now)) => {
+                self.floating.bar(text, *mood, hints, on.zoom);
+                place(&self.floating, &mut self.bar, now, false, 0.5);
+            }
+            _ => self.bar.hide(),
+        }
+    }
+}
+
+/// These modes have a line at the bottom of the screen.
+const fn has_bar(mode: Mode) -> bool {
+    matches!(mode, Mode::Writing { .. } | Mode::Picking(_))
 }
 
 /// Shows the picture at the top or bottom of the screen. `across` goes from

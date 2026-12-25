@@ -49,7 +49,7 @@ fn what_windows_says_is_understood() {
         (WM_SETTINGCHANGE, 0, 0, vec![]),
         (WM_HOTKEY, 1, 0, vec![Happening::OffKeys]),
         (tray, 1, WM_MOUSEMOVE as isize, vec![]),
-        (tray, 1, WM_LBUTTONUP as isize, vec![Happening::IconClicked]),
+        (tray, 1, WM_LBUTTONUP as isize, vec![Happening::ShowPanel]),
         (tray, 1, WM_RBUTTONUP as isize, vec![Happening::IconClicked]),
         (WM_ENDSESSION, 0, 0, vec![]),
         (WM_ENDSESSION, 1, 0, vec![Happening::Close]),

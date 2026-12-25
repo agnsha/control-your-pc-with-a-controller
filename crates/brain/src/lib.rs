@@ -18,6 +18,6 @@ mod typist;
 
 pub use brain::{Brain, Decision, Desk, Mode, News, OffReason, Preferences, Row};
 pub use habits::Habits;
-pub use layout::{Does, Layout};
+pub use layout::{Does, Layout, WHEEL};
 pub use text::{Offers, Shift, Slot};
 pub use typist::{Method, Output, Typist, View};

@@ -205,6 +205,8 @@ impl Storm {
                     stickiness: self.chance.unit(),
                     reach: 0.2 + self.chance.unit() * 4.8,
                     swipes: self.one_in(2),
+                    wheel: self.one_in(2),
+                    gestures: self.one_in(2),
                     aim_speed: self.chance.below(12),
                     lock_on: self.one_in(2),
                     pointer_speed: 0.2 + self.chance.unit() * 4.8,

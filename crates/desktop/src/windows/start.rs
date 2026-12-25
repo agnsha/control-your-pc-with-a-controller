@@ -44,6 +44,25 @@ pub fn open_file(path: &std::path::Path) {
     unsafe { ShellExecuteW(None, w!("open"), PCWSTR(path.as_ptr()), None, None, SW_SHOWNORMAL) };
 }
 
+/// A page of Windows' own settings.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SettingsPage {
+    /// Recognizing speech over the internet.
+    Speech,
+    /// Which programs may use the microphone.
+    Microphone,
+}
+
+/// Opens one of them.
+pub fn open_settings(page: SettingsPage) {
+    let address = match page {
+        SettingsPage::Speech => w!("ms-settings:privacy-speech"),
+        SettingsPage::Microphone => w!("ms-settings:privacy-microphone"),
+    };
+    // SAFETY: constant names of pages inside Windows.
+    unsafe { ShellExecuteW(None, w!("open"), address, None, None, SW_SHOWNORMAL) };
+}
+
 /// The files of all programs that run now.
 #[must_use]
 pub fn running_programs() -> Vec<String> {

@@ -1,6 +1,6 @@
 use crate::is_game;
 use model::{Area, Vec2};
-use windows::Win32::Foundation::{CloseHandle, ERROR_ACCESS_DENIED, HANDLE, POINT, RECT};
+use windows::Win32::Foundation::{CloseHandle, ERROR_ACCESS_DENIED, HANDLE, HWND, POINT, RECT};
 use windows::Win32::Graphics::Gdi::{
     GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint,
 };
@@ -11,11 +11,11 @@ use windows::Win32::System::Threading::{
 };
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::Shell::{QUNS_RUNNING_D3D_FULL_SCREEN, SHQueryUserNotificationState};
-use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
+use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowRect, GetWindowThreadProcessId};
 use windows::core::PWSTR;
 
 /// The window that gets what is typed.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Front {
     /// Which one. The number means nothing outside this run.
     pub window: usize,
@@ -24,6 +24,10 @@ pub struct Front {
     /// It runs as administrator, so Windows drops everything sent to it by
     /// programs that don't.
     pub out_of_reach: bool,
+    /// The file name of its program, in small letters.
+    pub program: String,
+    /// It fills a whole screen, with nothing around it.
+    pub fills_screen: bool,
 }
 
 /// Looks at the window in front. `None` when there is none, or when it is
@@ -40,11 +44,28 @@ pub fn front() -> Option<Front> {
         }
         (window, program)
     };
+    let path = program_path(program).unwrap_or_default();
     Some(Front {
         window: window.0 as usize,
-        game: full_screen_game() || program_path(program).is_some_and(|path| is_game(&path)),
+        game: full_screen_game() || is_game(&path),
+        program: path.rsplit(['\\', '/']).next().unwrap_or_default().to_lowercase(),
+        fills_screen: fills_screen(window),
         out_of_reach: !runs_as_admin(None).unwrap_or(false) && runs_as_admin(Some(program)).unwrap_or(false),
     })
+}
+
+/// A window that is only enlarged still has a title bar, or leaves room for
+/// the taskbar.
+fn fills_screen(window: HWND) -> bool {
+    let mut area = RECT::default();
+    // SAFETY: a plain question, answered to a local; a window that has closed
+    // since gives an error.
+    let known = unsafe { GetWindowRect(window, &raw mut area) }.is_ok();
+    let middle = Vec2::new((area.left + area.right) as f32 / 2.0, (area.top + area.bottom) as f32 / 2.0);
+    known
+        && screen_at(middle).is_some_and(|screen| {
+            screen.all == Area::new(area.left as f32, area.top as f32, area.right as f32, area.bottom as f32)
+        })
 }
 
 fn full_screen_game() -> bool {

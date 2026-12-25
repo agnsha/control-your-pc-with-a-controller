@@ -138,7 +138,7 @@ dependencies = [
 
 [[package]]
 name = "brain"
-version = "0.2.2"
+version = "0.3.0"
 dependencies = [
  "keys",
  "model",
@@ -246,7 +246,7 @@ dependencies = [
 
 [[package]]
 name = "controller"
-version = "0.2.2"
+version = "0.3.0"
 dependencies = [
  "brain",
  "desktop",
@@ -358,7 +358,7 @@ checksum = "f27ae1dd37df86211c42e150270f82743308803d90a6f6e6651cd730d5e1732f"
 
 [[package]]
 name = "desktop"
-version = "0.2.2"
+version = "0.3.0"
 dependencies = [
  "model",
  "windows",
@@ -546,7 +546,7 @@ dependencies = [
 
 [[package]]
 name = "guard"
-version = "0.2.2"
+version = "0.3.0"
 dependencies = [
  "model",
 ]
@@ -689,7 +689,7 @@ dependencies = [
 
 [[package]]
 name = "keys"
-version = "0.2.2"
+version = "0.3.0"
 dependencies = [
  "model",
 ]
@@ -774,11 +774,11 @@ dependencies = [
 
 [[package]]
 name = "model"
-version = "0.2.2"
+version = "0.3.0"
 
 [[package]]
 name = "motion"
-version = "0.2.2"
+version = "0.3.0"
 dependencies = [
  "model",
 ]
@@ -1203,7 +1203,7 @@ dependencies = [
 
 [[package]]
 name = "pretend"
-version = "0.2.2"
+version = "0.3.0"
 dependencies = [
  "keys",
  "model",
@@ -1301,7 +1301,7 @@ checksum = "20675572f6f24e9e76ef639bc5552774ed45f1c30e2951e1e99c59888861c539"
 
 [[package]]
 name = "reader"
-version = "0.2.2"
+version = "0.3.0"
 dependencies = [
  "model",
  "sdl3-sys",
@@ -1309,7 +1309,7 @@ dependencies = [
 
 [[package]]
 name = "recorder"
-version = "0.2.2"
+version = "0.3.0"
 dependencies = [
  "model",
 ]
@@ -1408,7 +1408,7 @@ dependencies = [
 
 [[package]]
 name = "screen"
-version = "0.2.2"
+version = "0.3.0"
 dependencies = [
  "brain",
  "fontdue",
@@ -1444,7 +1444,7 @@ checksum = "8a7852d02fc848982e0c167ef163aaff9cd91dc640ba85e263cb1ce46fae51cd"
 
 [[package]]
 name = "sender"
-version = "0.2.2"
+version = "0.3.0"
 dependencies = [
  "model",
  "windows",
@@ -1557,7 +1557,7 @@ checksum = "6637bab7722d379c8b41ba849228d680cc12d0a45ba1fa2b48f2a30577a06731"
 
 [[package]]
 name = "support"
-version = "0.2.2"
+version = "0.3.0"
 dependencies = [
  "model",
  "reader",
@@ -1589,7 +1589,7 @@ dependencies = [
 
 [[package]]
 name = "targets"
-version = "0.2.2"
+version = "0.3.0"
 dependencies = [
  "model",
  "windows",
@@ -1745,7 +1745,7 @@ checksum = "35ce68ad442924d0ecb5b35745e9f6c4acff2825ebb76cfccafacef9eed5315f"
 
 [[package]]
 name = "trial"
-version = "0.2.2"
+version = "0.3.0"
 dependencies = [
  "brain",
  "model",
@@ -1762,7 +1762,7 @@ dependencies = [
 
 [[package]]
 name = "typing-test"
-version = "0.2.2"
+version = "0.3.0"
 dependencies = [
  "brain",
  "chrono",
@@ -2159,7 +2159,7 @@ dependencies = [
 
 [[package]]
 name = "words"
-version = "0.2.2"
+version = "0.3.0"
 dependencies = [
  "keys",
  "model",

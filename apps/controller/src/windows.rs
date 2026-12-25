@@ -2,6 +2,8 @@
 
 mod app;
 mod guarding;
+mod panel;
+mod speaking;
 
 use std::io::Write;
 use std::process::ExitCode;
@@ -10,6 +12,8 @@ use std::process::ExitCode;
 const NAME: &str = "Controller app";
 /// Tells the second process that it is the app and not the guard.
 const RUN: &str = "--run";
+/// Tells the app to begin without its window, as when Windows starts it.
+const QUIET: &str = "--quiet";
 /// Tells the app that it crashed before.
 const AGAIN: &str = "--again";
 

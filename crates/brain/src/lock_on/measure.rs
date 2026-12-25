@@ -275,11 +275,7 @@ fn score(
             // Some things are used far more than others, in a usual order.
             let favourites: Vec<usize> =
                 (0..8).map(|_| (dice.share() * useful.len() as f32) as usize).collect();
-            let engine = if new {
-                Engine::New(Box::default())
-            } else {
-                Engine::Old(Box::default())
-            };
+            let engine = if new { Engine::New(Box::default()) } else { Engine::Old(Box::default()) };
             let mut run =
                 Run { engine, wishes, screen, pointer: screen.size.middle(), time_us: 1_000_000, swipes: 0 };
             let mut place = 0;
@@ -400,9 +396,8 @@ fn it_slips_off_far_less_than_before() {
         let most = dice.between(0.2, 0.6);
         let ms = dice.between(120.0, 600.0);
         let angle = dice.between(0.0, std::f32::consts::TAU);
-        for (engine, slips) in [Engine::Old(Box::default()), Engine::New(Box::default())]
-            .into_iter()
-            .zip(&mut slips)
+        for (engine, slips) in
+            [Engine::Old(Box::default()), Engine::New(Box::default())].into_iter().zip(&mut slips)
         {
             let pointer = on.area.middle();
             let mut run = Run {

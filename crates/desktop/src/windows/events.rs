@@ -1,4 +1,4 @@
-use super::{Tray, either_way, tray};
+use super::{Tray, Used, either_way, tray};
 use std::cell::RefCell;
 use std::sync::Arc;
 use std::time::Duration;
@@ -13,10 +13,11 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, RegisterHotKey, UnregisterHotKey, VK_P,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, EVENT_SYSTEM_FOREGROUND, MSG,
-    MWMO_INPUTAVAILABLE, MsgWaitForMultipleObjectsEx, PBT_APMRESUMEAUTOMATIC, PBT_APMRESUMESUSPEND,
-    PBT_APMSUSPEND, PM_REMOVE, PeekMessageW, QS_ALLINPUT, RegisterClassW, RegisterWindowMessageW,
-    SPI_SETWORKAREA, UnregisterClassW, WINDOW_EX_STYLE, WINEVENT_OUTOFCONTEXT, WM_CLOSE, WM_CONTEXTMENU,
+    AllowSetForegroundWindow, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW,
+    EVENT_SYSTEM_FOREGROUND, FindWindowW, GetWindowThreadProcessId, MSG, MWMO_INPUTAVAILABLE,
+    MsgWaitForMultipleObjectsEx, PBT_APMRESUMEAUTOMATIC, PBT_APMRESUMESUSPEND, PBT_APMSUSPEND, PM_REMOVE,
+    PeekMessageW, PostMessageW, QS_ALLINPUT, RegisterClassW, RegisterWindowMessageW, SPI_SETWORKAREA,
+    UnregisterClassW, WINDOW_EX_STYLE, WINEVENT_OUTOFCONTEXT, WM_APP, WM_CLOSE, WM_CONTEXTMENU,
     WM_DISPLAYCHANGE, WM_DPICHANGED, WM_ENDSESSION, WM_HOTKEY, WM_LBUTTONUP, WM_POWERBROADCAST, WM_RBUTTONUP,
     WM_SETTINGCHANGE, WM_WTSSESSION_CHANGE, WNDCLASSW, WS_POPUP, WTS_SESSION_LOCK, WTS_SESSION_UNLOCK,
 };
@@ -24,6 +25,25 @@ use windows::core::{Error, PCWSTR, Result, w};
 
 /// The kind of window that only listens.
 const HIDDEN: PCWSTR = w!("ControllerAppHidden");
+
+/// What a second start sends to the first one.
+const SHOW_PANEL: u32 = WM_APP + 2;
+
+/// Asks the app that runs already to show its window. False when there is
+/// none.
+pub fn show_the_other() -> bool {
+    // SAFETY: constant names, and a message that carries nothing. The app
+    // that gets it may come to the front, because the person asked for that.
+    unsafe {
+        let Ok(window) = FindWindowW(HIDDEN, None) else { return false };
+        let mut owner = 0;
+        GetWindowThreadProcessId(window, Some(&raw mut owner));
+        if AllowSetForegroundWindow(owner).is_err() {
+            // Then it only blinks in the taskbar.
+        }
+        PostMessageW(Some(window), SHOW_PANEL, WPARAM(0), LPARAM(0)).is_ok()
+    }
+}
 
 /// Something the app hears from Windows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -40,8 +60,13 @@ pub enum Happening {
     ScreensChanged,
     /// Ctrl, Alt, Shift and P were pressed together.
     OffKeys,
-    /// The icon near the clock was clicked.
+    /// The menu of the icon near the clock is wanted.
     IconClicked,
+    /// The person does something with the app's window.
+    Panel(Used),
+    /// The icon was clicked, or the app was started once more: show the
+    /// window.
+    ShowPanel,
     /// Windows wants the app to end.
     Close,
 }
@@ -58,11 +83,14 @@ thread_local! {
     };
 }
 
-fn note(happening: Happening) {
-    HEARD.with_borrow_mut(|heard| {
-        if heard.last() != Some(&happening) {
-            heard.push(happening);
+pub(super) fn note(happening: Happening) {
+    HEARD.with_borrow_mut(|heard| match (heard.last_mut(), happening) {
+        // Only where the mouse is now counts.
+        (Some(last @ Happening::Panel(Used::Over(..))), Happening::Panel(Used::Over(..))) => {
+            *last = happening;
         }
+        (Some(last), _) if *last == happening => {}
+        _ => heard.push(happening),
     });
 }
 
@@ -252,11 +280,11 @@ unsafe extern "system" fn front_changed(_: HWINEVENTHOOK, _: u32, _: HWND, _: i3
 unsafe extern "system" fn hear(window: HWND, message: u32, about: WPARAM, more: LPARAM) -> LRESULT {
     match message {
         WM_HOTKEY => note(Happening::OffKeys),
-        tray::CLICKED => {
-            if matches!(more.0 as u32, WM_LBUTTONUP | WM_RBUTTONUP | WM_CONTEXTMENU) {
-                note(Happening::IconClicked);
-            }
-        }
+        tray::CLICKED => match more.0 as u32 {
+            WM_LBUTTONUP => note(Happening::ShowPanel),
+            WM_RBUTTONUP | WM_CONTEXTMENU => note(Happening::IconClicked),
+            _ => {}
+        },
         WM_WTSSESSION_CHANGE => match about.0 as u32 {
             WTS_SESSION_LOCK => away(|state| state.0 = true),
             WTS_SESSION_UNLOCK => away(|state| state.0 = false),
@@ -274,6 +302,7 @@ unsafe extern "system" fn hear(window: HWND, message: u32, about: WPARAM, more: 
         WM_SETTINGCHANGE if about.0 as u32 == SPI_SETWORKAREA.0 => note(Happening::ScreensChanged),
         WM_CLOSE => note(Happening::Close),
         WM_ENDSESSION if about.0 != 0 => note(Happening::Close),
+        SHOW_PANEL => note(Happening::ShowPanel),
         new if TASKBAR_IS_NEW.with(|m| *m == new) => ICON_LOST.with_borrow_mut(|lost| *lost = true),
         // SAFETY: passed on as it came.
         _ => return unsafe { DefWindowProcW(window, message, about, more) },

@@ -24,7 +24,7 @@ pub struct Layer {
 
 /// Memory for a picture that Windows can show.
 #[derive(Debug)]
-struct Paper {
+pub(super) struct Paper {
     context: HDC,
     bitmap: HBITMAP,
     before: HGDIOBJ,
@@ -122,7 +122,7 @@ impl Drop for Layer {
 }
 
 impl Paper {
-    fn new(width: u32, height: u32) -> Result<Self> {
+    pub(super) fn new(width: u32, height: u32) -> Result<Self> {
         let about = BITMAPINFO {
             bmiHeader: BITMAPINFOHEADER {
                 biSize: size_of::<BITMAPINFOHEADER>() as u32,
@@ -155,7 +155,15 @@ impl Paper {
         }
     }
 
-    fn pixels(&mut self) -> &mut [u32] {
+    pub(super) const fn size(&self) -> (u32, u32) {
+        (self.width, self.height)
+    }
+
+    pub(super) const fn context(&self) -> HDC {
+        self.context
+    }
+
+    pub(super) fn pixels(&mut self) -> &mut [u32] {
         // SAFETY: the bitmap holds width times height pixels of four bytes
         // and is alive as long as `self`.
         unsafe { std::slice::from_raw_parts_mut(self.pixels, self.width as usize * self.height as usize) }

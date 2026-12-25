@@ -8,8 +8,13 @@ use std::time::Instant;
 
 /// Runs the app as a second process and stays until it ends.
 pub fn run(words: &[OsString]) -> Result<(), Box<dyn Error>> {
-    let _only_one = desktop::OnlyOne::claim("ControllerAppIsRunning")
-        .map_err(|_| "It is running already. Its icon is near the clock, maybe behind the small arrow.")?;
+    let Ok(_only_one) = desktop::OnlyOne::claim("ControllerAppIsRunning") else {
+        // Starting it once more means that the person looks for it.
+        if desktop::show_the_other() {
+            return Ok(());
+        }
+        return Err("It is running already. Its icon is near the clock, maybe behind the small arrow.".into());
+    };
     let app = std::env::current_exe()?;
     let mut restarted = false;
     loop {

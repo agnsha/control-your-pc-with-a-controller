@@ -19,6 +19,10 @@ pub struct Settings {
     pub leave_games_alone: bool,
     /// A thin frame around the thing the pointer goes to.
     pub frame: bool,
+    /// Other buttons while a video fills the screen.
+    pub video: bool,
+    /// The light on the controller has the colour of the mode.
+    pub light: bool,
 }
 
 impl Default for Settings {
@@ -29,6 +33,8 @@ impl Default for Settings {
             rumble: true,
             leave_games_alone: true,
             frame: true,
+            video: true,
+            light: true,
         }
     }
 }
@@ -103,10 +109,14 @@ fn number(value: &str, allowed: std::ops::RangeInclusive<f32>) -> Option<f32> {
 }
 
 impl Choices {
-    /// What counts while this program is in front.
+    /// What counts while this program is in front, with a video that fills the
+    /// screen or without.
     #[must_use]
-    pub fn within(&self, program: &str) -> Settings {
+    pub fn within(&self, program: &str, video: bool) -> Settings {
         let mut settings = self.usual;
+        if video && settings.video {
+            settings.brain.layout = settings.brain.layout.for_video();
+        }
         if let Some(own) = self.programs.get(program) {
             settings.brain.lock_on = own.lock_on.unwrap_or(settings.brain.lock_on);
             own.buttons.iter().for_each(|(button, does)| settings.brain.layout.set(*button, *does));
@@ -143,6 +153,10 @@ impl Choices {
             format!("lock on to buttons = {}", on(brain.lock_on)),
             format!("frame around the button = {}", on(all.frame)),
             format!("fast flicks up and down = {}", on(brain.swipes)),
+            format!("quick wheel = {}", on(brain.wheel)),
+            format!("touchpad gestures = {}", on(brain.gestures)),
+            format!("video controls = {}", on(all.video)),
+            format!("light shows the mode = {}", on(all.light)),
             String::new(),
             "From 0 to 100. More holds on more firmly.".to_owned(),
             format!("stickiness = {}", percent(brain.stickiness)),
@@ -228,6 +242,10 @@ impl Settings {
             "lock on to buttons" => self.brain.lock_on = switch(value)?,
             "frame around the button" => self.frame = switch(value)?,
             "fast flicks up and down" => self.brain.swipes = switch(value)?,
+            "quick wheel" => self.brain.wheel = switch(value)?,
+            "touchpad gestures" => self.brain.gestures = switch(value)?,
+            "video controls" => self.video = switch(value)?,
+            "light shows the mode" => self.light = switch(value)?,
             "stickiness" => self.brain.stickiness = number(value, PERCENT)? / 100.0,
             "jump distance" => self.brain.reach = number(value, SPEEDS)?,
             "pointer speed" => self.brain.pointer_speed = number(value, SPEEDS)?,
@@ -267,12 +285,16 @@ mod tests {
                 stickiness: 0.35,
                 reach: 1.5,
                 swipes: false,
+                wheel: false,
+                gestures: false,
                 layout,
             },
             flip: Flip::Both,
             rumble: false,
             leave_games_alone: false,
             frame: false,
+            video: false,
+            light: false,
         };
         let mut choices = Choices { usual, programs: BTreeMap::new() };
         choices.set_button(Some("chrome.exe"), Button::Top, Does::Refresh);
@@ -300,12 +322,22 @@ mod tests {
         let (choices, wrong) =
             read("rumble = off\nIn Chrome.exe: Top button = Enter\nin chrome.exe: lock on to buttons = off");
         assert_eq!(wrong, Vec::<usize>::new());
-        let there = choices.within("chrome.exe");
+        let there = choices.within("chrome.exe", false);
         assert_eq!(there.brain.layout.of(Button::Top), Does::Enter);
         assert_eq!(there.brain.layout.of(Button::Bottom), Does::Click);
         assert!(!there.brain.lock_on && !there.rumble);
-        assert_eq!(choices.within("notepad.exe"), choices.usual);
+        assert_eq!(choices.within("notepad.exe", false), choices.usual);
         assert_eq!(read("in : top button = enter\nin a.exe: top button = fly").1, [1, 2]);
+    }
+
+    #[test]
+    fn a_video_has_its_own_buttons_unless_the_program_says_otherwise() {
+        let (mut choices, _) = read("in vlc.exe: bottom button = click");
+        let play = |c: &Choices, program: &str| c.within(program, true).brain.layout.of(Button::Bottom);
+        assert_eq!(play(&choices, "chrome.exe"), Does::PlayPause);
+        assert_eq!(play(&choices, "vlc.exe"), Does::Click);
+        choices.usual.video = false;
+        assert_eq!(play(&choices, "chrome.exe"), Does::Click);
     }
 
     #[test]
@@ -316,7 +348,7 @@ mod tests {
         choices.set_button(Some("a.exe"), Button::Top, Does::Speak);
         assert_eq!(choices, Choices::default());
         choices.set_button(None, Button::Top, Does::Enter);
-        assert_eq!(choices.within("a.exe").brain.layout.of(Button::Top), Does::Enter);
+        assert_eq!(choices.within("a.exe", false).brain.layout.of(Button::Top), Does::Enter);
     }
 
     #[test]

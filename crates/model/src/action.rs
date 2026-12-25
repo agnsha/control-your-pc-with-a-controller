@@ -124,10 +124,6 @@ mod tests {
         for (i, key) in PcKey::ALL.into_iter().enumerate() {
             assert_eq!(key as usize, i, "{key:?}");
         }
-        assert_eq!(
-            PcKey::F as usize + 1,
-            PcKey::ALL.len(),
-            "a new last key belongs in the list too"
-        );
+        assert_eq!(PcKey::F as usize + 1, PcKey::ALL.len(), "a new last key belongs in the list too");
     }
 }

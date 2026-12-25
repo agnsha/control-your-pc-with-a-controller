@@ -3,7 +3,7 @@
 use crate::layout::Way;
 use crate::lock_on::{LockOn, Steer, bend};
 use crate::repeat::Repeat;
-use crate::{Desk, Does, Habits, Layout, Preferences, Row};
+use crate::{Desk, Does, Habits, Layout, Preferences, Row, WHEEL};
 use model::tuning::{moving as tune, typing};
 use model::{Action, Area, Button, ButtonSet, Feel, PadRecord, PcKey, Touch, Vec2};
 
@@ -183,7 +183,7 @@ impl Moving {
         out: &mut Vec<Action>,
     ) -> Option<Asked> {
         let swipe = self.point(now, desk, wishes, habits, out);
-        self.touch(now, desk, out);
+        self.touch(now, desk, wishes.gestures, out);
         self.click(TRIGGER, now.pull, PcKey::MouseLeft, now, desk, habits, out);
 
         let scroll = bend(now.record.left_stick, tune::STICK_DEAD, tune::STICK_CURVE)
@@ -335,7 +335,7 @@ impl Moving {
     }
 
     /// The touchpad as on a laptop: one finger moves, two scroll.
-    fn touch(&mut self, now: &Moment<'_>, desk: &Desk<'_>, out: &mut Vec<Action>) {
+    fn touch(&mut self, now: &Moment<'_>, desk: &Desk<'_>, gestures: bool, out: &mut Vec<Action>) {
         let before = std::mem::replace(&mut self.fingers, now.record.touches);
         match (before, self.fingers) {
             ([Some(was), None], [Some(is), None]) | ([None, Some(was)], [None, Some(is)]) => {
@@ -350,7 +350,11 @@ impl Moving {
             ([Some(a), Some(b)], [Some(c), Some(d)]) => {
                 // Fingers push the page, so the wheel turns the other way.
                 let by = ((c.at - a.at) + (d.at - b.at)) * (-0.5 * tune::TOUCH_SCROLL);
-                self.two_fingers([c.at, d.at], by, now.record.time_us, out);
+                if gestures {
+                    self.two_fingers([c.at, d.at], by, now.record.time_us, out);
+                } else if by != Vec2::ZERO {
+                    out.push(Action::Scroll(by));
+                }
             }
             _ => {}
         }
@@ -419,7 +423,7 @@ pub(crate) struct Quick {
     switching: bool,
     switch: Repeat<bool>,
     volume: Repeat<PcKey>,
-    track: Repeat<PcKey>,
+    wheel: Wheel,
     /// Which finger slides, and where it counted last.
     slid: Option<(usize, f32)>,
 }
@@ -427,19 +431,54 @@ pub(crate) struct Quick {
 /// Share of the touchpad's width that is one volume step.
 const VOLUME_SLIDE: f32 = 0.06;
 
+/// The wheel under the right stick. Letting go of L1 does what is chosen.
+#[derive(Clone, Copy, Debug, Default)]
+struct Wheel {
+    /// The slice, and when the stick was last on it.
+    chosen: Option<(usize, u64)>,
+}
+
+impl Wheel {
+    fn step(&mut self, now: &Moment<'_>, out: &mut Vec<Action>) {
+        let (stick, time_us) = (now.record.right_stick, now.record.time_us);
+        let tilt = stick.length();
+        if tilt >= tune::PUSH {
+            let slice = slice_at(stick);
+            if self.chosen.map(|(before, _)| before) != Some(slice) {
+                out.push(Action::Feel(Feel::Tick));
+            }
+            self.chosen = Some((slice, time_us));
+        } else if tilt >= tune::PUSH / 2.0 {
+            // On its way back. The choice stays.
+            self.chosen = self.chosen.map(|(slice, _)| (slice, time_us));
+        } else {
+            // The thumb often lets go a moment before the finger does.
+            self.chosen = self.chosen.filter(|(_, at)| time_us.saturating_sub(*at) < tune::WHEEL_KEEPS_US);
+        }
+    }
+}
+
+/// Which slice a direction is in, clockwise from the top.
+fn slice_at(stick: Vec2) -> usize {
+    let slices = WHEEL.len() as f32;
+    let turn = stick.x.atan2(-stick.y) / std::f32::consts::TAU;
+    (turn * slices).round().rem_euclid(slices) as usize % WHEEL.len()
+}
+
 impl Quick {
+    /// The slice of the wheel that is chosen now.
+    pub(crate) fn slice(&self) -> Option<usize> {
+        // While windows are being switched, letting go picks the window.
+        self.wheel.chosen.map(|(slice, _)| slice).filter(|_| !self.switching)
+    }
+
     pub(crate) fn step(&mut self, now: &Moment<'_>, out: &mut Vec<Action>) {
-        let up_or_down = push_along(now.record.right_stick.y, now.record.right_stick.x)
-            .map(|down| if down { PcKey::VolumeDown } else { PcKey::VolumeUp });
+        self.wheel.step(now, out);
+        let up_or_down = [(Button::Up, PcKey::VolumeUp), (Button::Down, PcKey::VolumeDown)]
+            .into_iter()
+            .find_map(|(button, key)| now.record.buttons.has(button).then_some(key));
         if let Some(key) =
             self.volume.step(up_or_down, now.record.time_us, tune::VOLUME_AFTER_US, tune::VOLUME_EVERY_US)
-        {
-            chord(&[], key, out);
-        }
-        let track = push_along(now.record.right_stick.x, now.record.right_stick.y)
-            .map(|next| if next { PcKey::NextTrack } else { PcKey::PreviousTrack });
-        if let Some(key) =
-            self.track.step(track, now.record.time_us, tune::SWITCH_AFTER_US, tune::TRACK_EVERY_US)
         {
             chord(&[], key, out);
         }
@@ -468,8 +507,6 @@ impl Quick {
             (Button::R1, &[], PcKey::Enter),
             (Button::Top, &[PcKey::Windows], PcKey::Tab),
             (Button::Right, &[PcKey::Ctrl], PcKey::W),
-            (Button::Up, &[PcKey::Windows], PcKey::Up),
-            (Button::Down, &[PcKey::Windows], PcKey::Down),
             (Button::DpadLeft, &[PcKey::Windows], PcKey::Left),
             (Button::DpadRight, &[PcKey::Windows], PcKey::Right),
         ] {

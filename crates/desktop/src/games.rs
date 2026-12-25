@@ -29,6 +29,36 @@ pub fn is_game(path: &str) -> bool {
     within(&FOLDERS) && !within(&NO_GAMES)
 }
 
+/// Programs that show videos, on a site or by themselves.
+const VIDEO: [&str; 19] = [
+    "chrome.exe",
+    "msedge.exe",
+    "firefox.exe",
+    "brave.exe",
+    "opera.exe",
+    "vivaldi.exe",
+    "arc.exe",
+    "vlc.exe",
+    "mpc-hc64.exe",
+    "mpc-hc.exe",
+    "mpc-be64.exe",
+    "mpv.exe",
+    "potplayermini64.exe",
+    "potplayermini.exe",
+    "wmplayer.exe",
+    "microsoft.media.player.exe",
+    "video.ui.exe",
+    "netflix.exe",
+    "primevideo.exe",
+];
+
+/// Does this program, by its file name in small letters, show videos? When
+/// one of these fills the whole screen, it is most likely a video.
+#[must_use]
+pub fn is_video(program: &str) -> bool {
+    VIDEO.contains(&program)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

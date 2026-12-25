@@ -5,7 +5,7 @@ use crate::ButtonNames;
 use crate::canvas::{Align, Canvas, Weight};
 use crate::keyboard::{PICKS_SHARE, draw_keyboard};
 use crate::theme::{self as t, Ink};
-use brain::View;
+use brain::{View, WHEEL};
 use model::{Button, Vec2};
 
 /// Page units; the keyboard is laid out this wide and then scaled.
@@ -117,30 +117,105 @@ impl Floating {
         }
     }
 
-    /// Draws the list of quick actions.
-    pub fn quick(&mut self, names: ButtonNames, zoom: f32) {
-        let rows: [(String, &str); 10] = [
-            ("Left stick".into(), "Switch windows"),
-            ("Right stick".into(), "Volume"),
-            (names.of(Button::Bottom).into(), "Play or pause"),
-            (names.of(Button::Left).into(), "Mute"),
-            (names.of(Button::Top).into(), "All windows"),
-            (names.of(Button::Right).into(), "Close tab"),
-            ("D-pad".into(), "Snap the window"),
-            (names.right_trigger().into(), "Next tab"),
-            (names.left_trigger().into(), "Previous tab"),
-            (names.of(Button::R1).into(), "Enter"),
-        ];
-        let row_height = 31.0;
-        let page = (310.0, row_height * rows.len() as f32 + 32.0);
+    /// Draws one line of buttons and what they do, under a few words.
+    pub fn bar(&mut self, says: &str, mood: Mood, hints: &[(&str, &str)], zoom: f32) {
+        if !self.begin((1.0, 1.0), zoom) {
+            return;
+        }
+        let (gap, between) = (7.0, 22.0);
+        let c = &mut self.canvas;
+        let parts: Vec<(f32, f32)> = hints
+            .iter()
+            .map(|(button, does)| {
+                (
+                    c.text_width(button, t::SIZE_SMALL, Weight::Bold),
+                    c.text_width(does, t::SIZE_SMALL, Weight::Regular),
+                )
+            })
+            .collect();
+        let hints_wide = parts.iter().map(|(a, b)| a + gap + b + between).sum::<f32>() - between;
+        let says_wide = c.text_width(says, t::SIZE_BODY, Weight::Regular) + 26.0;
+        let page = (hints_wide.max(says_wide) + 48.0, 78.0);
         if !self.begin(page, zoom) {
             return;
         }
         self.panel(page, 20.0);
-        for (i, (button, does)) in rows.iter().enumerate() {
-            let y = 16.0 + row_height * (i as f32 + 0.68);
-            self.canvas.text(button, Vec2::new(22.0, y), t::SIZE_BODY, Weight::Bold, Align::Left, t::AMBER);
-            self.canvas.text(does, Vec2::new(138.0, y), t::SIZE_BODY, Weight::Regular, Align::Left, t::TEXT);
+        let left = (page.0 - says_wide) / 2.0;
+        self.canvas.dot(Vec2::new(left + 6.0, 26.0), 6.0, mood.ink());
+        let at = Vec2::new(left + 24.0, 32.0);
+        self.canvas.text(says, at, t::SIZE_BODY, Weight::Regular, Align::Left, t::TEXT);
+        let mut x = (page.0 - hints_wide) / 2.0;
+        for ((button, does), (a, b)) in hints.iter().zip(parts) {
+            let at = |x: f32| Vec2::new(x, 59.0);
+            self.canvas.text(button, at(x), t::SIZE_SMALL, Weight::Bold, Align::Left, t::AMBER);
+            let far = at(x + a + gap);
+            self.canvas.text(does, far, t::SIZE_SMALL, Weight::Regular, Align::Left, t::TEXT_SOFT);
+            x += a + gap + b + between;
+        }
+    }
+
+    /// Draws a thin frame, this many pixels wide and high.
+    pub fn frame(&mut self, width: f32, height: f32, zoom: f32) {
+        let page = (width / zoom, height / zoom);
+        if !self.begin(page, zoom) {
+            return;
+        }
+        let size = |by: f32| Vec2::new(page.0 - 2.0 * by, page.1 - 2.0 * by);
+        // Dark outside and light inside, so it shows on any background.
+        self.canvas.outline(Vec2::new(1.0, 1.0), size(1.0), 6.0, 1.5, t::BACKGROUND.fade(110));
+        self.canvas.outline(Vec2::new(2.5, 2.5), size(2.5), 5.0, 2.0, t::ACCENT.fade(210));
+    }
+
+    /// Draws the quick wheel, with the slice that is chosen, and what else
+    /// works while it is open.
+    pub fn quick(&mut self, names: ButtonNames, chosen: Option<usize>, zoom: f32) {
+        let page = (520.0, 500.0);
+        if !self.begin(page, zoom) {
+            return;
+        }
+        let middle = Vec2::new(page.0 / 2.0, 205.0);
+        self.panel(page, 28.0);
+        let c = &mut self.canvas;
+        c.ring(middle, 60.0, 2.0, t::KEY);
+        for (i, does) in WHEEL.into_iter().enumerate() {
+            let turn = i as f32 / WHEEL.len() as f32 * std::f32::consts::TAU;
+            // Wider than high, because words are.
+            let at = middle + Vec2::new(turn.sin() * 172.0, -turn.cos() * 156.0);
+            // The slanted ones stay clear of the top and bottom ones.
+            let at = if i % 2 == 1 {
+                Vec2::new(at.x + 14.0 * turn.sin(), middle.y + (at.y - middle.y) * 0.86)
+            } else {
+                at
+            };
+            let size = Vec2::new(148.0, 40.0);
+            let on = chosen == Some(i);
+            c.rounded(at - size * 0.5, size, 12.0, if on { t::AMBER } else { t::KEY });
+            let ink = if on { t::ON_ACCENT } else { t::TEXT };
+            c.text(does.name(), at + Vec2::new(0.0, 5.5), t::SIZE_SMALL, Weight::Regular, Align::Center, ink);
+        }
+        if let Some(i) = chosen {
+            let turn = i as f32 / WHEEL.len() as f32 * std::f32::consts::TAU;
+            c.dot(middle + Vec2::new(turn.sin(), -turn.cos()) * 42.0, 13.0, t::AMBER);
+        } else {
+            c.dot(middle, 13.0, t::TEXT_FAINT);
+        }
+        let says = match chosen {
+            Some(_) => format!("Let go of {} to do it", names.of(Button::L1)),
+            None => "Point with the right stick".into(),
+        };
+        let at = |y: f32| Vec2::new(middle.x, y);
+        c.text(&says, at(404.0), t::SIZE_BODY, Weight::Regular, Align::Center, t::TEXT);
+        let more = [
+            "Left stick: switch windows     Up and down arrows: volume".to_owned(),
+            format!(
+                "{} and {}: next and previous tab     Side arrows: snap the window",
+                names.right_trigger(),
+                names.left_trigger()
+            ),
+        ];
+        for (i, line) in more.iter().enumerate() {
+            let at = at(434.0 + i as f32 * 24.0);
+            c.text(line, at, t::SIZE_SMALL, Weight::Regular, Align::Center, t::TEXT_SOFT);
         }
     }
 
@@ -189,7 +264,32 @@ mod tests {
         };
         check(&|f| f.keyboard(&view, NAMES, 900.0));
         check(&|f| f.sign("Typing", Mood::Typing, 1.0));
-        check(&|f| f.quick(NAMES, 1.5));
+        check(&|f| f.quick(NAMES, Some(2), 1.5));
+        check(&|f| f.bar("Listening", Mood::Typing, &[("Triangle", "stop"), ("Square", "erase")], 1.0));
+    }
+
+    /// Pictures to look at: `cargo test -p screen floats -- --ignored`.
+    #[test]
+    #[ignore = "writes pictures"]
+    fn floats() {
+        let mut floating = Floating::new().unwrap();
+        let mut save = |name: &str, draw: &dyn Fn(&mut Floating)| {
+            draw(&mut floating);
+            std::fs::write(format!("/tmp/float-{name}.png"), floating.canvas().png().unwrap()).unwrap();
+        };
+        save("wheel", &|f| f.quick(NAMES, Some(1), 1.5));
+        let hints = [("Triangle", "stop"), ("Square", "erase"), ("R1", "enter"), ("Circle", "close")];
+        save("bar", &|f| f.bar("Listening. Say what you want to type.", Mood::Typing, &hints, 1.5));
+        save("frame", &|f| f.frame(180.0, 60.0, 1.5));
+    }
+
+    #[test]
+    fn a_frame_is_only_a_frame() {
+        let mut floating = Floating::new().unwrap();
+        floating.frame(120.0, 48.0, 1.0);
+        let all = pixels(&floating);
+        assert_eq!((all.len(), all[24 * 120 + 60]), (120 * 48, 0), "nothing in the middle");
+        assert!(all[24 * 120 + 2] >> 24 > 100, "something at the edge");
     }
 
     #[test]

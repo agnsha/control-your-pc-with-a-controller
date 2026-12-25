@@ -158,7 +158,7 @@ fn copy_text(text: &str, into: &mut [u16]) {
     }
 }
 
-fn to_icon(pixels: &[u32]) -> Result<HICON> {
+pub(super) fn to_icon(pixels: &[u32]) -> Result<HICON> {
     let side = pixels.len().isqrt() as i32;
     let used = pixels.get(..(side * side) as usize).unwrap_or_default();
     // Not used for pictures that say themselves how solid they are, but it

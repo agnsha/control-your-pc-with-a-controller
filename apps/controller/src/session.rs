@@ -34,8 +34,10 @@ pub struct Show {
     pub keyboard: Option<View>,
     /// Names of this controller's buttons.
     pub names: ButtonNames,
-    /// The list of quick actions.
+    /// The quick wheel, and the slice that is chosen.
     pub quick: bool,
+    /// Counted from the top, clockwise.
+    pub slice: Option<usize>,
     /// A line for the person.
     pub sign: Option<(String, Mood)>,
     /// The screen to show it on.
@@ -145,6 +147,9 @@ const SIGNS_WAITING: usize = 4;
 
 /// Battery levels that get a warning.
 const LOW: [u8; 2] = [20, 10];
+
+/// The light when it is not to show anything.
+const PLAIN_LIGHT: Feel = Feel::Light(0, 40, 90);
 
 /// The colour of the light with a nearly empty battery.
 const LOW_LIGHT: Feel = Feel::Light(255, 40, 0);
@@ -273,7 +278,11 @@ impl<O: Outlet> Session<O> {
                 }
             }
             Told::Settings(settings) => {
+                let light = self.settings.light != settings.light;
                 self.settings = settings;
+                if let (Some(pad), true) = (self.active, light) {
+                    wishes.push(Wish::Feel(pad, self.colour(self.brain.light())));
+                }
                 self.brain.set_preferences(settings.brain);
                 if !settings.brain.lock_on {
                     self.board.wipe();
@@ -320,6 +329,7 @@ impl<O: Outlet> Session<O> {
             keyboard: self.brain.keyboard(),
             names: ButtonNames(pad.map_or(model::PadFamily::Other, |p| p.info.family)),
             quick,
+            slice: self.brain.slice(),
             sign: self.sign.as_ref().map(|s| (s.text.clone(), s.mood)),
             place: self.place,
             at_top: self.at_top,
@@ -521,10 +531,14 @@ impl<O: Outlet> Session<O> {
     /// The light says the mode, or that the battery is nearly empty. Being
     /// off comes first, because then pressing does nothing.
     fn colour(&self, feel: Feel) -> Feel {
-        let is_light = matches!(feel, Feel::Light(..));
         let is_off = matches!(self.brain.mode(), Mode::Off(_));
         let low = self.active.and_then(|id| self.pads.get(&id)).is_some_and(Pad::is_low);
-        if is_light && low && !is_off { LOW_LIGHT } else { feel }
+        match feel {
+            Feel::Light(..) if is_off => feel,
+            Feel::Light(..) if !self.settings.light => PLAIN_LIGHT,
+            Feel::Light(..) if low => LOW_LIGHT,
+            Feel::Light(..) | Feel::Tick | Feel::Buzz => feel,
+        }
     }
 
     /// Changes the light when the battery gets low, or is charged again.
