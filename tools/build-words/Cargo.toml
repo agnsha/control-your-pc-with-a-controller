@@ -1,0 +1,11 @@
+[package]
+name = "build-words"
+description = "Offline tool: turns public word counts into the word list the guesser ships with"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+flate2 = "1"

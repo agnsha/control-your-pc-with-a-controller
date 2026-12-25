@@ -1,0 +1,13 @@
+[package]
+name = "trial"
+description = "Runs the typing test and works out speed and mistakes"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]

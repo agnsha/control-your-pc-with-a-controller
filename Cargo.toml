@@ -1,0 +1,63 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+exclude = ["tools/build-words"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.90"
+publish = false
+license = "MIT OR Apache-2.0"
+
+[workspace.dependencies]
+model = { path = "crates/model" }
+motion = { path = "crates/motion" }
+keys = { path = "crates/keys" }
+words = { path = "crates/words" }
+brain = { path = "crates/brain" }
+recorder = { path = "crates/recorder" }
+reader = { path = "crates/reader" }
+trial = { path = "crates/trial" }
+screen = { path = "crates/screen" }
+pretend = { path = "crates/pretend" }
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+unused_must_use = "deny"
+missing_docs = "warn"
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+dbg_macro = "deny"
+let_underscore_must_use = "deny"
+wildcard_enum_match_arm = "warn"
+cast_lossless = "warn"
+redundant_clone = "warn"
+semicolon_if_nothing_returned = "warn"
+uninlined_format_args = "warn"
+needless_pass_by_value = "warn"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+strip = true
+
+# Unoptimised word matching is so slow that it would hide real problems.
+[profile.dev]
+opt-level = 1
+[profile.dev.package."*"]
+opt-level = 3
+[profile.dev.package.model]
+opt-level = 3
+[profile.dev.package.keys]
+opt-level = 3
+[profile.dev.package.words]
+opt-level = 3
+[profile.dev.package.pretend]
+opt-level = 3

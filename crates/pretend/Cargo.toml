@@ -1,0 +1,15 @@
+[package]
+name = "pretend"
+description = "A pretend player for tests: makes human-like swipes and controller readings"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+model.workspace = true
+keys.workspace = true
