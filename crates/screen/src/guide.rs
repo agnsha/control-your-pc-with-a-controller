@@ -95,8 +95,11 @@ impl Guide {
         let (title, says, spot) = match self.step {
             Step::Connect if facts.pad.name.is_some() => (
                 "Hello",
-                format!("Your {} is here. Press {} to begin.", facts.pad.name.as_deref().unwrap_or("controller"), n.of(Button::Bottom)),
-                Some(Spot::Key(Button::Bottom)),
+                format!(
+                    "Your {} is here. Push one of its sticks to begin.",
+                    facts.pad.name.as_deref().unwrap_or("controller")
+                ),
+                Some(Spot::RightStick),
             ),
             Step::Connect => (
                 "Connect your controller",
@@ -169,13 +172,11 @@ impl Guide {
         });
         self.dots(ui, place);
 
-        let mut over = false;
         let skip = Area::new(24.0, WINDOW.1 - 62.0, 128.0, WINDOW.1 - 26.0);
-        if self.step != Step::Done && ui.button(id("guide skip", 0), skip, None, "Skip all", Kind::Quiet)
-            || ui.escape
-        {
-            over = true;
-        }
+        // Escape does not end it, because a button on the controller is Escape
+        // and people try out all of them.
+        let over =
+            self.step != Step::Done && ui.button(id("guide skip", 0), skip, None, "Skip all", Kind::Quiet);
         let y = WINDOW.1 - 64.0;
         if place > 0 {
             let back = Area::new(784.0, y, 876.0, y + 40.0);
@@ -278,11 +279,12 @@ impl Guide {
 
     fn connect(&mut self, ui: &mut Ui, wants: &mut Vec<Want>, facts: &Facts, area: Area) {
         if facts.pad.name.is_some() {
-            if facts.pad.buttons.has(Button::Bottom) {
+            // Not a button: that would click on whatever is below the
+            // pointer now.
+            if facts.pad.sticks.iter().any(|stick| stick.length() > 0.4) {
                 self.done(ui.m.now_s());
             }
-            let says = format!("Waiting for {}", facts.names.of(Button::Bottom));
-            self.tell(ui, area.min + at(0.0, 60.0), &says);
+            self.tell(ui, area.min + at(0.0, 60.0), "Waiting for a stick");
             return;
         }
         self.tell(ui, area.min + at(0.0, 60.0), "Looking for a controller");

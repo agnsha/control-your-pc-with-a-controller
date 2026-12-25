@@ -190,10 +190,12 @@ impl Troubles {
         was != is
     }
 
-    /// For the window, the worst first.
+    /// For the foot of the window, the worst first. What is wrong with
+    /// speaking stands beside its own line in the settings, because many a PC
+    /// has no microphone and is fine without.
     #[must_use]
     pub fn notices(&self) -> Vec<Notice> {
-        self.0.iter().map(|t| t.notice()).collect()
+        self.0.iter().filter(|t| t.is_urgent()).map(|t| t.notice()).collect()
     }
 }
 

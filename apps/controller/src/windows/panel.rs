@@ -53,8 +53,8 @@ impl OwnPanel {
     }
 
     /// Something in it is on its way, so the next picture is due soon.
-    pub const fn is_moving(&self) -> bool {
-        self.inside.is_moving() || self.used
+    pub fn is_moving(&self) -> bool {
+        (self.inside.is_moving() || self.used) && self.window.is_open()
     }
 
     /// Something was typed or said into the box of the guide.

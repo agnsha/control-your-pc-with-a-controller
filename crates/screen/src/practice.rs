@@ -200,7 +200,7 @@ fn known(ui: &mut Ui, facts: &Facts, area: Area) {
     ui.c.ring(middle, 42.0, 8.0, theme.groove);
     ui.c.arc(middle, 42.0, 8.0, share, theme.accent);
     ui.c.text(
-        &format!("{}", (share * 100.0).round()),
+        &format!("{:.0}", (share * 100.0).max(0.0)),
         middle + at(0.0, 7.0),
         t::HEAD,
         Align::Center,

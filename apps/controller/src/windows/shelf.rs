@@ -114,7 +114,8 @@ impl Slot {
 
     /// Waits for another picture.
     const fn is_moving(&self) -> bool {
-        self.floating.is_moving() || (self.shown.is_none() && self.layer.is_shown())
+        // What has left is not looked at any more, and stays as it was.
+        if self.shown.is_some() { self.floating.is_moving() } else { self.layer.is_shown() }
     }
 }
 

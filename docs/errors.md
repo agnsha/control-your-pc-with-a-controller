@@ -6,6 +6,8 @@ One rule comes before all others: **whatever happens, no key and no mouse button
 
 ## Shown in the window until it is solved
 
+At the foot of every page, with a cross to put it away. What is wrong with speaking stands in the settings and in the guide instead, and in the line that opens when somebody wants to speak.
+
 | What happens | What the app does | What it says | Way back |
 | --- | --- | --- | --- |
 | The part that reads controllers does not start | Goes on without a controller | Controllers can't be read | Start again |

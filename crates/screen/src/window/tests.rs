@@ -199,14 +199,15 @@ fn every_switch_can_be_reached_and_goes_both_ways() {
 fn the_guide_can_be_done_by_hand_from_start_to_end() {
     let mut person = Person::new(Facts { first_time: true, ..facts() });
     assert!(person.window.guides());
-    let press = |person: &mut Person, button: Button| {
-        person.facts.pad.buttons.set(button, true);
-        person.wait(0.1);
-        person.facts.pad.buttons = ButtonSet::EMPTY;
-        person.wait(1.6);
-    };
     let step = |person: &Person| person.window.guide.map(|g| format!("{g:?}")).unwrap_or_default();
-    press(&mut person, Button::Bottom);
+    // Circle is Escape, and trying it must not end the guide.
+    person.window.take(Input::Escape);
+    person.wait(0.3);
+    assert!(step(&person).contains("Connect"), "{}", step(&person));
+    person.facts.pad.sticks[1] = Vec2::new(0.6, 0.0);
+    person.wait(0.1);
+    person.facts.pad.sticks = Shown::default().sticks;
+    person.wait(1.6);
     assert!(step(&person).contains("Steer"), "{}", step(&person));
     // Everywhere in its card, until the circle was found.
     for y in 0..40 {
@@ -416,6 +417,35 @@ fn it_can_have_any_size() {
             window.frame(1.0, width, height, &facts());
         }
         assert_eq!(window.canvas().size(), (width.max(1), height.max(1)));
+    }
+}
+
+/// How long pictures take: `cargo test -p screen --release speed -- --ignored --nocapture`.
+#[test]
+#[ignore = "takes the time"]
+fn speed() {
+    for (zoom, name) in [(1.0_f32, "1040 by 716"), (1.5, "1560 by 1074"), (2.0, "2080 by 1432")] {
+        let (width, height) = ((WINDOW.0 * zoom) as u32, (WINDOW.1 * zoom) as u32);
+        let mut window = Window::new().unwrap();
+        let mut now_s = 1.0;
+        let mut took = Vec::new();
+        for round in 0..20 {
+            window.go_to(Page::ALL[round % 5]);
+            for _ in 0..40 {
+                now_s += 1.0 / 60.0;
+                let began = std::time::Instant::now();
+                window.frame(now_s, width, height, &facts());
+                took.push(began.elapsed().as_secs_f64() * 1_000.0);
+            }
+        }
+        took.sort_by(f64::total_cmp);
+        let at = |share: f64| took[(took.len() as f64 * share) as usize];
+        println!(
+            "{name}: half under {:.1} ms, 95 of 100 under {:.1}, worst {:.1}",
+            at(0.5),
+            at(0.95),
+            at(0.999)
+        );
     }
 }
 

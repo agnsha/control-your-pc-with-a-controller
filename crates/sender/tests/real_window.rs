@@ -5,10 +5,13 @@
 use model::{Action, PcKey, TextEdit, Vec2};
 use sender::{Outlet, Sender, WindowsOutlet};
 use std::time::{Duration, Instant};
-use windows::Win32::Foundation::HWND;
+use windows::Win32::Foundation::{HWND, RECT};
 use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{PCWSTR, w};
+
+/// They all use the one mouse and keyboard.
+static ALONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /// Handles window messages for a moment.
 fn let_windows_work() {
@@ -37,6 +40,7 @@ fn text_of(window: HWND) -> String {
 
 #[test]
 fn a_click_types_scrolls_and_lands_on_the_right_pixel() {
+    let _alone = ALONE.lock();
     // SAFETY: plain window calls on one thread with constant names.
     let edit = unsafe {
         let make = |class: PCWSTR, style, (x, y, w, h), parent| {
@@ -78,6 +82,7 @@ fn a_click_types_scrolls_and_lands_on_the_right_pixel() {
 
 #[test]
 fn every_key_goes_down_and_up_as_the_key_it_is() {
+    let _alone = ALONE.lock();
     // The numbers Windows gives to keys, from its documentation.
     let numbers = [
         1, 2, 4, 0x0D, 0x1B, 0x09, 0x10, 0x11, 0x12, 0x5B, 0x26, 0x28, 0x25, 0x27, 0x2C, 0xA6, 0xAF, 0xAE,
@@ -101,4 +106,78 @@ fn every_key_goes_down_and_up_as_the_key_it_is() {
     sender.carry_out(&[Action::Down(PcKey::Alt), Action::Down(PcKey::Shift), Action::Down(PcKey::MouseLeft)]);
     drop(sender);
     assert!(![0x12, 0x10, 1].into_iter().any(is_down), "the end lets go of everything");
+}
+
+#[test]
+fn the_window_in_front_is_moved_and_sized_and_never_lost() {
+    let _alone = ALONE.lock();
+    let make = |style: WINDOW_STYLE| {
+        // SAFETY: plain window calls with constant names.
+        unsafe {
+            let window = CreateWindowExW(
+                WINDOW_EX_STYLE(0),
+                w!("Edit"),
+                w!("Carried"),
+                style | WS_VISIBLE,
+                200,
+                150,
+                500,
+                400,
+                None,
+                None,
+                None,
+                None,
+            )
+            .unwrap();
+            let_windows_work();
+            assert!(SetForegroundWindow(window).as_bool());
+            let_windows_work();
+            window
+        }
+    };
+    let place = |window: HWND| {
+        let_windows_work();
+        let mut at = RECT::default();
+        // SAFETY: the window is alive, and the answer goes to a local.
+        unsafe { GetWindowRect(window, &raw mut at) }.unwrap();
+        [at.left, at.top, at.right - at.left, at.bottom - at.top]
+    };
+    let window = make(WS_POPUP | WS_THICKFRAME);
+    let mut sender = Sender::new(WindowsOutlet::default());
+    let step = |by: (f32, f32), grow: (f32, f32)| Action::Window {
+        by: Vec2::new(by.0, by.1),
+        grow: Vec2::new(grow.0, grow.1),
+    };
+    // Many small steps without waiting for the window to follow.
+    for _ in 0..100 {
+        sender.carry_out(&[step((1.0, 0.0), (0.0, 1.0))]);
+    }
+    assert_eq!(place(window), [300, 150, 500, 500]);
+    std::thread::sleep(Duration::from_millis(450));
+    // Far too far in every way.
+    sender.carry_out(&[step((9_000.0, 9_000.0), (-9_000.0, -9_000.0))]);
+    let [left, top, wide, high] = place(window);
+    // SAFETY: plain questions.
+    let screen = unsafe { (GetSystemMetrics(SM_CXVIRTUALSCREEN), GetSystemMetrics(SM_CYVIRTUALSCREEN)) };
+    assert!(left < screen.0 - 50 && top < screen.1 - 30, "it can still be reached: {left}, {top}");
+    assert!(wide >= 200 && high >= 150, "{wide} by {high}");
+    // SAFETY: the window is alive.
+    unsafe {
+        _ = ShowWindow(window, SW_MAXIMIZE);
+    }
+    std::thread::sleep(Duration::from_millis(450));
+    let_windows_work();
+    sender.carry_out(&[step((-40.0, 0.0), (0.0, 0.0))]);
+    let_windows_work();
+    // SAFETY: a plain question, and the end of the window.
+    unsafe {
+        assert!(!IsZoomed(window).as_bool(), "it leaves the edges when it is moved");
+        DestroyWindow(window).unwrap();
+    }
+    // A window with a fixed size keeps it.
+    let fixed = make(WS_POPUP);
+    sender.carry_out(&[step((10.0, 10.0), (50.0, 50.0))]);
+    assert_eq!(place(fixed), [210, 160, 500, 400]);
+    // SAFETY: made above.
+    unsafe { DestroyWindow(fixed) }.unwrap();
 }
