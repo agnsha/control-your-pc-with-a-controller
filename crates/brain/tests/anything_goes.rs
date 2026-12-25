@@ -17,6 +17,8 @@ enum Happening {
         words: Vec<String>,
     },
     PadLost,
+    /// Typing starts somewhere else.
+    FreshStart,
 }
 
 fn travel() -> impl Strategy<Value = f32> {
@@ -51,6 +53,7 @@ fn happening() -> impl Strategy<Value = Happening> {
         3 => (any::<bool>(), proptest::collection::vec("[a-z']{1,8}", 0..3))
             .prop_map(|(late, words)| Happening::Answer { late, words }),
         1 => Just(Happening::PadLost),
+        1 => Just(Happening::FreshStart),
     ]
 }
 
@@ -112,6 +115,10 @@ proptest! {
                 Happening::Answer { late, words } => {
                     let id = if late { newest / 2 } else { newest };
                     typist.answer(Guess { id, words, next: Some([1.0 / LETTERS as f32; LETTERS]) })
+                }
+                Happening::FreshStart => {
+                    page.text.clear();
+                    typist.start_fresh()
                 }
                 Happening::PadLost => {
                     typist.drop_input();

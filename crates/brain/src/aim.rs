@@ -130,4 +130,38 @@ mod tests {
         assert_eq!(touched(Vec2::new(1.0, 1.0)), Vec2::new(keys::WIDTH, keys::HEIGHT));
         assert_eq!(touched(Vec2::new(0.5, 0.5)), keys::middle());
     }
+
+    #[test]
+    fn without_a_guess_the_border_is_halfway_and_sticks_a_little() {
+        let border = (key('w').center() + key('e').center()) * 0.5;
+        let nudge = |by: f32| border + Vec2::new(by, 0.0);
+        assert_eq!(hovered(nudge(-0.01), None, None), key('w'));
+        assert_eq!(hovered(nudge(0.01), None, None), key('e'));
+        assert_eq!(hovered(nudge(0.02), Some(key('w')), None), key('w'), "stays");
+        assert_eq!(hovered(nudge(0.06), Some(key('w')), None), key('e'), "moves on");
+    }
+
+    #[test]
+    fn a_likely_letter_reaches_only_a_little_further() {
+        let mut next = [0.02; LETTERS];
+        next[usize::from(b'e' - b'a')] = 0.5;
+        // ln(0.5 / 0.02) = 3.2 against distances measured in half keys.
+        let towards_e = |x: f32| key('w').center() + Vec2::new(x, 0.0);
+        assert_eq!(hovered(towards_e(0.34), None, Some(&next)), key('e'));
+        let mut mild = [0.038; LETTERS];
+        mild[usize::from(b'e' - b'a')] = 0.05;
+        assert_eq!(hovered(towards_e(0.40), None, Some(&mild)), key('w'));
+        assert_eq!(hovered(towards_e(0.46), None, Some(&mild)), key('e'));
+    }
+
+    #[test]
+    fn half_a_push_picks_the_key_between() {
+        let pick = |x: f32, y: f32| pointed(Half::Right, Vec2::new(x, y), key('k'));
+        assert_eq!(pick(0.55, 0.0), key('l'));
+        assert_eq!(pick(1.0, 0.0), key('\''));
+        assert_eq!(pick(-0.55, 0.0), key('j'));
+        assert_eq!(pick(0.0, -1.0), key('i'));
+        assert_eq!(pick(0.0, 1.0), key(','));
+        assert_eq!(pick(0.25, 0.0), key('k'));
+    }
 }

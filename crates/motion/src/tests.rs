@@ -172,3 +172,63 @@ fn hold_still_says_so_when_the_pad_moved() {
     assert_eq!(rig.motion.hold_still_state(), HoldStillState::Moved);
     assert_eq!(rig.motion.drift(), Vec3::ZERO);
 }
+
+#[test]
+fn the_sense_of_up_follows_the_gyro_when_the_accelerometer_is_missing() {
+    let mut rig = Rig::new();
+    let blind = |rig: &mut Rig, gyro: Vec3| {
+        rig.time_us += STEP_US;
+        let sample = MotionSample { gyro, accel: None, sensor_time_us: rig.time_us };
+        rig.motion.step(&sample, rig.time_us)
+    };
+    // Tip the front up by a quarter turn in one second.
+    for _ in 0..250 {
+        blind(&mut rig, Vec3::new(90.0, 0.0, 0.0));
+    }
+    // Turning right in the chair is now a roll, seen from the pad.
+    let mut turned = Vec2::ZERO;
+    for _ in 0..125 {
+        turned += blind(&mut rig, Vec3::new(0.0, 0.0, 40.0));
+    }
+    assert!(close(turned.x, 20.0, 0.5), "{turned:?}");
+}
+
+#[test]
+fn a_tilted_start_is_levelled_by_the_accelerometer_within_seconds() {
+    let mut rig = Rig::new();
+    let upright = Vec3::new(0.0, 0.0, -1.0);
+    rig.hold(Vec3::ZERO, upright, 0.6);
+    // After one time constant it is most of the way, not yet all of it.
+    let early = rig.hold(Vec3::new(0.0, 40.0, 0.0), upright, 0.1).x;
+    rig.hold(Vec3::ZERO, upright, 5.0);
+    let late = rig.hold(Vec3::new(0.0, 40.0, 0.0), upright, 0.1).x;
+    assert!(early.abs() > late.abs() + 0.5, "{early} then {late}");
+}
+
+#[test]
+fn middling_speeds_keep_their_full_distance() {
+    for speed in [5.0, 8.0, 11.0] {
+        let mut rig = Rig::new();
+        let mut moved = 0.0;
+        for _ in 0..250 {
+            moved += rig.feed(Vec3::new(0.0, -speed, 0.0), FLAT).x;
+        }
+        assert!(close(moved, speed, 0.35), "{moved} of {speed}");
+    }
+}
+
+#[test]
+fn drift_that_changes_a_little_is_followed_within_a_second() {
+    let mut rig = Rig::new();
+    rig.hold(Vec3::new(0.0, 5.0, 0.0), FLAT, 4.0);
+    rig.hold(Vec3::new(0.0, 5.7, 0.0), FLAT, 1.6);
+    assert!(close(rig.motion.drift().y, 5.7, 0.1), "{:?}", rig.motion.drift());
+}
+
+#[test]
+fn a_smooth_steady_turn_is_not_accepted_as_lying_still() {
+    let mut rig = Rig::new();
+    rig.motion.hold_still();
+    rig.hold(Vec3::new(0.0, 20.0, 0.0), FLAT, 1.6);
+    assert_eq!(rig.motion.hold_still_state(), HoldStillState::Moved);
+}

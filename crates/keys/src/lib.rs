@@ -210,4 +210,14 @@ mod tests {
             assert_eq!(keep_inside(key.center()), key.center());
         }
     }
+
+    #[test]
+    fn rows_are_staggered_like_a_real_keyboard() {
+        let center = |c| Key::for_char(c).unwrap().center();
+        assert_eq!(center('q'), Vec2::new(0.5, 0.5));
+        assert_eq!(center('s'), Vec2::new(1.75, 1.5));
+        assert_eq!(center('c'), Vec2::new(3.25, 2.5));
+        assert_eq!(middle(), Vec2::new(5.375, 1.5));
+        assert_eq!(Key::all().filter(|k| k.is_letter()).count(), 26);
+    }
 }

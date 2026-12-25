@@ -261,4 +261,21 @@ mod tests {
         assert_eq!(round.left_wrong(), 1.0);
         assert_eq!(Tally::default().words_per_minute(), 0.0);
     }
+
+    #[test]
+    fn the_running_clock_starts_with_the_hand() {
+        let mut attempt = Attempt::new("see you");
+        assert_eq!(attempt.wanted(), "see you");
+        assert_eq!(attempt.running(5 * SECOND), 0.0);
+        attempt.hand_moved(2 * SECOND);
+        assert_eq!(attempt.running(5 * SECOND), 3.0);
+    }
+
+    #[test]
+    fn adding_phrases_adds_every_number() {
+        let one = Tally { phrases: 1, seconds: 2.0, letters: 3, compared: 4, wrong: 5, erased: 6 };
+        let mut sum = one;
+        sum.add(&one);
+        assert_eq!(sum, Tally { phrases: 2, seconds: 4.0, letters: 6, compared: 8, wrong: 10, erased: 12 });
+    }
 }

@@ -175,7 +175,7 @@ fn a_thumb_that_slips_while_squeezing_does_not_change_the_key() {
     slip.pull_left();
     for (i, mut record) in slip.take().into_iter().enumerate() {
         record.time_us += 10_000_000;
-        record.left_stick = Vec2::new(-1.0 + i as f32 * 0.05, 0.0);
+        record.left_stick = Vec2::new(-1.0 + i as f32 * 0.1, 0.0);
         let out = bench.typist.step(&record, Vec2::ZERO);
         bench.apply(out);
     }
@@ -326,4 +326,121 @@ fn a_swipe_tells_when_it_began() {
     }
     let pressed_after = began.unwrap() - 51_000_000;
     assert!((20_000..60_000).contains(&pressed_after), "{pressed_after}");
+}
+
+/// Answers the newest question with these words.
+fn reply(bench: &mut Bench, words: &[&str], likely: Option<char>) {
+    let next = likely.map(|c| {
+        let mut next = [0.01; words::LETTERS];
+        next[(c as usize) - ('a' as usize)] = 0.75;
+        next
+    });
+    let words = words.iter().map(|w| (*w).to_owned()).collect();
+    let id = bench.asks.last().unwrap().id;
+    let out = bench.typist.answer(Guess { id, words, next });
+    bench.apply(out);
+}
+
+#[test]
+fn a_swiped_word_is_typed_when_the_guess_arrives_and_the_d_pad_swaps_it() {
+    let mut bench = Bench::new(Method::GyroSwipe);
+    bench.aim_at('t').play(|s| s.pull_right());
+    bench.aim_at('o').play(|s| s.release_right());
+    reply(&mut bench, &["to", "too", "tip"], None);
+    assert_eq!(bench.text, "to");
+    assert_eq!(bench.typist.view().offers.at(Slot::Middle), Some(("to", true)));
+    bench.play(|s| s.tap(Button::DpadRight));
+    assert_eq!(bench.text, "tip");
+    bench.play(|s| s.tap(Button::DpadLeft));
+    assert_eq!(bench.text, "too");
+    bench.play(|s| s.tap(Button::Down));
+    assert_eq!(bench.text, "");
+}
+
+#[test]
+fn with_symbols_held_the_d_pad_picks_nothing() {
+    let mut bench = Bench::new(Method::GyroPress);
+    bench.aim_at('t').play(|s| s.tap(Button::Bottom));
+    reply(&mut bench, &["the"], None);
+    bench.play(|s| s.down(Button::L1).tap(Button::Up).up(Button::L1));
+    assert_eq!(bench.text, "t");
+    bench.play(|s| s.tap(Button::Up));
+    assert_eq!(bench.text, "the");
+}
+
+#[test]
+fn the_highlight_leans_towards_the_likely_letter_as_soon_as_it_is_known() {
+    let mut bench = Bench::new(Method::GyroPress);
+    bench.aim_at('w').play(|s| s.tap(Button::Bottom));
+    bench.typist.pointer = Key::for_char('w').unwrap().center() + Vec2::new(0.42, 0.0);
+    bench.play(|s| s.wait_ms(4));
+    assert_eq!(bench.typist.view().lit, [Key::for_char('w').unwrap()]);
+    reply(&mut bench, &[], Some('e'));
+    assert_eq!(bench.typist.view().lit, [Key::for_char('e').unwrap()]);
+    // With symbols shown, letters say nothing about the next key.
+    bench.play(|s| s.down(Button::L1));
+    assert_eq!(bench.typist.view().lit, [Key::for_char('w').unwrap()]);
+}
+
+#[test]
+fn the_highlighted_keys_follow_the_thumbs() {
+    let mut bench = Bench::new(Method::TwoSticks);
+    bench.play(|s| s.sticks(Vec2::new(-1.0, 0.0), Vec2::new(0.0, -1.0)));
+    let lit: String = bench.typist.view().lit.iter().map(|k| k.types(Layer::Letters)).collect();
+    assert_eq!(lit, "ai");
+    assert_eq!(bench.typist.view().pointer, None);
+}
+
+#[test]
+fn the_touchpad_shows_a_pointer_only_while_a_finger_is_down() {
+    let mut bench = Bench::new(Method::TouchpadSwipe);
+    assert_eq!(bench.typist.view().pointer, None);
+    bench.play(|s| s.finger(Some(on_touchpad('g'))));
+    let view = bench.typist.view();
+    assert!(view.pointer.unwrap().distance(Key::for_char('g').unwrap().center()) < 0.01);
+    assert_eq!(view.lit, [Key::for_char('g').unwrap()]);
+    bench.play(|s| s.finger(None));
+    assert_eq!(bench.typist.view().pointer, None);
+}
+
+#[test]
+fn clicking_the_touchpad_in_the_middle_of_a_swipe_types_no_letter() {
+    let mut bench = Bench::new(Method::TouchpadSwipe);
+    bench.play(|s| {
+        for i in 0..=30 {
+            s.finger(Some(on_touchpad('t').lerp(on_touchpad('o'), i as f32 / 30.0)));
+        }
+        s.tap(Button::Touchpad).finger(None)
+    });
+    assert_eq!(bench.text, "");
+    assert_eq!(bench.swipes().len(), 1);
+}
+
+#[test]
+fn a_long_swipe_keeps_its_whole_shape() {
+    let mut bench = Bench::new(Method::GyroSwipe);
+    bench.aim_at('q').play(|s| s.pull_right());
+    for _ in 0..40 {
+        bench.play(|s| s.aim_by(Vec2::new(20.0, 0.0), 400).aim_by(Vec2::new(-20.0, 0.0), 400));
+    }
+    let trail = &bench.typist.trail;
+    assert!(trail.len() > tune::TRAIL_MOST / 4, "{} points", trail.len());
+    let widest = trail.windows(2).map(|w| w[0].distance(w[1])).fold(0.0, f32::max);
+    assert!(widest < 1.0, "a hole of {widest} keys");
+    assert_eq!(keys::nearest(trail[0]).types(Layer::Letters), 'q', "the start is kept");
+}
+
+#[test]
+fn key_by_key_works_with_the_left_stick_in_all_four_directions() {
+    let mut bench = Bench::new(Method::KeyByKey);
+    let start = bench.typist.hover;
+    let mut push = |x: f32, y: f32| {
+        bench.play(|s| s.sticks(Vec2::new(x, y), Vec2::ZERO).sticks(Vec2::ZERO, Vec2::ZERO));
+        bench.typist.hover
+    };
+    assert_eq!(push(0.9, 0.2), start.beside(1, 0));
+    assert_eq!(push(-0.9, 0.2), start);
+    assert_eq!(push(0.1, 0.9), start.beside(0, 1));
+    assert_eq!(push(0.1, -0.9), start);
+    assert_eq!(push(0.4, 0.3), start, "a small push is no hop");
 }

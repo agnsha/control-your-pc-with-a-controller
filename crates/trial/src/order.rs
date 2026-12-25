@@ -111,4 +111,11 @@ mod tests {
         }
         assert_eq!(from_code("telepathy"), None);
     }
+
+    #[test]
+    fn every_way_has_its_own_name() {
+        let names: std::collections::HashSet<&str> = WAYS.into_iter().map(name).collect();
+        assert_eq!(names.len(), WAYS.len());
+        assert!(names.iter().all(|n| n.len() > 5));
+    }
 }

@@ -229,3 +229,30 @@ fn only_the_end_of_a_long_text_is_remembered() {
     assert!(desk.composer.line.chars().count() <= tune::REMEMBERED_TEXT);
     assert_eq!(desk.text.split(' ').count(), 200);
 }
+
+#[test]
+fn capitals_stay_on_after_enter() {
+    let mut desk = Desk::default();
+    desk.composer.cycle_shift();
+    desk.composer.cycle_shift();
+    desk.act(Composer::enter);
+    assert_eq!(desk.composer.shift(), Shift::Caps);
+}
+
+#[test]
+fn a_mark_typed_after_plain_letters_owes_no_space() {
+    let mut desk = Desk::default();
+    desk.type_letters("ok,x");
+    assert_eq!(desk.text, "ok,x");
+}
+
+#[test]
+fn a_late_answer_about_letters_changes_nothing() {
+    let mut desk = Desk::default();
+    desk.type_letters("a");
+    let old = desk.asked.as_ref().unwrap().id;
+    desk.type_letters("b");
+    desk.act(|t, out| t.answer(Guess { id: old, words: vec!["as".into()], next: Some([0.1; LETTERS]) }, out));
+    assert_eq!(desk.composer.offers().at(Slot::Middle), None);
+    assert_eq!(desk.composer.next_letters(), None);
+}

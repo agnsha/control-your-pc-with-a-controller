@@ -90,7 +90,7 @@ impl Reader {
             let us = |ns: u64| ns / 1_000;
             match SDL_EventType(event.r#type) {
                 SDL_EVENT_GAMEPAD_ADDED => {
-                    self.connect(event.gdevice.which, us(event.gdevice.timestamp), out)
+                    self.connect(event.gdevice.which, us(event.gdevice.timestamp), out);
                 }
                 SDL_EVENT_GAMEPAD_REMOVED => self.disconnect(event.gdevice.which, out),
                 SDL_EVENT_GAMEPAD_BUTTON_DOWN | SDL_EVENT_GAMEPAD_BUTTON_UP => {

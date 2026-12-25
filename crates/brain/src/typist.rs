@@ -80,6 +80,7 @@ pub struct Typist {
     finger_down: bool,
     step: Step,
     trail: Vec<Vec2>,
+    trail_step: f32,
     text: Composer,
     symbols: bool,
     frozen: bool,
@@ -115,6 +116,7 @@ impl Typist {
             finger_down: false,
             step: Step::Aiming,
             trail: Vec::new(),
+            trail_step: tune::TRAIL_STEP,
             text: Composer::default(),
             symbols: false,
             frozen: false,
@@ -317,9 +319,7 @@ impl Typist {
                 self.step = Step::Spent;
             }
             (Step::Aiming, Edge::Down) => {
-                self.trail.clear();
-                self.trail.push(self.pointer);
-                self.began_us = now_us;
+                self.start_trail(now_us);
                 self.step = Step::Pressing { key: self.hover, from: self.pointer };
             }
             (Step::Pressing { key, from }, Edge::Up) => {
@@ -362,9 +362,7 @@ impl Typist {
         self.find_hover();
         if !self.finger_down {
             self.finger_down = true;
-            self.began_us = record.time_us;
-            self.trail.clear();
-            self.trail.push(at);
+            self.start_trail(record.time_us);
             self.step = Step::Swiping;
         } else if self.step == Step::Swiping {
             self.follow_trail();
@@ -390,16 +388,26 @@ impl Typist {
         self.text.letter(key.types(self.layer()), Press { at, key }, out);
     }
 
+    fn start_trail(&mut self, now_us: u64) {
+        self.began_us = now_us;
+        self.trail_step = tune::TRAIL_STEP;
+        self.trail.clear();
+        self.trail.push(self.pointer);
+    }
+
     fn follow_trail(&mut self) {
-        if self.trail.last().is_some_and(|last| last.distance(self.pointer) < tune::TRAIL_STEP) {
+        if self.trail.last().is_some_and(|last| last.distance(self.pointer) < self.trail_step) {
             return;
         }
         if self.trail.len() >= tune::TRAIL_MOST {
+            // Half as many points, and new ones as far apart as the old ones
+            // now are. Otherwise the start would get thinner each time.
             let mut keep = false;
             self.trail.retain(|_| {
                 keep = !keep;
                 keep
             });
+            self.trail_step *= 2.0;
         }
         self.trail.push(self.pointer);
     }
