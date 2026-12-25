@@ -16,6 +16,7 @@ pub(crate) fn facts() -> Facts {
         on: true,
         why_off: None,
         layout: Layout::default().each().collect(),
+        holds: Layout::default().each_held().collect(),
         wheel: WHEEL,
         programs: vec!["Chrome".into(), "VLC".into()],
         program: None,

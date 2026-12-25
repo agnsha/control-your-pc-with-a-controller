@@ -71,6 +71,8 @@ pub struct Own {
     pub lock_on: Option<bool>,
     /// Buttons that do something else here.
     pub buttons: Vec<(Button, Does)>,
+    /// Second jobs that are different here.
+    pub holds: Vec<(Button, Does)>,
 }
 
 /// In the file since version 1. Files from before get the calm start too.
@@ -141,6 +143,15 @@ const fn place(button: Button) -> &'static str {
     }
 }
 
+/// What the line for a button's second job begins with.
+const HOLD: &str = "hold ";
+
+/// The button of a line, and whether the line is about holding it.
+fn job_at(name: &str) -> Option<(Button, bool)> {
+    let held = name.strip_prefix(HOLD);
+    button_at(held.unwrap_or(name)).map(|button| (button, held.is_some()))
+}
+
 fn button_at(name: &str) -> Option<Button> {
     Layout::BUTTONS.into_iter().find(|b| place(*b) == name)
 }
@@ -174,6 +185,7 @@ impl Choices {
         if let Some(own) = self.programs.get(program) {
             settings.brain.lock_on = own.lock_on.unwrap_or(settings.brain.lock_on);
             own.buttons.iter().for_each(|(button, does)| settings.brain.layout.set(*button, *does));
+            own.holds.iter().for_each(|(button, does)| settings.brain.layout.set_held(*button, *does));
         }
         settings
     }
@@ -189,6 +201,23 @@ impl Choices {
         // The same as everywhere is nothing of its own.
         if self.usual.brain.layout.of(button) != does {
             own.buttons.push((button, does));
+        }
+        if *own == Own::default() {
+            self.programs.remove(program);
+        }
+    }
+
+    /// Gives a button a second job for when it is held, everywhere or in one
+    /// program. `Nothing` takes it away.
+    pub fn set_hold(&mut self, program: Option<&str>, button: Button, does: Does) {
+        let Some(program) = program else {
+            self.usual.brain.layout.set_held(button, does);
+            return;
+        };
+        let own = self.programs.entry(program.to_owned()).or_default();
+        own.holds.retain(|(b, _)| *b != button);
+        if self.usual.brain.layout.held(button) != does {
+            own.holds.push((button, does));
         }
         if *own == Own::default() {
             self.programs.remove(program);
@@ -242,6 +271,11 @@ impl Choices {
         let names: Vec<&str> = Does::ALL.iter().map(|d| d.name()).collect();
         lines.extend(names.chunks(6).map(|some| format!("  {}", some.join("; "))));
         lines.extend(brain.layout.each().map(|(b, does)| format!("{} = {}", place(b), does.name())));
+        lines.push(
+            "A button can do a second thing when it is held: begin the line with \"hold \".".to_owned(),
+        );
+        let held = brain.layout.each_held().filter(|(_, does)| *does != Does::Nothing);
+        lines.extend(held.map(|(b, does)| format!("{HOLD}{} = {}", place(b), does.name())));
         lines.push(String::new());
         lines.push("The slices of the quick wheel, clockwise.".to_owned());
         lines.extend(SLICES.iter().zip(brain.slices).map(|(name, does)| format!("{name} = {}", does.name())));
@@ -253,6 +287,10 @@ impl Choices {
             lines.extend(own.lock_on.map(|yes| format!("in {program}: lock on to buttons = {}", on(yes))));
             let buttons = own.buttons.iter();
             lines.extend(buttons.map(|(b, does)| format!("in {program}: {} = {}", place(*b), does.name())));
+            let holds = own.holds.iter();
+            lines.extend(
+                holds.map(|(b, does)| format!("in {program}: {HOLD}{} = {}", place(*b), does.name())),
+            );
         }
         lines.extend([
             String::new(),
@@ -311,10 +349,11 @@ impl Choices {
             let yes = switch(value)?;
             self.programs.entry(program.to_owned()).or_default().lock_on = Some(yes);
         } else {
-            let (button, does) = (button_at(name)?, Does::named(value)?);
+            let ((button, held), does) = (job_at(name)?, Does::named(value)?);
             let own = self.programs.entry(program.to_owned()).or_default();
-            own.buttons.retain(|(b, _)| *b != button);
-            own.buttons.push((button, does));
+            let jobs = if held { &mut own.holds } else { &mut own.buttons };
+            jobs.retain(|(b, _)| *b != button);
+            jobs.push((button, does));
         }
         Some(())
     }
@@ -356,7 +395,10 @@ impl Settings {
                 if let Some(slice) = SLICES.iter().position(|slice| *slice == name) {
                     *self.brain.slices.get_mut(slice)? = does?;
                 } else {
-                    self.brain.layout.set(button_at(name)?, does?);
+                    match job_at(name)? {
+                        (button, false) => self.brain.layout.set(button, does?),
+                        (button, true) => self.brain.layout.set_held(button, does?),
+                    }
                 }
             }
         }
@@ -377,6 +419,7 @@ mod tests {
         let mut layout = Layout::default();
         layout.set(Button::Top, Does::Keyboard);
         layout.set(Button::Share, Does::Nothing);
+        layout.set_held(Button::Top, Does::Paste);
         let usual = Settings {
             brain: Preferences {
                 aim_speed: 4,
@@ -418,7 +461,11 @@ mod tests {
         };
         let mut choices = Choices { usual, programs: BTreeMap::new() };
         choices.set_button(Some("chrome.exe"), Button::Top, Does::Refresh);
-        choices.programs.insert("game.exe".into(), Own { lock_on: Some(true), buttons: vec![] });
+        choices.set_hold(Some("chrome.exe"), Button::Top, Does::Nothing);
+        choices.set_hold(Some("chrome.exe"), Button::R1, Does::Copy);
+        choices
+            .programs
+            .insert("game.exe".into(), Own { lock_on: Some(true), buttons: vec![], holds: vec![] });
         assert_eq!(read(&choices.to_text()), (choices.clone(), vec![]));
         assert_eq!(
             Choices::from_text(&Choices::default().to_text(), &choices),
@@ -481,6 +528,17 @@ mod tests {
         assert_eq!(play(&choices, "vlc.exe"), Does::Click);
         choices.usual.video = false;
         assert_eq!(play(&choices, "chrome.exe"), Does::Click);
+    }
+
+    #[test]
+    fn a_held_button_has_its_own_line_everywhere_and_in_a_program() {
+        let (choices, wrong) =
+            read("hold top button = Paste\nin a.exe: hold top button = Copy\nhold l9 = Copy");
+        assert_eq!(wrong, [3]);
+        assert_eq!(choices.usual.brain.layout.held(Button::Top), Does::Paste);
+        assert_eq!(choices.usual.brain.layout.of(Button::Top), Does::Speak);
+        assert_eq!(choices.within("a.exe", false).brain.layout.held(Button::Top), Does::Copy);
+        assert_eq!(Choices::default().usual.brain.layout.held(Button::Top), Does::Nothing);
     }
 
     #[test]

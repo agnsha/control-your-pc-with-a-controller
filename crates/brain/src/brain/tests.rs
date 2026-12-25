@@ -1039,3 +1039,46 @@ fn the_wheel_does_what_was_put_on_it() {
     });
     assert_eq!(pc.brain.mode(), Mode::Carrying);
 }
+
+/// The top button talks, and pastes when held; the bottom one clicks, and
+/// opens the start menu when held.
+fn two_jobs() -> Pc {
+    let mut pc = Pc::with(SONY);
+    let mut wishes = everything();
+    wishes.layout.set_held(Button::Top, Does::Paste);
+    wishes.layout.set_held(Button::Bottom, Does::Enter);
+    wishes.layout.set_held(Button::Share, Does::Copy);
+    wishes.layout.set_held(Button::Right, Does::Click);
+    pc.brain.set_preferences(wishes);
+    pc
+}
+
+#[test]
+fn a_short_press_acts_when_let_go_and_a_hold_does_the_second_job() {
+    let mut pc = two_jobs();
+    assert_eq!(pc.pressed(|s| s.down(Button::Bottom).wait_ms(200)), Vec::<String>::new());
+    assert_eq!(pc.pressed(|s| s.up(Button::Bottom).wait_ms(50)), ["MouseLeft"]);
+    assert_eq!(pc.pressed(|s| s.down(Button::Bottom).wait_ms(500)), ["Enter"]);
+    assert_eq!(pc.pressed(|s| s.wait_ms(900).up(Button::Bottom).wait_ms(50)), Vec::<String>::new(), "once");
+    assert_eq!(pc.pressed(|s| s.down(Button::Share).wait_ms(500).up(Button::Share)), ["Ctrl+C"]);
+    // Click as the second job stays down until the button is let go.
+    pc.play(|s| s.down(Button::Right).wait_ms(500));
+    assert!(pc.held.contains(&PcKey::MouseLeft));
+    pc.play(|s| s.up(Button::Right).wait_ms(20));
+    assert!(pc.held.is_empty());
+}
+
+#[test]
+fn a_button_without_a_second_job_still_drags() {
+    let mut pc = two_jobs();
+    pc.play(|s| s.down(Button::Left).wait_ms(20));
+    assert!(pc.held.contains(&PcKey::MouseRight), "down at once");
+}
+
+#[test]
+fn holding_both_small_buttons_still_switches_off() {
+    let mut pc = two_jobs();
+    let keys = pc.pressed(|s| s.down(Button::Share).down(Button::Options).wait_ms(1_200));
+    assert_eq!(keys, Vec::<String>::new());
+    assert!(matches!(pc.brain.mode(), Mode::Off(_)), "{:?}", pc.brain.mode());
+}

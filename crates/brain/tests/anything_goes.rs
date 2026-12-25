@@ -220,6 +220,7 @@ proptest! {
             prop_oneof![9 => reading().prop_map(Ok), 1 => news().prop_map(Err)], 1..150),
         lock_on in any::<bool>(),
         layout in proptest::collection::vec(0..Does::ALL.len(), 9),
+        held in proptest::collection::vec(proptest::option::of(0..Does::ALL.len()), 9),
         slices in proptest::array::uniform8(0..Does::ALL.len()),
         ideas in proptest::array::uniform3(any::<bool>()),
         usual in any::<bool>(),
@@ -237,6 +238,9 @@ proptest! {
         };
         for (button, does) in Layout::BUTTONS.into_iter().zip(layout).filter(|_| !usual) {
             wishes.layout.set(button, Does::ALL[does]);
+        }
+        for (button, does) in Layout::BUTTONS.into_iter().zip(held) {
+            wishes.layout.set_held(button, does.map_or(Does::Nothing, |d| Does::ALL[d]));
         }
         let mut brain = Brain::new(wishes);
         let mut pc = Pc::default();

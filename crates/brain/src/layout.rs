@@ -194,13 +194,17 @@ pub const WHEEL: [Does; 8] = [
 ];
 
 /// What the buttons do that can be changed. The triggers, L1 and the D-pad
-/// always do the same.
+/// always do the same. Each can have a second job for when it is held, which is
+/// `Nothing` for one that has none.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Layout([Does; 9]);
+pub struct Layout {
+    press: [Does; 9],
+    hold: [Does; 9],
+}
 
 impl Default for Layout {
     fn default() -> Self {
-        Self([
+        let press = [
             Does::Click,
             Does::Escape,
             Does::RightClick,
@@ -210,7 +214,8 @@ impl Default for Layout {
             Does::Middle,
             Does::Screenshot,
             Does::StartMenu,
-        ])
+        ];
+        Self { press, hold: [Does::Nothing; 9] }
     }
 }
 
@@ -273,7 +278,18 @@ impl Layout {
 
     /// Every button that can be changed, and what it does.
     pub fn each(&self) -> impl Iterator<Item = (Button, Does)> {
-        Self::BUTTONS.into_iter().zip(self.0)
+        Self::BUTTONS.into_iter().zip(self.press)
+    }
+
+    /// Every button that can be changed, and its job when it is held.
+    pub fn each_held(&self) -> impl Iterator<Item = (Button, Does)> {
+        Self::BUTTONS.into_iter().zip(self.hold)
+    }
+
+    /// What a button does when it is held. `Nothing` for no second job.
+    #[must_use]
+    pub fn held(&self, button: Button) -> Does {
+        self.each_held().find_map(|(b, does)| (b == button).then_some(does)).unwrap_or(Does::Nothing)
     }
 
     /// For a video that fills the screen. The right trigger still clicks.
@@ -290,9 +306,19 @@ impl Layout {
     /// Gives a button something else to do. Ignores one that can't be
     /// changed.
     pub fn set(&mut self, button: Button, does: Does) {
-        if let Some(place) = Self::BUTTONS.iter().position(|b| *b == button).and_then(|i| self.0.get_mut(i)) {
-            *place = does;
-        }
+        put(&mut self.press, button, does);
+    }
+
+    /// Gives a button a second job for when it is held, or takes it away with
+    /// `Nothing`.
+    pub fn set_held(&mut self, button: Button, does: Does) {
+        put(&mut self.hold, button, does);
+    }
+}
+
+fn put(jobs: &mut [Does; 9], button: Button, does: Does) {
+    if let Some(place) = Layout::BUTTONS.iter().position(|b| *b == button).and_then(|i| jobs.get_mut(i)) {
+        *place = does;
     }
 }
 

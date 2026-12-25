@@ -200,6 +200,9 @@ impl Storm {
                     let does = brain::Does::ALL[self.chance.below(brain::Does::ALL.len())];
                     let keyboard = button == Button::Top && self.one_in(2);
                     layout.set(button, if keyboard { brain::Does::Keyboard } else { does });
+                    if self.one_in(2) {
+                        layout.set_held(button, brain::Does::ALL[self.chance.below(brain::Does::ALL.len())]);
+                    }
                 }
                 let brain = brain::Preferences {
                     layout,

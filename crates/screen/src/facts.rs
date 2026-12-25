@@ -137,6 +137,8 @@ pub struct Facts {
     pub why_off: Option<&'static str>,
     /// What the buttons do, for the program chosen below.
     pub layout: Vec<(Button, Does)>,
+    /// What they do when held. `Nothing` for no second job.
+    pub holds: Vec<(Button, Does)>,
     /// The slices of the quick wheel, clockwise from the top.
     pub wheel: [Does; 8],
     /// Programs to choose from.
@@ -186,6 +188,8 @@ pub enum Want {
     Slide(Slide, f32, bool),
     /// Gives a button something to do.
     Button(Button, Does),
+    /// Gives a button a second job for when it is held, or `Nothing`.
+    Hold(Button, Does),
     /// Puts something on the quick wheel.
     Wheel(usize, Does),
     /// The usual quick wheel.

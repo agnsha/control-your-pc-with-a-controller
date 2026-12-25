@@ -71,7 +71,7 @@ fn programs(choices: &Choices, around: &Around) -> Vec<String> {
 fn uses(choices: &Choices, does: Does) -> bool {
     let brain = &choices.usual.brain;
     let on_wheel = brain.wheel && brain.slices.contains(&does);
-    on_wheel || brain.layout.each().any(|(_, d)| d == does)
+    on_wheel || brain.layout.each().chain(brain.layout.each_held()).any(|(_, d)| d == does)
 }
 
 fn switches(choices: &Choices, around: &Around) -> Vec<Switch> {
@@ -139,6 +139,7 @@ pub fn facts(choices: &Choices, now: Option<&Show>, around: &Around) -> Facts {
             | Mode::Carrying => None,
         },
         layout: choices.within(whose, false).brain.layout.each().collect(),
+        holds: choices.within(whose, false).brain.layout.each_held().collect(),
         wheel: choices.usual.brain.slices,
         programs: programs.iter().map(|name| pretty(name)).collect(),
         program,
@@ -171,6 +172,7 @@ pub fn apply(want: Want, choices: &mut Choices, around: &mut Around) -> Option<W
             return Some(Wanted::Choices(done));
         }
         Want::Button(button, does) => choices.set_button(around.chosen.as_deref(), button, does),
+        Want::Hold(button, does) => choices.set_hold(around.chosen.as_deref(), button, does),
         Want::Wheel(slice, does) => choices.set_slice(slice, does),
         Want::UsualWheel => choices.usual.brain.slices = WHEEL,
         Want::Program(which) => {
@@ -189,6 +191,14 @@ pub fn apply(want: Want, choices: &mut Choices, around: &mut Around) -> Option<W
             };
             for (button, does) in layout.each() {
                 choices.set_button(around.chosen.as_deref(), button, does);
+            }
+            // "As usual" also takes away, or gives back, the second jobs.
+            if kind == ReadyMade::Usual {
+                let usual =
+                    if around.chosen.is_some() { choices.usual.brain.layout } else { Layout::default() };
+                for (button, does) in usual.each_held() {
+                    choices.set_hold(around.chosen.as_deref(), button, does);
+                }
             }
         }
         Want::Look(look) => choices.usual.look = look,
@@ -225,6 +235,9 @@ fn flip(switch: Switch, on: bool, choices: &mut Choices) {
         for (button, usual) in Layout::default().each() {
             if choices.usual.brain.layout.of(button) == does {
                 choices.set_button(None, button, usual);
+            }
+            if choices.usual.brain.layout.held(button) == does {
+                choices.set_hold(None, button, Does::Nothing);
             }
         }
     };
