@@ -65,6 +65,8 @@ pub enum Sheet {
     Paste,
     /// Really forget what was learned?
     Forget,
+    /// Who types what is said.
+    Speak,
 }
 
 /// The state of the window, and how it is drawn.

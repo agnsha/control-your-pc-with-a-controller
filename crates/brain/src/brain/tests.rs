@@ -1097,3 +1097,20 @@ fn a_real_click_teaches_the_habits_and_nothing_about_the_hand() {
     assert!(!brain.habits().is_empty());
     assert!(brain.habits().days().is_empty(), "no score for it");
 }
+
+#[test]
+fn with_the_apps_own_engine_windows_is_not_called() {
+    let mut pc = Pc::with(SONY);
+    pc.brain.set_preferences(Preferences { own_voice: true, ..everything() });
+    let keys = pc.pressed(|s| s.tap(Button::Top).tap(Button::Top).tap(Button::Top).tap(Button::Right));
+    assert_eq!(keys, Vec::<String>::new(), "no Windows+H, not even when closing");
+    assert_eq!(pc.brain.mode(), Mode::Moving);
+    // Writing it down can take longer than speaking may sit unused.
+    pc.play(|s| s.tap(Button::Top).tap(Button::Top));
+    for _ in 0..3 {
+        pc.play(|s| s.wait_ms(8_000)).tell(News::StillWriting);
+    }
+    assert_eq!(pc.brain.mode(), Mode::Writing { listening: false });
+    pc.play(|s| s.wait_ms(12_000));
+    assert_eq!(pc.brain.mode(), Mode::Moving);
+}

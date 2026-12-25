@@ -25,6 +25,7 @@ guard = { path = "crates/guard" }
 desktop = { path = "crates/desktop" }
 targets = { path = "crates/targets" }
 pretend = { path = "crates/pretend" }
+hears = { path = "crates/hears" }
 
 # Reads every common controller, gyro included (zlib licence). Built into the
 # app, so there is no DLL to lose. Locked, because it still changes between
@@ -45,6 +46,10 @@ ab_glyph = "=0.2.33"
 # Microsoft's own binding to Windows (MIT/Apache-2.0). Only the parts that
 # touch the system use it.
 windows = "=0.62.2"
+
+# Build whisper.cpp (MIT, in crates/hears) into the exe (MIT/Apache-2.0).
+cmake = "=0.1.58"
+cc = "=1.15.0"
 
 # Random button sequences for the brain (MIT/Apache-2.0, tests only).
 proptest = "=1.12.0"

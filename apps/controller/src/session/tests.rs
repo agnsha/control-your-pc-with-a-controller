@@ -635,3 +635,16 @@ fn the_real_mouse_teaches_only_when_asked_to() {
         assert_eq!(rig.session.learned(2_100_000, true).is_some(), learn_mouse);
     }
 }
+
+#[test]
+fn what_was_said_is_typed_only_while_speaking_is_still_open() {
+    let mut settings = Settings::default();
+    settings.brain.own_voice = true;
+    let mut rig = Rig::with_pad_and(settings);
+    rig.tell(Told::Dictated("too early".into()));
+    rig.play(|s| s.tap(Button::Top).tap(Button::Top));
+    rig.tell(Told::Dictated("hello ".into()));
+    rig.play(|s| s.tap(Button::Right));
+    rig.tell(Told::Dictated("too late".into()));
+    assert_eq!(String::from_utf16_lossy(&rig.screen.0.borrow().text), "hello ");
+}

@@ -84,8 +84,10 @@ pub enum News {
     Game(bool),
     /// The PC was locked or sent to sleep, or came back.
     Locked(bool),
-    /// Windows began or stopped typing what it hears.
+    /// Speaking began or stopped being heard.
     Listening(bool),
+    /// What was said is still being written down, so speaking is not over.
+    StillWriting,
     /// The person asked for off, or for on again, from outside the controller.
     OffOrOn,
 }
@@ -122,6 +124,8 @@ pub struct Preferences {
     pub glide: bool,
     /// Shaking the right stick shows where the pointer is.
     pub find: bool,
+    /// The app hears and types itself, in place of Windows voice typing.
+    pub own_voice: bool,
     /// What the buttons do.
     pub layout: Layout,
     /// The person's own shortcuts.
@@ -145,6 +149,7 @@ impl Default for Preferences {
             hop: false,
             glide: false,
             find: false,
+            own_voice: false,
             layout: Layout::default(),
             shortcuts: [Shortcut::Unset; 8],
         }
@@ -383,6 +388,10 @@ impl Brain {
                 }
                 return out;
             }
+            News::StillWriting => {
+                self.used_us = self.before.map_or(0, |b| b.time_us);
+                return out;
+            }
             News::Listening(is) => {
                 if let Mode::Writing { listening } = &mut self.mode {
                     *listening = is;
@@ -534,7 +543,12 @@ impl Brain {
     fn enter(&mut self, mode: Mode, out: &mut Decision) {
         // Windows must not go on typing what is said later. While the PC is
         // locked it does not listen, and can't be told anything.
-        if self.mode == (Mode::Writing { listening: true }) && mode != Mode::Off(OffReason::Locked) {
+        // With the app's own engine there is nothing to tell Windows.
+        let windows_hears = !self.preferences.own_voice;
+        if windows_hears
+            && self.mode == (Mode::Writing { listening: true })
+            && mode != Mode::Off(OffReason::Locked)
+        {
             chord(&[PcKey::Windows], PcKey::H, &mut out.actions);
         }
         out.actions.push(Action::ReleaseAll);
@@ -634,7 +648,7 @@ impl Brain {
         if self.mode == Mode::Quick { self.quick.slice() } else { None }
     }
 
-    /// The same button starts and stops Windows voice typing.
+    /// The same button starts and stops speaking.
     fn speak(&mut self, out: &mut Decision) {
         let listening = matches!(self.mode, Mode::Writing { listening: true });
         if matches!(self.mode, Mode::Writing { .. }) {
@@ -643,7 +657,10 @@ impl Brain {
         } else {
             self.enter(Mode::Writing { listening: true }, out);
         }
-        chord(&[PcKey::Windows], PcKey::H, &mut out.actions);
+        if !self.preferences.own_voice {
+            // Windows voice typing.
+            chord(&[PcKey::Windows], PcKey::H, &mut out.actions);
+        }
     }
 
     fn switch_laser(&mut self, out: &mut Decision) {

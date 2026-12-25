@@ -24,6 +24,7 @@ words.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 desktop.workspace = true
+hears.workspace = true
 
 [dev-dependencies]
 pretend.workspace = true

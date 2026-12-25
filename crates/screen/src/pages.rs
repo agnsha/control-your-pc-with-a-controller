@@ -468,7 +468,7 @@ pub(crate) fn extras(w: &mut Window, facts: &Facts) {
 pub(crate) fn settings(w: &mut Window, facts: &Facts) {
     let on = |s: Switch| facts.switches.contains(&s);
     let mut wants = Vec::new();
-    let (mut guide, mut forget) = (false, false);
+    let (mut guide, mut forget, mut speaking) = (false, false, false);
     w.ui.enters("settings", 0, |ui| title(ui, "Settings", facts.version));
     w.ui.enters("settings", 1, |ui| {
         let theme = ui.t;
@@ -510,34 +510,28 @@ pub(crate) fn settings(w: &mut Window, facts: &Facts) {
     w.ui.enters("settings", 3, |ui| {
         let area = Area::new(LEFT, 362.0, RIGHT, 662.0);
         ui.card(area);
-        let speech = facts.speech_needs.map(|way| ("Open", Some(way)));
-        type Row<'a> = (&'a str, &'a str, &'a str, Option<(&'a str, Option<WayOut>)>);
+        type Row<'a> = (&'a str, &'a str, &'a str, Option<&'a str>);
         let rows: [Row<'_>; 5] = [
-            ("mic", "Speak to type", &facts.speech, speech),
+            ("mic", "Speak to type", &facts.speech, Some("Change")),
             (
                 "rotate-ccw",
                 "Pointer moves by itself",
                 "Put the controller on a table and let the app measure it.",
-                Some(("Measure", None)),
+                Some("Measure"),
             ),
             (
                 "graduation-cap",
                 "Show me around",
                 "The guide from the first start, on your own controller.",
-                Some(("Start", None)),
+                Some("Start"),
             ),
             (
                 "brain",
                 "What it learned about you",
                 "Only numbers, and only on this PC.",
-                (facts.learned.known > 0.0).then_some(("Forget", None)),
+                (facts.learned.known > 0.0).then_some("Forget"),
             ),
-            (
-                "folder-open",
-                "Settings file",
-                "Everything here as plain text, and more.",
-                Some(("Open", None)),
-            ),
+            ("folder-open", "Settings file", "Everything here as plain text, and more.", Some("Open")),
         ];
         for (i, (icon, name, says, action)) in rows.into_iter().enumerate() {
             let top = 362.0 + i as f32 * 60.0;
@@ -548,12 +542,12 @@ pub(crate) fn settings(w: &mut Window, facts: &Facts) {
             ui.c.icon(icon, at(LEFT + 30.0, top + 30.0), 19.0, theme.soft);
             ui.c.text(name, at(LEFT + 58.0, top + 27.0), t::NAME, Align::Left, theme.text);
             ui.c.short(says, at(LEFT + 58.0, top + 46.0), t::SMALL, 540.0, Align::Left, theme.soft);
-            let Some((says, way)) = action else { continue };
+            let Some(says) = action else { continue };
             let wide = ui.button_wide(false, says);
             let place = Area::new(RIGHT - 18.0 - wide, top + 13.0, RIGHT - 18.0, top + 47.0);
             if ui.button(id("settings do", i), place, None, says, Kind::Plain) {
                 match i {
-                    0 => wants.extend(way.map(Want::WayOut)),
+                    0 => speaking = true,
                     1 => wants.push(Want::HoldStill),
                     2 => guide = true,
                     3 => forget = true,
@@ -569,5 +563,8 @@ pub(crate) fn settings(w: &mut Window, facts: &Facts) {
     }
     if forget {
         w.open_sheet(Sheet::Forget);
+    }
+    if speaking {
+        w.open_sheet(Sheet::Speak);
     }
 }

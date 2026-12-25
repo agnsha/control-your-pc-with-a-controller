@@ -1,5 +1,6 @@
 //! The desktop thread: shows what floats, watches the PC, answers the icon.
 
+use super::own_voice::OwnVoice;
 use super::panel::OwnPanel;
 use super::shelf::Shelf;
 use super::speaking::{ASK_EVERY, Checker, Speaking, trouble};
@@ -50,7 +51,10 @@ pub fn run(words: &[OsString]) -> Result<(), Box<dyn Error>> {
         log.add(&format!("started, version {}", env!("CARGO_PKG_VERSION")));
     }
     let (choices, wrong_settings) = files.new_settings().unwrap_or_default();
-    let settings = choices.usual;
+    let own_voice = OwnVoice::new();
+    let mut settings = choices.usual;
+    // Without the model Windows still does the typing.
+    settings.brain.own_voice &= own_voice.is_there();
     let recording = recording_to_play(words)?;
 
     let mut icons = Floating::new()?;
@@ -146,6 +150,7 @@ pub fn run(words: &[OsString]) -> Result<(), Box<dyn Error>> {
         missing: None,
         checker: Checker::start()?,
         speaking: Speaking::default(),
+        own_voice,
         listens: None,
         said_where: false,
         shows: with_window,
@@ -256,6 +261,7 @@ struct App {
     missing: Option<Missing>,
     checker: Checker,
     speaking: Speaking,
+    own_voice: OwnVoice,
     /// What the session thinks about listening. `None` when nobody speaks.
     listens: Option<bool>,
     /// The person knows where the app is when its window is closed.
@@ -276,7 +282,8 @@ impl App {
     ) -> Result<(), Box<dyn Error>> {
         loop {
             let moves = self.shelf.is_moving() || self.panel.is_moving();
-            let mut patience = match (moves, self.speaking.is_running()) {
+            let waits = self.speaking.is_running() || self.own_voice.is_busy();
+            let mut patience = match (moves, waits) {
                 (true, _) => Duration::ZERO,
                 (false, true) => ASK_EVERY,
                 (false, false) => LOOK_EVERY,
@@ -305,6 +312,9 @@ impl App {
                     self.tell(Told::Say(signs::STILL_LISTENS.into(), Mood::Warning));
                 }
             }
+            if self.own_voice.is_busy() {
+                self.hear();
+            }
             if self.looked.elapsed() >= LOOK_EVERY {
                 self.look_around(learned);
             }
@@ -314,7 +324,10 @@ impl App {
             }
             self.drawn = Instant::now();
             let calm = self.around.calm || self.choices.usual.calm;
-            self.shelf.draw(calm, &self.speaking, self.missing, &self.choices);
+            let (here, own, windows, missing) =
+                (self.in_use.brain.own_voice, &self.own_voice, &self.speaking, self.missing);
+            let says = |button| if here { own.says(button) } else { windows.says(missing, button) };
+            self.shelf.draw(calm, &says, &self.choices);
             self.draw_panel(desktop);
             desktop.hear_mouse(self.choices.usual.learn_mouse);
             if self.fresh {
@@ -367,7 +380,9 @@ impl App {
             for all in
                 [Missing::NewerWindows, Missing::Microphone, Missing::Permission, Missing::OnlineSpeech]
             {
-                self.trouble(trouble(all), missing == Some(all));
+                // Only Windows' own typing needs these.
+                let needed = !self.in_use.brain.own_voice;
+                self.trouble(trouble(all), needed && missing == Some(all));
             }
         }
         self.tell_about_speech();
@@ -500,7 +515,8 @@ impl App {
     /// Tells the session what counts now, in this program.
     fn use_choices(&mut self) -> bool {
         let video = self.front.fills_screen && desktop::is_video(&self.front.program);
-        let settings = self.choices.within(&self.front.program, video);
+        let mut settings = self.choices.within(&self.front.program, video);
+        settings.brain.own_voice &= self.own_voice.is_there();
         if settings == self.in_use {
             return true;
         }
@@ -584,6 +600,14 @@ impl App {
                 self.tell(Told::HoldStill);
             }
             Some(Wanted::WayOut(way)) => self.go_out(way),
+            Some(Wanted::Download(true)) => {
+                self.own_voice.download();
+                self.tell_about_speech();
+            }
+            Some(Wanted::Download(false)) => {
+                self.own_voice.stop_download();
+                self.tell_about_speech();
+            }
         }
     }
 
@@ -611,7 +635,18 @@ impl App {
     fn tell_about_speech(&mut self) {
         let names = self.shelf.last().map(|s| s.names);
         let button = speak_button(&self.choices).map(|b| button_name(names, b));
-        self.around.speech = match (self.missing, button) {
+        self.around.voice_model = self.own_voice.model();
+        let here = self.in_use.brain.own_voice;
+        if let Some(about) = self.own_voice.about_model() {
+            self.around.speech = (about, None);
+            return;
+        }
+        if self.choices.usual.brain.own_voice && !here {
+            let text = "The voice model is not on this PC yet. Until then Windows listens.";
+            self.around.speech = (text.to_owned(), None);
+            return;
+        }
+        self.around.speech = match (self.missing.filter(|_| !here), button) {
             (Some(missing), _) => {
                 let what = trouble(missing);
                 (what.in_words(), what.notice().way_out.map(|(_, way)| way))
@@ -624,14 +659,36 @@ impl App {
     /// Watches whether Windows listens, from when the person asks for it.
     fn follow_speaking(&mut self, mode: Mode) {
         let wants = if let Mode::Writing { listening } = mode { Some(listening) } else { None };
+        let here = self.in_use.brain.own_voice;
+        self.own_voice.follow(wants.filter(|_| here), self.front.window);
         if wants == self.listens {
             return;
         }
         self.listens = wants;
-        if wants == Some(true) {
+        if wants == Some(true) && !here {
             self.checker.ask();
         }
-        self.speaking.want(wants == Some(true), desktop::who_listens());
+        self.speaking.want(wants == Some(true) && !here, desktop::who_listens());
+    }
+
+    /// Takes what the app's own voice typing has to tell.
+    fn hear(&mut self) {
+        // Words must not land in a window that has just come to the front.
+        self.look_at_front();
+        let (tell, arrived) = self.own_voice.look(self.front.window);
+        for told in tell {
+            self.tell(told);
+        }
+        if arrived {
+            self.choices.usual.brain.own_voice = true;
+            self.use_choices();
+            self.keep_choices();
+            self.tell(Told::Say(
+                "Speak to type now works on this PC, without the internet.".into(),
+                Mood::Moving,
+            ));
+        }
+        self.tell_about_speech();
     }
 
     /// `None` means that the person wants to quit.

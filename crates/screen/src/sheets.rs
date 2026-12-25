@@ -1,7 +1,7 @@
 //! What opens in front of a page.
 
 use crate::canvas::Align;
-use crate::facts::{Facts, ReadyMade, Want};
+use crate::facts::{Facts, ReadyMade, VoiceModel, Want};
 use crate::motion::id;
 use crate::theme as t;
 use crate::ui::{Kind, Ui};
@@ -20,6 +20,7 @@ pub(crate) const fn size(sheet: Sheet) -> Vec2 {
         Sheet::ReadyMade => at(600.0, 474.0),
         Sheet::Shortcuts => at(600.0, 520.0),
         Sheet::Paste | Sheet::Forget => at(420.0, 214.0),
+        Sheet::Speak => at(480.0, 350.0),
     }
 }
 
@@ -50,6 +51,7 @@ pub(crate) fn draw(w: &mut Window, sheet: Sheet, area: Area, facts: &Facts) -> b
         Sheet::Shortcuts => shortcuts(w, area, facts),
         Sheet::Paste => paste(w, area, facts),
         Sheet::Forget => forget(w, area),
+        Sheet::Speak => speak(w, area, facts),
     }
 }
 
@@ -261,6 +263,44 @@ fn shortcuts(w: &mut Window, area: Area, facts: &Facts) -> bool {
         Align::Left,
         theme.soft,
     );
+    closed
+}
+
+fn speak(w: &mut Window, area: Area, facts: &Facts) -> bool {
+    let closed = head(&mut w.ui, area, "Speak to type", "Who writes down what you say.");
+    let ui = &mut w.ui;
+    let theme = ui.t;
+    let wide = area.size().x - 56.0;
+    let place = Area { min: area.min + at(28.0, 82.0), max: area.min + at(area.size().x - 28.0, 118.0) };
+    let chosen = usize::from(!facts.speak_here);
+    if let Some(picked) = ui.choices(id("speak with", 0), place, &["This PC", "Windows"], chosen) {
+        w.wants.push(Want::SpeakHere(picked == 0));
+    }
+    let about = "This PC needs no internet and no account, after one download of 190 MB from \
+        huggingface.co. Windows sends your voice to Microsoft to write it down.";
+    ui.c.paragraph(about, area.min + at(28.0, 144.0), t::SMALL, wide, Align::Left, theme.soft);
+    let ink = if facts.speech_needs.is_some() { theme.amber } else { theme.text };
+    ui.c.paragraph(&facts.speech, area.min + at(28.0, 244.0), t::BODY, wide, Align::Left, ink);
+    let y = area.max.y - 56.0;
+    let place = Area::new(area.min.x + 28.0, y, area.min.x + 228.0, y + 36.0);
+    match (facts.voice_model, facts.speech_needs) {
+        (VoiceModel::Arriving(_), _) => {
+            if ui.button(id("speak get", 0), place, Some("x"), "Stop the download", Kind::Plain) {
+                w.wants.push(Want::StopDownload);
+            }
+        }
+        (_, Some(way)) => {
+            if ui.button(id("speak get", 0), place, Some("mic"), "Open its settings", Kind::Plain) {
+                w.wants.push(Want::WayOut(way));
+            }
+        }
+        (VoiceModel::Missing, None) => {
+            if ui.button(id("speak get", 0), place, None, "Download (190 MB)", Kind::Main) {
+                w.wants.push(Want::Download);
+            }
+        }
+        (VoiceModel::There, None) => {}
+    }
     closed
 }
 

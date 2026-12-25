@@ -17,9 +17,9 @@ The other tests type and click for real, so only run them if you touched those p
 
 ## Rules that a test or the compiler watches
 
-- Only `reader`, `sender`, `desktop` and `targets` may talk to the system. `crates/model/tests/walls.rs` fails otherwise.
+- Only `reader`, `sender`, `desktop`, `targets` and `hears` may talk to the system. `crates/model/tests/walls.rs` fails otherwise.
 - `brain` gets the time and the controller as plain data. So every decision can be played again.
-- Nothing about the person goes online.
+- Nothing goes online, except the voice model's download when the person clicks for it (`crates/hears/src/get.rs`).
 - No `unwrap`, `expect` or `panic` outside tests. A thing that can fail has an answer: see `docs/errors.md`. A new trouble goes into that table, and a test compares the table with the app.
 - Every number that was tuned is in `crates/model/src/tuning.rs`, with its unit and its reason.
 

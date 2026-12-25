@@ -54,6 +54,7 @@ def main() -> None:
         ("Word list, spelling: SCOWL", ROOT / "crates/words/data/LICENCE-scowl.txt"),
         ("Font: Inter", ROOT / "crates/screen/fonts/OFL.txt"),
         ("Icons: Lucide", ROOT / "crates/screen/src/LICENCE-lucide.txt"),
+        ("Speech to text: whisper.cpp and ggml", ROOT / "crates/hears/whisper.cpp/LICENSE"),
     ]
     print("Word list, how common words are: counted from the Google Books Ngram data,")
     print("English Fiction, version 20200217, by Google, https://books.google.com/ngrams,")

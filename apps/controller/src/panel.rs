@@ -6,7 +6,9 @@ use crate::settings::{Changes, Choices, SPEEDS};
 use crate::troubles::STEAM;
 use brain::{Does, Layout, Mode, OffReason, WHEEL};
 use model::{Button, Link};
-use screen::{ButtonNames, Facts, Learned, Notice, ReadyMade, Shown, Slide, Switch, Want, WayOut};
+use screen::{
+    ButtonNames, Facts, Learned, Notice, ReadyMade, Shown, Slide, Switch, VoiceModel, Want, WayOut,
+};
 
 /// Facts from elsewhere that the window shows.
 #[derive(Clone, Debug, Default)]
@@ -15,6 +17,8 @@ pub struct Around {
     pub auto_start: bool,
     /// About speaking, and what the person can do about it.
     pub speech: (String, Option<WayOut>),
+    /// What the app's own voice typing needs.
+    pub voice_model: VoiceModel,
     /// The program that was in front before this window.
     pub front: String,
     /// The program whose buttons are shown. `None` for all of them.
@@ -52,6 +56,8 @@ pub enum Wanted {
     HoldStill,
     /// Do something about a trouble.
     WayOut(WayOut),
+    /// Fetch the voice model, or stop fetching it.
+    Download(bool),
 }
 
 /// Slices that the switches for single extras use.
@@ -160,6 +166,8 @@ pub fn facts(choices: &Choices, now: Option<&Show>, around: &Around) -> Facts {
         offer: around.offer.as_ref().map(|(_, changes)| (changes.in_words(), changes.differ != [0; 4])),
         speak: speak_button(choices),
         speaking: matches!(mode, Mode::Writing { listening: true }),
+        speak_here: choices.usual.brain.own_voice,
+        voice_model: around.voice_model,
         heard: around.heard,
         look: choices.usual.look,
         dark: around.dark,
@@ -221,6 +229,9 @@ pub fn apply(want: Want, choices: &mut Choices, around: &mut Around) -> Option<W
             let text = around.offer.take().map(|(theirs, _)| theirs.share_text())?;
             (*choices, _) = choices.with_shared(&text);
         }
+        Want::SpeakHere(here) => choices.usual.brain.own_voice = here,
+        Want::Download => return Some(Wanted::Download(true)),
+        Want::StopDownload => return Some(Wanted::Download(false)),
         Want::HoldStill => return Some(Wanted::HoldStill),
         Want::File => return Some(Wanted::WayOut(WayOut::File)),
         Want::WayOut(way) => return Some(Wanted::WayOut(way)),
