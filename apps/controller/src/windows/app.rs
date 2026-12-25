@@ -316,6 +316,7 @@ impl App {
             let calm = self.around.calm || self.choices.usual.calm;
             self.shelf.draw(calm, &self.speaking, self.missing, &self.choices);
             self.draw_panel();
+            desktop.hear_mouse(self.choices.usual.learn_mouse);
             if self.fresh {
                 return Ok(());
             }
@@ -335,6 +336,8 @@ impl App {
                 true
             }
             Happening::OtherWindow => self.look_at_front(),
+            Happening::MouseUsed => self.tell(Told::Mouse(None)),
+            Happening::MouseClicked(x, y) => self.tell(Told::Mouse(Some(Vec2::new(x as f32, y as f32)))),
             Happening::Away(away) => self.tell(Told::News(News::Locked(away))),
             Happening::ScreensChanged => self.tell(Told::ScreensChanged),
             Happening::OffKeys => self.tell(Told::News(News::OffOrOn)),

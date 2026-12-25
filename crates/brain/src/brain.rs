@@ -2,6 +2,7 @@
 
 use crate::habits::Habits;
 use crate::layout::{Does, Layout, WHEEL, Way};
+use crate::lock_on::smallest;
 use crate::moving::{
     Arrows, Asked, Carried, Carrying, Moment, Moving, Pick, Picking, Quick, chord, shortcut,
 };
@@ -310,6 +311,14 @@ impl Brain {
         let day = self.habits.today();
         self.habits = habits;
         self.habits.set_day(day);
+    }
+
+    /// The person clicked with the real mouse. That tells what they click in
+    /// this program, and nothing about their hand on the controller.
+    pub fn mouse_clicked(&mut self, at: Vec2, desk: &Desk<'_>) {
+        if let Some(target) = smallest(desk, at) {
+            self.habits.clicked(desk.program, &target, desk.screen);
+        }
     }
 
     /// The thing the pointer holds on to or is going to, for a moment after

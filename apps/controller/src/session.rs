@@ -135,6 +135,8 @@ pub enum Told {
     Habits(Box<Habits>),
     /// Which day it is, counted since 1970.
     Day(u32),
+    /// The real mouse is in use; with a place when it just clicked there.
+    Mouse(Option<Vec2>),
 }
 
 /// What the session wants from the thread around it.
@@ -319,6 +321,7 @@ impl<O: Outlet> Session<O> {
                 self.knows = None;
             }
             Told::Day(day) => self.brain.set_day(day),
+            Told::Mouse(click) => self.mouse(click),
             Told::Habits(habits) => {
                 self.brain.set_habits(*habits);
                 self.knows = None;
@@ -326,6 +329,30 @@ impl<O: Outlet> Session<O> {
             }
         }
         wishes
+    }
+
+    /// The real mouse, when it is to teach: a look at the screen while it is
+    /// used, and at a click a note of what was under it.
+    fn mouse(&mut self, click: Option<Vec2>) {
+        let off =
+            matches!(self.brain.mode(), Mode::Off(OffReason::Person | OffReason::Game | OffReason::Locked));
+        if !self.settings.learn_mouse || off {
+            return;
+        }
+        let Some(at) = click else {
+            self.find_screen();
+            self.board.ask(self.place.all);
+            return;
+        };
+        // The app's own click, with the controller, was counted already.
+        if self.sender.held().contains(&PcKey::MouseLeft) {
+            return;
+        }
+        let targets = self.board.targets();
+        let desk = Desk { pointer: at, screen: self.place.all, targets: &targets, program: self.program };
+        self.brain.mouse_clicked(at, &desk);
+        self.learned_us.get_or_insert(self.now_us);
+        self.knows = None;
     }
 
     /// What was learned since the last time, now and then or `at_once`.

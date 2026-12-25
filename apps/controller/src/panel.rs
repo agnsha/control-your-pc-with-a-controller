@@ -88,6 +88,7 @@ fn switches(choices: &Choices, around: &Around) -> Vec<Switch> {
         (Switch::FindPointer, brain.find),
         (Switch::Laser, uses(choices, Does::Laser)),
         (Switch::Carry, uses(choices, Does::Carry)),
+        (Switch::LearnMouse, all.learn_mouse),
         (Switch::SleepLight, all.sleep_light),
         (Switch::Light, all.light),
         (Switch::Rumble, all.rumble),
@@ -259,6 +260,7 @@ fn flip(switch: Switch, on: bool, choices: &mut Choices) {
         Switch::Hop => &mut all.brain.hop,
         Switch::GlideScroll => &mut all.brain.glide,
         Switch::FindPointer => &mut all.brain.find,
+        Switch::LearnMouse => &mut all.learn_mouse,
         Switch::SleepLight => &mut all.sleep_light,
         Switch::Light => &mut all.light,
         Switch::Rumble => &mut all.rumble,
@@ -333,7 +335,7 @@ pub fn speak_button(choices: &Choices) -> Option<Button> {
 mod tests {
     use super::*;
 
-    const SWITCHES: [Switch; 16] = [
+    const SWITCHES: [Switch; 17] = [
         Switch::LockOn,
         Switch::Frame,
         Switch::Swipes,
@@ -345,6 +347,7 @@ mod tests {
         Switch::FindPointer,
         Switch::Laser,
         Switch::Carry,
+        Switch::LearnMouse,
         Switch::SleepLight,
         Switch::Light,
         Switch::Rumble,

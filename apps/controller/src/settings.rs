@@ -23,6 +23,8 @@ pub struct Settings {
     pub frame: bool,
     /// Other buttons while a video fills the screen.
     pub video: bool,
+    /// Clicks of the real mouse teach what the person clicks.
+    pub learn_mouse: bool,
     /// The light on the controller has the colour of the mode.
     pub light: bool,
     /// The light goes out while the controller lies still.
@@ -46,6 +48,7 @@ impl Default for Settings {
             leave_games_alone: true,
             frame: true,
             video: false,
+            learn_mouse: false,
             light: true,
             sleep_light: false,
             look: Look::Auto,
@@ -324,6 +327,7 @@ impl Choices {
             format!("quick wheel = {}", on(brain.wheel)),
             format!("touchpad gestures = {}", on(brain.gestures)),
             format!("video controls = {}", on(all.video)),
+            format!("learn from the mouse = {}", on(all.learn_mouse)),
             format!("light sleeps = {}", on(all.sleep_light)),
             format!("light shows the mode = {}", on(all.light)),
             String::new(),
@@ -462,6 +466,7 @@ impl Settings {
             "quick wheel" => self.brain.wheel = switch(value)?,
             "touchpad gestures" => self.brain.gestures = switch(value)?,
             "video controls" => self.video = switch(value)?,
+            "learn from the mouse" => self.learn_mouse = switch(value)?,
             "light shows the mode" => self.light = switch(value)?,
             "light sleeps" => self.sleep_light = switch(value)?,
             "arrows hop between buttons" => self.brain.hop = switch(value)?,
@@ -552,6 +557,7 @@ mod tests {
             leave_games_alone: false,
             frame: false,
             video: true,
+            learn_mouse: true,
             light: false,
             sleep_light: true,
             look: Look::Dark,

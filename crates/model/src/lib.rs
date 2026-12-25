@@ -9,6 +9,9 @@ mod target;
 pub mod tuning;
 mod vector;
 
+/// Marks what this app sends, so it can tell its own strokes from others.
+pub const FROM_THIS_APP: usize = 0x5041_4431;
+
 pub use action::{Action, Feel, PcKey};
 pub use edit::TextEdit;
 pub use pad::{

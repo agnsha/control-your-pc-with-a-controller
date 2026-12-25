@@ -543,6 +543,10 @@ pub mod guarding {
 
 /// Looking for things to point at.
 pub mod looking {
+    /// While the real mouse teaches, it asks for a look no more often than
+    /// this.
+    pub const MOUSE_LOOK_EVERY_US: u64 = 700_000;
+
     /// Microseconds after a click, or another window coming to the front,
     /// before looking again. Menus and pages need a moment to appear.
     pub const AFTER_CHANGE_US: u64 = 120_000;

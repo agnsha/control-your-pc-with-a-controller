@@ -336,7 +336,7 @@ struct Extra {
     says: &'static str,
 }
 
-const EXTRAS: [Extra; 12] = [
+const EXTRAS: [Extra; 13] = [
     Extra {
         switch: Switch::Hop,
         icon: "move-diagonal-2",
@@ -398,6 +398,12 @@ const EXTRAS: [Extra; 12] = [
         says: "The light goes out when you put the controller down.",
     },
     Extra {
+        switch: Switch::LearnMouse,
+        icon: "mouse",
+        name: "Learn from the mouse",
+        says: "Real clicks teach what you click. Only numbers are kept.",
+    },
+    Extra {
         switch: Switch::Rumble,
         icon: "vibrate",
         name: "Ticks",
@@ -420,8 +426,8 @@ pub(crate) fn extras(w: &mut Window, facts: &Facts) {
     let mut edit = false;
     for (i, extra) in EXTRAS.iter().enumerate() {
         let (column, row) = (i % 3, i / 3);
-        let min = at(LEFT + column as f32 * (wide + 12.0), 96.0 + row as f32 * 146.0);
-        let area = Area { min, max: min + at(wide, 134.0) };
+        let min = at(LEFT + column as f32 * (wide + 12.0), 94.0 + row as f32 * 120.0);
+        let area = Area { min, max: min + at(wide, 112.0) };
         let on = facts.switches.contains(&extra.switch);
         let mut clicked = false;
         w.ui.enters("extras", 1 + row, |ui| {
@@ -431,15 +437,15 @@ pub(crate) fn extras(w: &mut Window, facts: &Facts) {
             let lit = ui.m.fade(id("extra on", i), on);
             ui.card(area);
             ui.c.fill(area, 16.0, theme.text.fade(touch.over * 0.03));
-            let badge = Area { min: min + at(16.0, 16.0), max: min + at(48.0, 48.0) };
+            let badge = Area { min: min + at(14.0, 12.0), max: min + at(44.0, 42.0) };
             ui.c.fill(badge, 9.0, theme.raised.mix(theme.accent, lit));
             ui.c.icon(extra.icon, badge.middle(), 18.0, theme.soft.mix(theme.on_accent, lit));
-            ui.switch_only(id("extra", i), touch, at(area.max.x - 60.0, min.y + 19.0), on);
-            ui.c.text(extra.name, min + at(16.0, 72.0), t::STRONG, Align::Left, theme.text);
+            ui.switch_only(id("extra", i), touch, at(area.max.x - 60.0, min.y + 14.0), on);
+            ui.c.text(extra.name, min + at(14.0, 62.0), t::STRONG, Align::Left, theme.text);
             let says = extra.says.replace("{L1}", l1);
-            ui.c.paragraph(&says, min + at(16.0, 93.0), t::SMALL, wide - 30.0, Align::Left, theme.soft);
+            ui.c.paragraph(&says, min + at(14.0, 81.0), t::SMALL, wide - 26.0, Align::Left, theme.soft);
             if extra.switch == Switch::Wheel && on {
-                let place = Area::new(area.max.x - 132.0, min.y + 16.0, area.max.x - 68.0, min.y + 48.0);
+                let place = Area::new(area.max.x - 132.0, min.y + 11.0, area.max.x - 68.0, min.y + 43.0);
                 edit |= ui.button(id("wheel edit", 0), place, None, "Edit", Kind::Plain);
             }
         });

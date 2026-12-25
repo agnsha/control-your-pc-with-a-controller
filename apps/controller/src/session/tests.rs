@@ -622,3 +622,16 @@ fn the_dot_follows_the_pointer_while_it_is_on() {
     let show = desk.show();
     assert!(show.laser && show.pointer.is_some());
 }
+
+#[test]
+fn the_real_mouse_teaches_only_when_asked_to() {
+    for learn_mouse in [false, true] {
+        let mut rig = Rig::new(Settings { learn_mouse, ..Settings::default() });
+        rig.play(|s| s.wait_ms(1_500));
+        rig.session.take(Told::Mouse(None), 2_000_000);
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        // The one button of the pretend screen.
+        rig.session.take(Told::Mouse(Some(BUTTON.middle())), 2_100_000);
+        assert_eq!(rig.session.learned(2_100_000, true).is_some(), learn_mouse);
+    }
+}

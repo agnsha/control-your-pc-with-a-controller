@@ -191,6 +191,7 @@ fn every_switch_can_be_reached_and_goes_both_ways() {
         Switch::FindPointer,
         Switch::Laser,
         Switch::Carry,
+        Switch::LearnMouse,
         Switch::SleepLight,
         Switch::Light,
         Switch::Rumble,

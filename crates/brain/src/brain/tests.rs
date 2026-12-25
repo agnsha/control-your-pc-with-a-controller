@@ -1085,3 +1085,15 @@ fn holding_both_small_buttons_still_switches_off() {
     assert_eq!(keys, Vec::<String>::new());
     assert!(matches!(pc.brain.mode(), Mode::Off(_)), "{:?}", pc.brain.mode());
 }
+
+#[test]
+fn a_real_click_teaches_the_habits_and_nothing_about_the_hand() {
+    let mut brain = Brain::new(Preferences::default());
+    let targets = [Target::new(Area::new(100.0, 100.0, 160.0, 130.0), TargetKind::Click)];
+    let desk = Desk { pointer: Vec2::ZERO, screen: SCREEN, targets: &targets, program: 5 };
+    brain.mouse_clicked(Vec2::new(900.0, 900.0), &desk);
+    assert!(brain.habits().is_empty(), "nothing is there");
+    brain.mouse_clicked(Vec2::new(120.0, 110.0), &desk);
+    assert!(!brain.habits().is_empty());
+    assert!(brain.habits().days().is_empty(), "no score for it");
+}

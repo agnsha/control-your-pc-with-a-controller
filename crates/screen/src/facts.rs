@@ -20,6 +20,7 @@ pub enum Switch {
     FindPointer,
     Laser,
     Carry,
+    LearnMouse,
     SleepLight,
     Light,
     Rumble,
