@@ -269,6 +269,52 @@ mod tests {
     }
 
     #[test]
+    fn light_and_hard_pushes_are_learned_apart_and_so_is_each_way() {
+        let ways = [RIGHT, Vec2::new(0.0, 1.0), Vec2::new(-1.0, 0.0), Vec2::new(0.0, -1.0)];
+        for (nth, toward) in ways.into_iter().enumerate() {
+            let mut habits = Habits::default();
+            for i in 0..400 {
+                // Light pushes fall short, hard ones go too far, and all lean
+                // to one side.
+                let (share, times) = if i % 2 == 0 { (0.2, 1.3) } else { (0.8, 0.77) };
+                let start = Start { from: Vec2::new(500.0, 400.0), toward, wanted: 200.0, share };
+                habits.learn(start, start.from + turned(toward, 0.1) * (200.0 * times), 1.0);
+            }
+            assert!((habits.stretch(0.2) - 1.3).abs() < 0.08, "{}", habits.stretch(0.2));
+            assert!((habits.stretch(0.8) - 0.77).abs() < 0.08, "{}", habits.stretch(0.8));
+            for (other, way) in ways.into_iter().enumerate() {
+                let turn = turn_between(way, habits.straighten(way));
+                let wanted = if other == nth { 0.1 } else { 0.0 };
+                assert!((turn - wanted).abs() < 0.01, "{nth} {other}: {turn}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_mistaken_flick_moves_the_limit_half_way_above_it() {
+        let mut habits = Habits::default();
+        let needs = habits.swipe_speed();
+        let speed = needs * 1.3;
+        habits.not_a_swipe(speed);
+        let expected = (needs * speed * 1.03).sqrt();
+        assert!((habits.swipe_speed() / expected - 1.0).abs() < 0.001, "{}", habits.swipe_speed());
+        habits.not_a_swipe(needs * 0.5);
+        assert!((habits.swipe_speed() / expected - 1.0).abs() < 0.001, "never easier");
+    }
+
+    #[test]
+    fn several_programs_are_kept_apart_and_none_is_forgotten_early() {
+        let mut habits = Habits::default();
+        for program in 1..=5 {
+            habits.clicked(program, 10);
+            habits.clicked(program, 10);
+        }
+        assert_eq!(habits.programs.len(), 5);
+        assert!(habits.programs.values().all(|known| known.next.is_empty() && known.often.len() == 1));
+        assert!(habits.likes(1, 10) > 0.0);
+    }
+
+    #[test]
     fn a_click_somewhere_else_teaches_nothing() {
         let mut habits = Habits::default();
         let start = Start { from: Vec2::ZERO, toward: RIGHT, wanted: 200.0, share: 0.5 };

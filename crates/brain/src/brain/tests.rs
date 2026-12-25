@@ -775,6 +775,29 @@ fn two_fingers_scroll_zoom_and_go_back_and_forward() {
 }
 
 #[test]
+fn fingers_that_tremble_or_lean_do_not_make_another_gesture() {
+    let at = |x: f32, y: f32| Vec2::new(x, y);
+    // Resting: a little closer together, and nothing happens.
+    let mut pc = Pc::with(SONY);
+    fingers(&mut pc, [at(0.4, 0.5), at(0.6, 0.5)], [at(0.412, 0.5), at(0.588, 0.5)], 300);
+    assert!(pc.log.is_empty() && pc.wheel == Vec2::ZERO, "{:?} {:?}", pc.log, pc.wheel);
+    // Scrolling while the fingers also drift apart stays scrolling.
+    let mut straight = Pc::with(SONY);
+    fingers(&mut straight, [at(0.4, 0.9), at(0.6, 0.9)], [at(0.4, 0.3), at(0.6, 0.3)], 400);
+    let mut leaning = Pc::with(SONY);
+    fingers(&mut leaning, [at(0.4, 0.9), at(0.6, 0.9)], [at(0.35, 0.3), at(0.65, 0.3)], 400);
+    assert!(leaning.wheel.y > 0.0 && (leaning.wheel.y / straight.wheel.y - 1.0).abs() < 0.1);
+    // One above the other: the pad is half as high as it is wide.
+    let mut pc = Pc::with(SONY);
+    fingers(&mut pc, [at(0.5, 0.4), at(0.5, 0.6)], [at(0.5, 0.1), at(0.5, 0.9)], 300);
+    assert!((-6.0..=-5.0).contains(&pc.wheel.y), "{:?}", pc.wheel);
+    // A quick stroke that is as much down as sideways is no swipe.
+    let mut pc = Pc::with(SONY);
+    fingers(&mut pc, [at(0.3, 0.1), at(0.5, 0.1)], [at(0.6, 0.7), at(0.8, 0.7)], 150);
+    assert!(pc.log.is_empty() && pc.wheel.y != 0.0, "{:?}", pc.log);
+}
+
+#[test]
 fn the_layout_for_videos_leaves_the_trigger_and_other_buttons_alone() {
     let mut pc = Pc::with(SONY);
     let layout = Layout::default().for_video();
@@ -784,4 +807,48 @@ fn the_layout_for_videos_leaves_the_trigger_and_other_buttons_alone() {
         s.pull_right().release_right()
     });
     assert_eq!(keys, ["PlayPause", "F", "Right", "Escape", "MouseLeft"]);
+}
+
+#[test]
+fn options_as_a_mouse_button_clicks_when_let_go_and_not_with_share() {
+    let mut pc = Pc::with(SONY);
+    let mut layout = Layout::default();
+    layout.set(Button::Options, crate::Does::Click);
+    pc.brain.set_preferences(Preferences { layout, ..Preferences::default() });
+    pc.play(|s| s.down(Button::Options));
+    assert!(pc.held.is_empty(), "it can still become the pair that switches off");
+    assert_eq!(pc.pressed(|s| s.up(Button::Options)), ["MouseLeft"]);
+    assert!(pc.held.is_empty());
+    let keys =
+        pc.pressed(|s| s.down(Button::Share).down(Button::Options).up(Button::Share).up(Button::Options));
+    assert!(keys.is_empty(), "{keys:?}");
+}
+
+#[test]
+fn pressing_the_right_stick_fetches_the_pointer_and_nothing_else_moves_it() {
+    let mut pc = Pc::with(SONY);
+    pc.pointer = Vec2::new(12.0, 900.0);
+    pc.play(|s| s.tap(Button::Bottom).tap(Button::Right).tap(Button::Options).tap(Button::Top));
+    assert_eq!(pc.pointer, Vec2::new(12.0, 900.0));
+    let mut pc = Pc::with(SONY);
+    pc.pointer = Vec2::new(12.0, 900.0);
+    pc.play(|s| s.tap(Button::RightStick));
+    assert_eq!(pc.pointer, SCREEN.middle());
+}
+
+#[test]
+fn sliding_along_the_touchpad_turns_the_volume_as_far_as_the_finger_goes() {
+    let mut pc = Pc::with(SONY);
+    pc.play(|s| s.down(Button::L1));
+    for (from, to, wanted) in [(0.2, 0.7, "VolumeUp"), (0.7, 0.2, "VolumeDown")] {
+        pc.log.clear();
+        pc.play(|s| {
+            for i in 0..=60 {
+                s.fingers(Some(Vec2::new(from + (to - from) * i as f32 / 60.0, 0.5)), None);
+            }
+            s.fingers(None, None)
+        });
+        assert!((7..=9).contains(&pc.log.len()), "{:?}", pc.log);
+        assert!(pc.log.iter().all(|key| key == wanted), "{:?}", pc.log);
+    }
 }

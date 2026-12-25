@@ -122,3 +122,48 @@ pub(crate) fn landing(target: &Target, from: Vec2) -> Vec2 {
     let x = from.x.max(target.area.min.x + margin).min(target.area.max.x - margin);
     Vec2::new(x, middle.y)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use model::Area;
+
+    const SCREEN: Area = Area::new(0.0, 0.0, 1920.0, 1080.0);
+
+    fn at(x: f32, y: f32) -> Target {
+        Target {
+            mark: x.to_bits().into(),
+            ..Target::new(Area::new(x - 40.0, y - 15.0, x + 40.0, y + 15.0), TargetKind::Click)
+        }
+    }
+
+    #[test]
+    fn a_thing_that_was_just_left_is_chosen_last_among_equals() {
+        let targets = [at(500.0, 470.0), at(501.0, 530.0)];
+        let desk = Desk { pointer: Vec2::new(300.0, 500.0), screen: SCREEN, targets: &targets, program: 0 };
+        let flick = Flick { from: desk.pointer, toward: Vec2::new(1.0, 0.0), reach: 200.0 };
+        for (left, wanted) in [(0, 1), (1, 0)] {
+            let marks: Vec<u64> = targets.iter().map(|t| t.mark).collect();
+            let chosen = pick(&flick, &marks[left..=left], &desk, &Habits::default());
+            assert_eq!(chosen.map(|t| t.mark), Some(marks[wanted]));
+        }
+    }
+
+    #[test]
+    fn the_sensitivity_slider_multiplies_how_far_a_push_goes() {
+        let desk = Desk { pointer: Vec2::ZERO, screen: SCREEN, targets: &[], program: 0 };
+        let with = |by| reach(0.4, &desk, &Preferences { reach: by, ..Preferences::default() });
+        assert!((with(1.5) / with(1.0) - 1.5).abs() < 0.001);
+        assert!((with(0.5) / with(1.0) - 0.5).abs() < 0.001);
+    }
+
+    #[test]
+    fn strength_grows_evenly_from_the_lightest_to_the_hardest() {
+        let share = |tilt: f32, speed| Strength { stick: Vec2::new(tilt, 0.0), speed }.share();
+        let ((light, full), (slow, fast)) = (tune::TILTS, tune::SPEEDS);
+        assert!(share(light, slow).abs() < 0.001);
+        assert!((share(full, fast) - 1.0).abs() < 0.001);
+        let middle = share(light, (slow * fast).sqrt());
+        assert!((middle - tune::SPEED_SHARE / 2.0).abs() < 0.001, "{middle}");
+    }
+}
