@@ -1,0 +1,198 @@
+//! Made-up flicks on made-up screens.
+
+use super::*;
+use model::{Area, TargetKind};
+
+const SCREEN: Area = Area::new(0.0, 0.0, 1920.0, 1080.0);
+const STEP_US: u64 = 4_000;
+
+fn button(x: f32, y: f32) -> Target {
+    Target { area: Area::new(x - 40.0, y - 15.0, x + 40.0, y + 15.0), kind: TargetKind::Click }
+}
+
+/// A toolbar with a button every 100 pixels, from 100 to 1800.
+fn toolbar() -> Vec<Target> {
+    (1..=18).map(|i| button(i as f32 * 100.0, 500.0)).collect()
+}
+
+/// A stick, a pointer and a screen.
+struct Rig {
+    lock: LockOn,
+    pointer: Vec2,
+    targets: Vec<Target>,
+    time_us: u64,
+    landed: u32,
+    jumps: bool,
+}
+
+impl Rig {
+    fn new(pointer: Vec2, targets: Vec<Target>) -> Self {
+        Self { lock: LockOn::default(), pointer, targets, time_us: 1_000_000, landed: 0, jumps: true }
+    }
+
+    fn feed(&mut self, stick: Vec2) {
+        self.time_us += STEP_US;
+        let desk = Desk { pointer: self.pointer, screen: SCREEN, targets: &self.targets };
+        match self.lock.step(stick, self.time_us, 0.004, &desk, 1.0, self.jumps) {
+            Some(Steer::To(at)) => self.pointer = at,
+            Some(Steer::Landed(at)) => {
+                self.pointer = at;
+                self.landed += 1;
+            }
+            Some(Steer::By(by)) => self.pointer += by,
+            None => {}
+        }
+    }
+
+    /// Pushes the stick all the way in `rise_ms`, holds it, and lets go.
+    fn push(&mut self, toward: Vec2, rise_ms: u64, hold_ms: u64) -> &mut Self {
+        let steps = (rise_ms * 1_000 / STEP_US).max(1);
+        for i in 1..=steps {
+            self.feed(toward * (i as f32 / steps as f32));
+        }
+        for _ in 0..hold_ms * 1_000 / STEP_US {
+            self.feed(toward);
+        }
+        for _ in 0..40 {
+            self.feed(Vec2::ZERO);
+        }
+        self
+    }
+}
+
+const RIGHT: Vec2 = Vec2::new(1.0, 0.0);
+const LEFT: Vec2 = Vec2::new(-1.0, 0.0);
+const DOWN: Vec2 = Vec2::new(0.0, 1.0);
+
+#[test]
+fn a_slow_push_goes_to_the_nearest_target() {
+    let mut rig = Rig::new(Vec2::new(300.0, 500.0), toolbar());
+    rig.push(RIGHT, 180, 20);
+    assert_eq!(rig.pointer, Vec2::new(400.0, 500.0));
+    assert_eq!(rig.landed, 1);
+}
+
+#[test]
+fn the_faster_the_push_the_further_the_target() {
+    let reached: Vec<f32> = [180, 100, 60, 40, 24, 12]
+        .into_iter()
+        .map(|rise_ms| {
+            let mut rig = Rig::new(Vec2::new(100.0, 500.0), toolbar());
+            rig.push(RIGHT, rise_ms, 20);
+            rig.pointer.x
+        })
+        .collect();
+    println!("pushes of 180, 100, 60, 40, 24 and 12 ms reach {reached:?}");
+    assert!(reached.is_sorted(), "{reached:?}");
+    assert_eq!(reached[0], 200.0, "the slowest takes the next one");
+    assert!(reached[5] >= 1300.0, "the fastest crosses most of the screen: {reached:?}");
+    let mut different = reached.clone();
+    different.dedup();
+    assert!(different.len() >= 4, "speeds can be told apart: {reached:?}");
+}
+
+#[test]
+fn a_flick_with_nothing_that_far_takes_the_furthest_there_is() {
+    let mut rig = Rig::new(Vec2::new(100.0, 500.0), vec![button(300.0, 500.0), button(500.0, 500.0)]);
+    rig.push(RIGHT, 12, 20);
+    assert_eq!(rig.pointer.x, 500.0);
+}
+
+#[test]
+fn it_goes_where_the_stick_points_and_never_behind() {
+    let around = vec![button(500.0, 300.0), button(500.0, 700.0), button(300.0, 500.0), button(700.0, 500.0)];
+    for (toward, wanted) in [
+        (RIGHT, (700.0, 500.0)),
+        (LEFT, (300.0, 500.0)),
+        (DOWN, (500.0, 700.0)),
+        (DOWN * -1.0, (500.0, 300.0)),
+    ] {
+        let mut rig = Rig::new(Vec2::new(500.0, 500.0), around.clone());
+        rig.push(toward, 120, 20);
+        assert_eq!(rig.pointer, Vec2::new(wanted.0, wanted.1));
+    }
+    let mut rig = Rig::new(Vec2::new(500.0, 500.0), vec![button(300.0, 500.0)]);
+    rig.push(RIGHT, 120, 20);
+    assert_eq!(rig.pointer, Vec2::new(500.0, 500.0), "nothing that way, so it stays");
+}
+
+#[test]
+fn a_target_in_line_beats_a_nearer_one_off_to_the_side() {
+    let mut rig = Rig::new(Vec2::new(100.0, 500.0), vec![button(260.0, 400.0), button(330.0, 505.0)]);
+    rig.push(RIGHT, 180, 20);
+    assert_eq!(rig.pointer, Vec2::new(330.0, 505.0));
+}
+
+#[test]
+fn holding_on_after_the_jump_moves_freely() {
+    let mut rig = Rig::new(Vec2::new(100.0, 500.0), vec![button(200.0, 500.0)]);
+    rig.push(RIGHT, 180, 700);
+    assert!(rig.pointer.x > 700.0, "{:?}", rig.pointer);
+}
+
+#[test]
+fn letting_go_of_free_movement_near_a_button_settles_on_it() {
+    let targets = vec![button(200.0, 500.0), button(900.0, 500.0)];
+    let mut rig = Rig::new(Vec2::new(100.0, 500.0), targets);
+    rig.push(RIGHT, 180, 240);
+    // Glide freely until just short of the second button.
+    while rig.pointer.x < 840.0 {
+        rig.feed(RIGHT);
+    }
+    for _ in 0..40 {
+        rig.feed(Vec2::ZERO);
+    }
+    assert_eq!(rig.pointer, Vec2::new(900.0, 500.0));
+}
+
+#[test]
+fn without_targets_or_with_jumps_off_the_stick_just_moves_the_pointer() {
+    for (targets, jumps) in [(vec![], true), (toolbar(), false)] {
+        let mut rig = Rig::new(Vec2::new(350.0, 520.0), targets);
+        rig.jumps = jumps;
+        rig.push(RIGHT, 40, 500);
+        assert_eq!(rig.landed, 0);
+        assert!((700.0..1400.0).contains(&rig.pointer.x), "{:?}", rig.pointer);
+        assert_eq!(rig.pointer.y, 520.0);
+    }
+}
+
+#[test]
+fn a_second_flick_during_a_glide_goes_on_from_the_target() {
+    let mut rig = Rig::new(Vec2::new(100.0, 500.0), toolbar());
+    for _ in 0..2 {
+        for i in 1..=45 {
+            rig.feed(RIGHT * (i as f32 / 45.0));
+        }
+        rig.feed(Vec2::ZERO);
+    }
+    for _ in 0..40 {
+        rig.feed(Vec2::ZERO);
+    }
+    assert_eq!(rig.pointer.x, 300.0);
+}
+
+#[test]
+fn a_long_list_line_is_entered_straight_below_the_pointer() {
+    let line = Target { area: Area::new(100.0, 600.0, 1100.0, 630.0), kind: TargetKind::Click };
+    let mut rig = Rig::new(Vec2::new(300.0, 500.0), vec![line]);
+    rig.push(DOWN, 180, 20);
+    assert_eq!(rig.pointer, Vec2::new(300.0, 615.0));
+}
+
+#[test]
+fn a_worn_stick_that_never_quite_rests_does_not_jump() {
+    let mut rig = Rig::new(Vec2::new(300.0, 500.0), toolbar());
+    for i in 0..500 {
+        rig.feed(Vec2::new(0.1 + 0.02 * (i as f32).sin(), 0.03));
+    }
+    assert_eq!(rig.pointer, Vec2::new(300.0, 500.0));
+}
+
+#[test]
+fn broken_stick_values_do_nothing() {
+    let mut rig = Rig::new(Vec2::new(300.0, 500.0), toolbar());
+    rig.feed(Vec2::new(f32::NAN, 1.0));
+    rig.feed(Vec2::new(f32::INFINITY, 0.0));
+    assert_eq!(rig.pointer, Vec2::new(300.0, 500.0));
+}

@@ -2,7 +2,7 @@
 
 use crate::Output;
 use model::tuning::typing as tune;
-use model::{Action, Vec2};
+use model::{TextEdit, Vec2};
 use words::{Guess, LETTERS, Made, Press, Request};
 
 /// Capitals for what is typed next.
@@ -141,7 +141,7 @@ impl Composer {
     }
 
     pub(crate) fn enter(&mut self, out: &mut Output) {
-        out.actions.push(Action::Enter);
+        out.actions.push(TextEdit::Enter);
         *self = Self { asked: self.asked, shift: self.shift, ..Self::default() };
         self.ask_about_word(out);
     }
@@ -288,7 +288,7 @@ impl Composer {
         if extra > 0 {
             self.line = self.line.chars().skip(extra).collect();
         }
-        out.actions.push(Action::Type(text.to_owned()));
+        out.actions.push(TextEdit::Type(text.to_owned()));
     }
 
     /// Removes characters and returns the ones it knew about.
@@ -298,7 +298,7 @@ impl Composer {
         }
         let keep = self.line.chars().count().saturating_sub(count);
         let at = self.line.char_indices().nth(keep).map_or(self.line.len(), |(i, _)| i);
-        out.actions.push(Action::Erase(count));
+        out.actions.push(TextEdit::Erase(count));
         self.line.split_off(at)
     }
 

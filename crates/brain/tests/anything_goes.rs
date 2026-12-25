@@ -1,8 +1,11 @@
 //! Thousands of random readings: nothing may crash, get stuck or lose count.
 
-use brain::{Method, Output, Typist};
-use model::{Action, ButtonSet, PadId, PadRecord, Touch, Vec2};
+use brain::{Brain, Desk, Method, Mode, News, Output, Preferences, Typist};
+use model::{
+    Action, Area, ButtonSet, PadAbilities, PadId, PadRecord, PcKey, Target, TargetKind, TextEdit, Touch, Vec2,
+};
 use proptest::prelude::*;
+use std::collections::BTreeSet;
 use words::{Guess, LETTERS};
 
 #[derive(Clone, Debug)]
@@ -68,9 +71,9 @@ impl TextBox {
     fn apply(&mut self, out: &Output) {
         for action in &out.actions {
             match action {
-                Action::Type(text) => self.text.push_str(text),
-                Action::Enter => self.text.clear(),
-                Action::Erase(count) => {
+                TextEdit::Type(text) => self.text.push_str(text),
+                TextEdit::Enter => self.text.clear(),
+                TextEdit::Erase(count) => {
                     // Backspace on an empty line is a person's choice; more
                     // than one at a time is only ever a guess being replaced.
                     self.erased_too_much |= *count > 1 && *count > self.text.chars().count();
@@ -142,5 +145,104 @@ proptest! {
         prop_assert!(typist.step(&rest, Vec2::ZERO).actions.is_empty());
         prop_assert!(typist.view().trail.is_empty());
         prop_assert!(asked <= newest);
+    }
+}
+
+fn news() -> impl Strategy<Value = News> {
+    prop_oneof![
+        any::<bool>().prop_map(|gyro| News::PadBack(PadAbilities {
+            gyro,
+            touchpad: gyro,
+            ..PadAbilities::default()
+        })),
+        Just(News::PadLost),
+        Just(News::OtherWindow),
+        any::<bool>().prop_map(News::Game),
+        any::<bool>().prop_map(News::Locked),
+        any::<bool>().prop_map(News::SwitchOff),
+    ]
+}
+
+/// A PC that notices keys pressed twice, and anything sent while off.
+#[derive(Default)]
+struct Pc {
+    pointer: Vec2,
+    held: BTreeSet<PcKey>,
+    wrong: Option<String>,
+}
+
+impl Pc {
+    fn apply(&mut self, actions: &[Action], mode: Mode, screen: Area) {
+        for action in actions {
+            let fine = match action {
+                Action::Down(key) => self.held.insert(*key),
+                Action::Up(key) => {
+                    self.held.remove(key);
+                    true
+                }
+                Action::ReleaseAll => {
+                    self.held.clear();
+                    true
+                }
+                Action::MoveBy(by) => {
+                    self.pointer = screen.keep_inside(self.pointer + *by);
+                    by.is_finite()
+                }
+                Action::MoveTo(at) => {
+                    self.pointer = *at;
+                    screen.contains(*at)
+                }
+                Action::Scroll(by) => by.is_finite(),
+                Action::Feel(_) => continue,
+                Action::Edit(_) => mode == Mode::Typing,
+            };
+            let quiet = !matches!(mode, Mode::Off(_)) || matches!(action, Action::ReleaseAll);
+            if !fine || !quiet {
+                self.wrong.get_or_insert(format!("{action:?} in {mode:?}"));
+            }
+        }
+    }
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig { cases: 1500, failure_persistence: None, ..ProptestConfig::default() })]
+
+    #[test]
+    fn any_input_leaves_no_key_stuck(
+        happenings in proptest::collection::vec(
+            prop_oneof![9 => reading().prop_map(Ok), 1 => news().prop_map(Err)], 1..150),
+        lock_on in any::<bool>(),
+        places in proptest::collection::vec((0.0..1800.0_f32, 0.0..1000.0_f32, 1.0..120.0_f32, 1.0..80.0_f32), 0..12),
+    ) {
+        let screen = Area::new(0.0, 0.0, 1920.0, 1080.0);
+        let targets: Vec<Target> = places
+            .into_iter()
+            .map(|(x, y, w, h)| Target { area: Area::new(x, y, x + w, y + h), kind: TargetKind::Click })
+            .collect();
+        let mut brain = Brain::new(Preferences { aim_speed: 2, lock_on });
+        let mut pc = Pc::default();
+        let mut time_us = 0;
+        brain.happened(News::PadBack(PadAbilities { gyro: true, touchpad: true, ..PadAbilities::default() }));
+        for happening in happenings {
+            let decision = match happening {
+                Ok(Happening::Reading { mut record, moved }) => {
+                    time_us += record.time_us;
+                    record.time_us = time_us;
+                    let desk = Desk { pointer: pc.pointer, screen, targets: &targets };
+                    brain.step(&record, moved, &desk)
+                }
+                Ok(_) => continue,
+                Err(news) => brain.happened(news),
+            };
+            pc.apply(&decision.actions, brain.mode(), screen);
+            prop_assert!(pc.wrong.is_none(), "{:?}", pc.wrong);
+            prop_assert!(!matches!(brain.mode(), Mode::Off(_)) || pc.held.is_empty(), "off, but holding keys");
+        }
+        // With the thumbs off the controller nothing can stay down.
+        let desk = Desk { pointer: pc.pointer, screen, targets: &targets };
+        let rest = PadRecord::at_rest(PadId(1), time_us + 1);
+        let decision = brain.step(&rest, Vec2::ZERO, &desk);
+        pc.apply(&decision.actions, brain.mode(), screen);
+        prop_assert!(pc.held.is_empty(), "still down: {:?}", pc.held);
     }
 }

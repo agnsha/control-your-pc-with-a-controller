@@ -1,11 +1,12 @@
 //! Typing: aiming at keys, pressing them and swiping words.
 
 use crate::aim;
+use crate::repeat::Repeat;
 use crate::text::{Composer, Offers, Shift, Slot};
 use crate::trigger::{Edge, Trigger};
 use keys::{Half, Key, Layer};
 use model::tuning::typing as tune;
-use model::{Action, Button, ButtonSet, PadRecord, Vec2};
+use model::{Button, ButtonSet, PadRecord, TextEdit, Vec2};
 use words::{Guess, Press, Request};
 
 /// The ways to type.
@@ -28,7 +29,7 @@ pub enum Method {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Output {
     /// Changes to the text, in order.
-    pub actions: Vec<Action>,
+    pub actions: Vec<TextEdit>,
     /// A question for the word guesser. Replaces any unanswered one.
     pub ask: Option<Request>,
     /// When `ask` is about a swipe: the time that swipe began.
@@ -85,9 +86,9 @@ pub struct Typist {
     symbols: bool,
     frozen: bool,
     before: Option<Before>,
-    repeat_at_us: Option<u64>,
+    erasing: Repeat<()>,
     began_us: u64,
-    hop: Hop,
+    hop: Repeat<(i8, i8)>,
 }
 
 /// How the pad looked in the last reading.
@@ -121,9 +122,37 @@ impl Typist {
             symbols: false,
             frozen: false,
             before: None,
-            repeat_at_us: None,
+            erasing: Repeat::default(),
             began_us: 0,
-            hop: Hop::default(),
+            hop: Repeat::default(),
+        }
+    }
+
+    /// Changes how the keys are aimed at. The text stays.
+    pub fn set_method(&mut self, method: Method) {
+        if self.method != method {
+            self.method = method;
+            self.step = Step::Aiming;
+            self.trail.clear();
+            self.finger_down = false;
+            self.frozen = false;
+            self.find_hover();
+        }
+    }
+
+    /// True between presses and swipes.
+    #[must_use]
+    pub fn is_idle(&self) -> bool {
+        self.step == Step::Aiming && !self.finger_down
+    }
+
+    /// The highlighted keys: one for a pointer, one for each thumb.
+    #[must_use]
+    pub fn lit_keys(&self) -> [Option<Key>; 2] {
+        match self.method {
+            Method::GyroPress | Method::GyroSwipe | Method::KeyByKey => [Some(self.hover), None],
+            Method::TouchpadSwipe => [self.finger_down.then_some(self.hover), None],
+            Method::TwoSticks => self.thumbs.map(Some),
         }
     }
 
@@ -142,7 +171,7 @@ impl Typist {
         self.step = Step::Aiming;
         self.trail.clear();
         self.finger_down = false;
-        self.repeat_at_us = None;
+        self.erasing = Repeat::default();
         self.symbols = false;
         self.frozen = false;
     }
@@ -206,7 +235,9 @@ impl Typist {
                 }
             }
             Method::KeyByKey => {
-                if let Some(by) = self.hop.step(record) {
+                let by = hop_direction(record);
+                let by = self.hop.step(by, record.time_us, tune::HOP_AFTER_US, tune::HOP_EVERY_US);
+                if let Some(by) = by {
                     self.hover = self.hover.beside(by.0, by.1);
                 }
                 if press == Edge::Down {
@@ -232,17 +263,15 @@ impl Typist {
     /// What to draw.
     #[must_use]
     pub fn view(&self) -> View {
-        let (pointer, lit) = match self.method {
-            Method::GyroPress | Method::GyroSwipe => (Some(self.pointer), vec![self.hover]),
-            Method::TouchpadSwipe if self.finger_down => (Some(self.pointer), vec![self.hover]),
-            Method::TouchpadSwipe => (None, Vec::new()),
-            Method::TwoSticks => (None, self.thumbs.to_vec()),
-            Method::KeyByKey => (None, vec![self.hover]),
+        let pointer = match self.method {
+            Method::GyroPress | Method::GyroSwipe => Some(self.pointer),
+            Method::TouchpadSwipe => self.finger_down.then_some(self.pointer),
+            Method::TwoSticks | Method::KeyByKey => None,
         };
         View {
             layer: self.layer(),
             pointer,
-            lit,
+            lit: self.lit_keys().into_iter().flatten().collect(),
             trail: if self.step == Step::Swiping { self.trail.clone() } else { Vec::new() },
             offers: if self.method == Method::KeyByKey {
                 Offers::default()
@@ -265,14 +294,18 @@ impl Typist {
 
     /// Buttons that change the text without aiming.
     fn edit(&mut self, record: &PadRecord, pressed: ButtonSet, out: &mut Output) {
+        let erase = record.buttons.has(Button::Left).then_some(());
         if pressed.has(Button::Left) {
             self.text.backspace(out);
-            self.repeat_at_us = Some(record.time_us + tune::REPEAT_AFTER_US);
-        } else if !record.buttons.has(Button::Left) {
-            self.repeat_at_us = None;
-        } else if self.repeat_at_us.is_some_and(|at| record.time_us >= at) {
+            self.erasing = Repeat::default();
+            self.erasing.step(erase, record.time_us, tune::REPEAT_AFTER_US, tune::REPEAT_EVERY_US);
+        } else if self.erasing.is_running()
+            && self
+                .erasing
+                .step(erase, record.time_us, tune::REPEAT_AFTER_US, tune::REPEAT_EVERY_US)
+                .is_some()
+        {
             self.text.repeat_backspace(out);
-            self.repeat_at_us = Some(record.time_us + tune::REPEAT_EVERY_US);
         }
         if pressed.has(Button::Top) {
             self.text.space(out);
@@ -423,51 +456,27 @@ impl Typist {
     }
 }
 
-/// Hopping from key to key, repeating while held.
-#[derive(Clone, Copy, Debug, Default)]
-struct Hop {
-    held: Option<(i8, i8)>,
-    again_at_us: u64,
-}
-
-impl Hop {
-    /// Columns and rows to move now, if any.
-    fn step(&mut self, record: &PadRecord) -> Option<(i8, i8)> {
-        let by = Self::direction(record);
-        if by.is_none() {
-            self.held = None;
-        } else if self.held != by {
-            self.held = by;
-            self.again_at_us = record.time_us + tune::HOP_AFTER_US;
-            return by;
-        } else if record.time_us >= self.again_at_us {
-            self.again_at_us = record.time_us + tune::HOP_EVERY_US;
-            return by;
+/// Columns and rows that a pushed D-pad or stick asks to move.
+fn hop_direction(record: &PadRecord) -> Option<(i8, i8)> {
+    for (button, by) in [
+        (Button::DpadLeft, (-1, 0)),
+        (Button::DpadRight, (1, 0)),
+        (Button::Up, (0, -1)),
+        (Button::Down, (0, 1)),
+    ] {
+        if record.buttons.has(button) {
+            return Some(by);
         }
-        None
     }
-
-    fn direction(record: &PadRecord) -> Option<(i8, i8)> {
-        for (button, by) in [
-            (Button::DpadLeft, (-1, 0)),
-            (Button::DpadRight, (1, 0)),
-            (Button::Up, (0, -1)),
-            (Button::Down, (0, 1)),
-        ] {
-            if record.buttons.has(button) {
-                return Some(by);
-            }
-        }
-        let stick = record.left_stick;
-        if !stick.is_finite() || stick.length() < tune::HOP_STICK {
-            return None;
-        }
-        Some(if stick.x.abs() >= stick.y.abs() {
-            (if stick.x < 0.0 { -1 } else { 1 }, 0)
-        } else {
-            (0, if stick.y < 0.0 { -1 } else { 1 })
-        })
+    let stick = record.left_stick;
+    if !stick.is_finite() || stick.length() < tune::HOP_STICK {
+        return None;
     }
+    Some(if stick.x.abs() >= stick.y.abs() {
+        (if stick.x < 0.0 { -1 } else { 1 }, 0)
+    } else {
+        (0, if stick.y < 0.0 { -1 } else { 1 })
+    })
 }
 
 #[cfg(test)]

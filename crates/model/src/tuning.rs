@@ -224,3 +224,89 @@ pub mod showing {
     /// Steps of the progress bar. Smaller changes are not worth a picture.
     pub const PROGRESS_STEPS: f32 = 500.0;
 }
+
+/// Moving around the PC.
+pub mod moving {
+    /// Seconds. A longer gap between readings moves nothing.
+    pub const LONGEST_GAP: f32 = 0.05;
+    /// Stick travel ignored around the middle, 0 to 1.
+    pub const STICK_DEAD: f32 = 0.14;
+    /// Bends the stick's travel, so small pushes are slow and exact.
+    pub const STICK_CURVE: f32 = 2.2;
+    /// Screen widths a second at full push.
+    pub const POINTER_SPEED: f32 = 0.95;
+    /// Share of the speed left while the left trigger is held on a pad
+    /// without a gyro.
+    pub const SLOWED: f32 = 0.3;
+    /// Wheel notches a second at full push.
+    pub const SCROLL_SPEED: f32 = 28.0;
+    /// Degrees of tilting that cross the screen from left to right.
+    pub const TILT_ACROSS: f32 = 30.0;
+    /// Screen widths the pointer moves for one slide across the touchpad.
+    pub const TOUCH_ACROSS: f32 = 0.8;
+    /// Wheel notches for one slide with two fingers from top to bottom.
+    pub const TOUCH_SCROLL: f32 = 12.0;
+
+    /// Microseconds the right button is held to mean Back instead of Esc.
+    pub const HOLD_FOR_BACK_US: u64 = 500_000;
+    /// Microseconds that Share and Options are held to switch off or on.
+    pub const HOLD_FOR_OFF_US: u64 = 1_000_000;
+    /// Microseconds before a held arrow key repeats, as Windows does.
+    pub const REPEAT_AFTER_US: u64 = 400_000;
+    /// Microseconds between repeated arrow keys.
+    pub const REPEAT_EVERY_US: u64 = 45_000;
+    /// Microseconds before held volume repeats.
+    pub const VOLUME_AFTER_US: u64 = 300_000;
+    /// Microseconds between volume steps.
+    pub const VOLUME_EVERY_US: u64 = 90_000;
+    /// Microseconds before switching windows goes on by itself.
+    pub const SWITCH_AFTER_US: u64 = 500_000;
+    /// Microseconds between windows while the stick is held.
+    pub const SWITCH_EVERY_US: u64 = 260_000;
+    /// Stick travel, 0 to 1, that counts as a push in quick actions.
+    pub const PUSH: f32 = 0.6;
+
+    /// Microseconds between ticks at least, so quick aiming is not one buzz.
+    pub const TICK_EVERY_US: u64 = 50_000;
+
+    /// Stick travel, 0 to 1, that says "I am typing with the sticks now".
+    pub const STICKS_TAKE_OVER: f32 = 0.35;
+    /// Degrees of tilting, with the sticks at rest, that say "I am aiming by
+    /// tilting now".
+    pub const TILT_TAKES_OVER: f32 = 4.0;
+}
+
+/// The pointer locking on to things.
+pub mod lock_on {
+    /// Stick travel, 0 to 1, where a push begins. Above the dead zone, so a
+    /// worn stick never jumps by itself.
+    pub const PUSH_STARTS: f32 = 0.22;
+    /// Stick travel at which a push has shown its speed.
+    pub const PUSH_SEEN: f32 = 0.85;
+    /// Microseconds after which a push is judged as it is. Longer would be
+    /// felt as lag.
+    pub const JUDGE_AFTER_US: u64 = 70_000;
+    /// Stick travel a second. This slow or slower goes to the nearest thing.
+    pub const SLOW_PUSH: f32 = 7.0;
+    /// Stick travel a second. This fast or faster goes the furthest.
+    pub const FAST_PUSH: f32 = 45.0;
+    /// Screen widths of the furthest jump.
+    pub const FURTHEST: f32 = 0.7;
+    /// Below 1, middling pushes stay closer. Above, they go further.
+    pub const REACH_CURVE: f32 = 1.4;
+    /// Things further off the pushed direction than this are not meant.
+    /// Written as the cosine of 42 degrees.
+    pub const NARROWEST: f32 = 0.743;
+    /// How many pixels along the push one pixel beside it is worth.
+    pub const BESIDE_COSTS: f32 = 2.2;
+    /// Microseconds the pointer glides to its target. Seen, not waited for.
+    pub const GLIDE_US: u64 = 80_000;
+    /// Microseconds a stick is held after a jump before the pointer moves
+    /// freely.
+    pub const FREE_AFTER_US: u64 = 240_000;
+    /// Screen widths. Letting go this close to something settles on it.
+    pub const SETTLE_WITHIN: f32 = 0.014;
+    /// Targets wider than this many times their height are aimed at beside
+    /// the pointer instead of in their middle.
+    pub const WIDE: f32 = 4.0;
+}

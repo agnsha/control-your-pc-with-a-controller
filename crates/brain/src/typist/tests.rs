@@ -38,13 +38,13 @@ impl Bench {
     fn apply(&mut self, out: Output) {
         for action in out.actions {
             match action {
-                Action::Type(text) => self.text.push_str(&text),
-                Action::Erase(count) => {
+                TextEdit::Type(text) => self.text.push_str(&text),
+                TextEdit::Erase(count) => {
                     for _ in 0..count {
                         self.text.pop();
                     }
                 }
-                Action::Enter => self.text.push('\n'),
+                TextEdit::Enter => self.text.push('\n'),
             }
         }
         self.asks.extend(out.ask);

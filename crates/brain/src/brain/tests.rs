@@ -1,0 +1,422 @@
+use super::*;
+use model::{TargetKind, TextEdit};
+use motion::Motion;
+use pretend::PadScript;
+use std::collections::BTreeSet;
+
+const SCREEN: Area = Area::new(0.0, 0.0, 1920.0, 1080.0);
+const SONY: PadAbilities = PadAbilities {
+    gyro: true,
+    accelerometer: true,
+    touchpad: true,
+    light: true,
+    rumble: true,
+    trigger_rumble: false,
+};
+
+/// A pretend PC that does what the brain asks and writes it down.
+struct Pc {
+    brain: Brain,
+    script: PadScript,
+    motion: Motion,
+    pointer: Vec2,
+    targets: Vec<Target>,
+    held: BTreeSet<PcKey>,
+    /// Keys as they went down, with everything held at that moment.
+    log: Vec<String>,
+    text: String,
+    wheel: Vec2,
+    lights: Vec<Feel>,
+    asks: Vec<Request>,
+}
+
+impl Pc {
+    fn with(pad: PadAbilities) -> Self {
+        let brain = Brain::new(Preferences { aim_speed: 2, lock_on: true });
+        let mut pc = Self {
+            brain,
+            script: PadScript::new(),
+            motion: Motion::new(),
+            pointer: Vec2::new(500.0, 500.0),
+            targets: Vec::new(),
+            held: BTreeSet::new(),
+            log: Vec::new(),
+            text: String::new(),
+            wheel: Vec2::ZERO,
+            lights: Vec::new(),
+            asks: Vec::new(),
+        };
+        pc.tell(News::PadBack(pad));
+        pc.play(|s| s.wait_ms(20));
+        pc
+    }
+
+    fn tell(&mut self, news: News) -> &mut Self {
+        let decision = self.brain.happened(news);
+        self.apply(decision);
+        self
+    }
+
+    fn play(&mut self, write: impl FnOnce(&mut PadScript) -> &mut PadScript) -> &mut Self {
+        write(&mut self.script);
+        for record in self.script.take() {
+            let tilted = record.motion.map_or(Vec2::ZERO, |m| self.motion.step(&m, record.time_us));
+            let desk = Desk { pointer: self.pointer, screen: SCREEN, targets: &self.targets };
+            let decision = self.brain.step(&record, tilted, &desk);
+            self.apply(decision);
+        }
+        self
+    }
+
+    fn apply(&mut self, decision: Decision) {
+        for action in decision.actions {
+            match action {
+                Action::Down(key) => {
+                    assert!(self.held.insert(key), "{key:?} pressed twice");
+                    if ![PcKey::Ctrl, PcKey::Shift, PcKey::Alt, PcKey::Windows].contains(&key) {
+                        let names: Vec<String> = self.held.iter().map(|k| format!("{k:?}")).collect();
+                        self.log.push(names.join("+"));
+                    }
+                }
+                Action::Up(key) => assert!(self.held.remove(&key), "{key:?} let go but not held"),
+                Action::ReleaseAll => self.held.clear(),
+                Action::MoveBy(by) => self.pointer += by,
+                Action::MoveTo(at) => self.pointer = at,
+                Action::Scroll(by) => self.wheel += by,
+                Action::Feel(feel) => self.lights.push(feel),
+                Action::Edit(TextEdit::Type(text)) => self.text.push_str(&text),
+                Action::Edit(TextEdit::Erase(count)) => (0..count).for_each(|_| {
+                    self.text.pop();
+                }),
+                Action::Edit(TextEdit::Enter) => self.text.push('\n'),
+            }
+        }
+        self.asks.extend(decision.ask);
+    }
+
+    fn pressed(&mut self, write: impl FnOnce(&mut PadScript) -> &mut PadScript) -> Vec<String> {
+        self.log.clear();
+        self.play(write);
+        std::mem::take(&mut self.log)
+    }
+}
+
+#[test]
+fn each_button_does_what_the_plan_says_while_moving() {
+    let mut pc = Pc::with(SONY);
+    for (button, wanted) in [
+        (Button::Bottom, "MouseLeft"),
+        (Button::Left, "MouseRight"),
+        (Button::LeftStick, "MouseMiddle"),
+        (Button::Right, "Escape"),
+        (Button::R1, "Enter"),
+        (Button::Up, "Up"),
+        (Button::Down, "Down"),
+        (Button::DpadLeft, "Left"),
+        (Button::DpadRight, "Right"),
+        (Button::Touchpad, "MouseLeft"),
+        (Button::Share, "Windows+PrintScreen"),
+    ] {
+        assert_eq!(pc.pressed(|s| s.tap(button)), [wanted], "{button:?}");
+        assert!(pc.held.is_empty(), "{button:?} left {:?} down", pc.held);
+    }
+    assert_eq!(pc.pressed(|s| s.tap(Button::Home)), Vec::<String>::new());
+}
+
+#[test]
+fn options_presses_the_windows_key_alone_when_let_go() {
+    let mut pc = Pc::with(SONY);
+    let record = |buttons| PadRecord { buttons, ..PadRecord::at_rest(model::PadId(1), 90_000_000) };
+    let desk = Desk { pointer: Vec2::ZERO, screen: SCREEN, targets: &[] };
+    let down = pc.brain.step(&record(ButtonSet::EMPTY.with(Button::Options)), Vec2::ZERO, &desk);
+    assert_eq!(down.actions, []);
+    let up = pc.brain.step(&record(ButtonSet::EMPTY), Vec2::ZERO, &desk);
+    assert_eq!(up.actions, [Action::Down(PcKey::Windows), Action::Up(PcKey::Windows)]);
+}
+
+#[test]
+fn holding_the_right_button_goes_back_once_instead_of_esc() {
+    let mut pc = Pc::with(SONY);
+    let keys = pc.pressed(|s| s.down(Button::Right).wait_ms(1_500).up(Button::Right));
+    assert_eq!(keys, ["Back"]);
+}
+
+#[test]
+fn pulling_the_trigger_and_moving_drags_without_jumping() {
+    let mut pc = Pc::with(SONY);
+    let far = Area::new(900.0, 480.0, 960.0, 520.0);
+    pc.targets = vec![Target { area: far, kind: TargetKind::Click }];
+    pc.play(|s| s.pull_right());
+    assert_eq!(pc.held.iter().collect::<Vec<_>>(), [&PcKey::MouseLeft]);
+    pc.play(|s| s.sticks(Vec2::ZERO, Vec2::new(1.0, 0.0)).wait_ms(40).sticks(Vec2::ZERO, Vec2::ZERO));
+    assert!((510.0..800.0).contains(&pc.pointer.x), "{:?}", pc.pointer);
+    pc.play(|s| s.release_right());
+    assert!(pc.held.is_empty());
+}
+
+#[test]
+fn a_flick_lands_on_a_button_and_a_click_then_hits_it() {
+    let mut pc = Pc::with(SONY);
+    let target = Area::new(880.0, 485.0, 960.0, 515.0);
+    pc.targets = vec![Target { area: target, kind: TargetKind::Click }];
+    // Clicked while the pointer is still gliding.
+    pc.play(|s| {
+        s.sticks(Vec2::ZERO, Vec2::new(1.0, 0.0)).sticks(Vec2::ZERO, Vec2::ZERO).down(Button::Bottom)
+    });
+    assert!(target.contains(pc.pointer), "{:?}", pc.pointer);
+    assert_eq!(pc.log.last().map(String::as_str), Some("MouseLeft"));
+}
+
+#[test]
+fn tilting_moves_the_pointer_only_while_the_left_trigger_is_held() {
+    let mut pc = Pc::with(SONY);
+    pc.play(|s| s.aim_by(Vec2::new(10.0, 0.0), 200));
+    assert_eq!(pc.pointer, Vec2::new(500.0, 500.0));
+    pc.play(|s| s.pull_left().aim_by(Vec2::new(10.0, 0.0), 200).wait_ms(50));
+    // Ten degrees of thirty is a third of the screen.
+    assert!((pc.pointer.x - 1_140.0).abs() < 15.0, "{:?}", pc.pointer);
+}
+
+#[test]
+fn without_a_gyro_the_left_trigger_slows_the_stick() {
+    let run = |slow: bool| {
+        let mut pc = Pc::with(PadAbilities::default());
+        if slow {
+            pc.play(|s| s.pull_left());
+        }
+        pc.play(|s| s.sticks(Vec2::ZERO, Vec2::new(1.0, 0.0)).wait_ms(200));
+        pc.pointer.x - 500.0
+    };
+    let share = run(true) / run(false);
+    assert!((share - tune::SLOWED).abs() < 0.01, "{share}");
+}
+
+#[test]
+fn the_left_stick_scrolls_and_a_held_arrow_repeats() {
+    let mut pc = Pc::with(SONY);
+    pc.play(|s| s.sticks(Vec2::new(0.0, 1.0), Vec2::ZERO).wait_ms(970).sticks(Vec2::ZERO, Vec2::ZERO));
+    assert!((pc.wheel.y - tune::SCROLL_SPEED).abs() < 1.0, "{:?}", pc.wheel);
+    assert_eq!(pc.wheel.x, 0.0);
+    let keys = pc.pressed(|s| s.down(Button::Down).wait_ms(800).up(Button::Down));
+    assert!((8..=11).contains(&keys.len()), "{}", keys.len());
+}
+
+#[test]
+fn the_touchpad_works_like_a_laptops() {
+    let mut pc = Pc::with(SONY);
+    pc.play(|s| s.finger(Some(Vec2::new(0.2, 0.5))).finger(Some(Vec2::new(0.45, 0.5))).finger(None));
+    assert!((pc.pointer.x - 884.0).abs() < 1.0, "{:?}", pc.pointer);
+    // Putting the finger down somewhere else must not jump.
+    pc.play(|s| s.finger(Some(Vec2::new(0.9, 0.1))).finger(None));
+    assert!((pc.pointer.x - 884.0).abs() < 1.0, "{:?}", pc.pointer);
+}
+
+#[test]
+fn two_ways_of_holding_the_left_button_are_one_click() {
+    let mut pc = Pc::with(SONY);
+    pc.play(|s| s.pull_right().down(Button::Touchpad).release_right());
+    assert!(pc.held.contains(&PcKey::MouseLeft), "the touchpad still holds it");
+    pc.play(|s| s.up(Button::Touchpad));
+    assert!(pc.held.is_empty());
+    assert_eq!(pc.log.len(), 1);
+}
+
+#[test]
+fn quick_actions_last_while_l1_is_held() {
+    let mut pc = Pc::with(SONY);
+    pc.play(|s| s.down(Button::L1));
+    assert_eq!(pc.brain.mode(), Mode::Quick);
+    for (button, wanted) in [
+        (Button::Bottom, "PlayPause"),
+        (Button::Left, "Mute"),
+        (Button::Top, "Tab+Windows"),
+        (Button::Right, "Ctrl+W"),
+        (Button::DpadLeft, "Windows+Left"),
+        (Button::R1, "Enter"),
+    ] {
+        let mut keys = pc.pressed(|s| s.tap(button));
+        keys.iter_mut().for_each(|k| {
+            let mut parts: Vec<&str> = k.split('+').collect();
+            parts.sort_unstable();
+            *k = parts.join("+");
+        });
+        let mut wanted: Vec<&str> = wanted.split('+').collect();
+        wanted.sort_unstable();
+        assert_eq!(keys, [wanted.join("+")], "{button:?}");
+    }
+    assert_eq!(pc.pressed(|s| s.pull_right().release_right()).len(), 1, "next tab");
+    assert_eq!(pc.pressed(|s| s.pull_left().release_left()).len(), 1, "previous tab");
+    let volume = pc.pressed(|s| s.sticks(Vec2::ZERO, Vec2::new(0.0, -1.0)).wait_ms(500));
+    assert!(volume.len() >= 3 && volume.iter().all(|k| k == "VolumeUp"), "{volume:?}");
+    pc.play(|s| s.sticks(Vec2::ZERO, Vec2::ZERO).up(Button::L1));
+    assert_eq!(pc.brain.mode(), Mode::Moving);
+    assert!(pc.held.is_empty());
+}
+
+#[test]
+fn switching_windows_keeps_alt_down_until_l1_is_let_go() {
+    let mut pc = Pc::with(SONY);
+    let push = Vec2::new(1.0, 0.0);
+    pc.play(|s| {
+        s.down(Button::L1).sticks(push, Vec2::ZERO).sticks(Vec2::ZERO, Vec2::ZERO).sticks(push, Vec2::ZERO)
+    });
+    assert_eq!(pc.log, ["Tab+Alt", "Tab+Alt"]);
+    assert!(pc.held.contains(&PcKey::Alt));
+    pc.play(|s| s.up(Button::L1));
+    assert!(pc.held.is_empty());
+}
+
+#[test]
+fn sliding_on_the_touchpad_turns_the_volume_in_quick_actions() {
+    let mut pc = Pc::with(SONY);
+    pc.play(|s| s.down(Button::L1));
+    let keys =
+        pc.pressed(|s| s.finger(Some(Vec2::new(0.3, 0.5))).finger(Some(Vec2::new(0.5, 0.5))).finger(None));
+    assert_eq!(keys, ["VolumeUp"; 3]);
+}
+
+#[test]
+fn the_keyboard_opens_types_and_closes() {
+    let mut pc = Pc::with(SONY);
+    assert_eq!(pc.brain.keyboard(), None);
+    pc.play(|s| s.down(Button::Top));
+    assert_eq!(pc.brain.mode(), Mode::Typing);
+    assert_eq!(pc.text, "", "opening it is not a space");
+    pc.play(|s| s.up(Button::Top).tap(Button::Bottom).tap(Button::Top).tap(Button::Options));
+    assert_eq!(pc.text.len(), 3, "{:?}", pc.text);
+    assert!(pc.text.ends_with(" \n"));
+    assert!(pc.brain.keyboard().is_some());
+    pc.play(|s| s.tap(Button::Right));
+    assert_eq!(pc.brain.mode(), Mode::Moving);
+    assert_eq!(pc.log.iter().filter(|k| *k == "Escape").count(), 0, "closing it is not Esc");
+}
+
+#[test]
+fn typing_follows_whatever_the_hands_use() {
+    let mut pc = Pc::with(SONY);
+    pc.play(|s| s.tap(Button::Top));
+    let lit = |pc: &Pc| pc.brain.keyboard().unwrap().lit.len();
+    assert_eq!(lit(&pc), 1, "a gyro pad starts with one pointer");
+    pc.play(|s| s.sticks(Vec2::new(-1.0, 0.0), Vec2::ZERO));
+    assert_eq!(lit(&pc), 2, "two thumbs");
+    pc.play(|s| s.pull_left().release_left());
+    assert_eq!(pc.text, "a");
+    pc.play(|s| s.sticks(Vec2::ZERO, Vec2::ZERO).aim_by(Vec2::new(1.0, 0.0), 50));
+    assert_eq!(lit(&pc), 2, "a small tremble does not switch");
+    pc.play(|s| s.aim_by(Vec2::new(8.0, 0.0), 200));
+    assert_eq!(lit(&pc), 1, "a real tilt does");
+}
+
+#[test]
+fn a_pad_without_a_gyro_types_with_two_sticks() {
+    let mut pc = Pc::with(PadAbilities::default());
+    pc.play(|s| s.tap(Button::Top).pull_right().release_right());
+    assert_eq!(pc.text, "k");
+}
+
+#[test]
+fn typing_has_its_own_extras() {
+    let mut pc = Pc::with(SONY);
+    pc.play(|s| s.tap(Button::Top));
+    assert_eq!(pc.pressed(|s| s.tap(Button::LeftStick)), ["Windows+Period"]);
+    assert_eq!(pc.pressed(|s| s.tap(Button::Share)), ["Windows+H"]);
+    assert_eq!(pc.pressed(|s| s.down(Button::L1).tap(Button::DpadLeft).up(Button::L1)), ["Left"]);
+}
+
+#[test]
+fn another_window_in_front_drops_the_half_made_word() {
+    let mut pc = Pc::with(SONY);
+    pc.play(|s| s.tap(Button::Top).pull_right().aim_by(Vec2::new(12.0, 0.0), 300));
+    pc.asks.clear();
+    pc.tell(News::OtherWindow);
+    pc.play(|s| s.release_right().wait_ms(50));
+    assert!(pc.asks.iter().all(|a| !matches!(a.made, words::Made::Swipe { .. })), "{:?}", pc.asks);
+    assert_eq!(pc.text, "");
+}
+
+#[test]
+fn share_and_options_held_for_a_second_switch_everything_off_and_on() {
+    let mut pc = Pc::with(SONY);
+    let hold = |pc: &mut Pc, ms: u64| {
+        pc.play(|s| {
+            s.down(Button::Share).down(Button::Options).wait_ms(ms).up(Button::Options).up(Button::Share)
+        });
+    };
+    hold(&mut pc, 500);
+    assert_eq!(pc.brain.mode(), Mode::Moving, "too short");
+    assert!(pc.log.is_empty(), "and no screenshot or Start menu either: {:?}", pc.log);
+    pc.play(|s| s.pull_right());
+    hold(&mut pc, 2_500);
+    assert_eq!(pc.brain.mode(), Mode::Off(OffReason::Person), "once, not on and off again");
+    assert!(pc.held.is_empty(), "the drag is over");
+    pc.log.clear();
+    let from = pc.pointer;
+    pc.play(|s| {
+        s.release_right().tap(Button::Bottom).tap(Button::Top).sticks(Vec2::ZERO, Vec2::new(1.0, 0.0))
+    });
+    assert!(pc.log.is_empty() && pc.pointer == from, "off means nothing is sent");
+    pc.play(|s| s.sticks(Vec2::ZERO, Vec2::ZERO));
+    hold(&mut pc, 1_100);
+    assert_eq!(pc.brain.mode(), Mode::Moving);
+}
+
+#[test]
+fn it_stays_off_until_every_reason_is_gone() {
+    let mut pc = Pc::with(SONY);
+    pc.tell(News::Game(true));
+    assert_eq!(pc.brain.mode(), Mode::Off(OffReason::Game));
+    pc.tell(News::PadLost);
+    assert_eq!(pc.brain.mode(), Mode::Off(OffReason::PadLost));
+    pc.tell(News::PadBack(SONY));
+    assert_eq!(pc.brain.mode(), Mode::Off(OffReason::Game));
+    pc.tell(News::Game(false));
+    assert_eq!(pc.brain.mode(), Mode::Moving);
+    pc.tell(News::Locked(true)).tell(News::SwitchOff(true)).tell(News::Locked(false));
+    assert_eq!(pc.brain.mode(), Mode::Off(OffReason::Person));
+    pc.tell(News::SwitchOff(false));
+    assert_eq!(pc.brain.mode(), Mode::Moving);
+}
+
+#[test]
+fn buttons_held_when_the_pad_comes_back_are_not_new_presses() {
+    let mut pc = Pc::with(SONY);
+    pc.play(|s| s.down(Button::Bottom));
+    pc.tell(News::PadLost);
+    assert!(pc.held.is_empty());
+    pc.log.clear();
+    pc.tell(News::PadBack(SONY));
+    pc.play(|s| s.wait_ms(50).up(Button::Bottom));
+    assert!(pc.log.is_empty() && pc.held.is_empty());
+    assert_eq!(pc.pressed(|s| s.tap(Button::Bottom)), ["MouseLeft"]);
+}
+
+#[test]
+fn another_controller_taking_over_lets_go_of_everything() {
+    let mut pc = Pc::with(SONY);
+    pc.play(|s| s.pull_right());
+    pc.tell(News::PadBack(PadAbilities::default()));
+    assert!(pc.held.is_empty());
+}
+
+#[test]
+fn the_light_shows_the_mode() {
+    let mut pc = Pc::with(SONY);
+    pc.lights.clear();
+    pc.play(|s| s.tap(Button::Top).tap(Button::Right).down(Button::L1).up(Button::L1));
+    let lights: Vec<&Feel> = pc.lights.iter().filter(|f| matches!(f, Feel::Light(..))).collect();
+    let (blue, green, amber) = (Feel::Light(0, 60, 160), Feel::Light(0, 130, 40), Feel::Light(170, 90, 0));
+    assert_eq!(lights, [&green, &blue, &amber, &blue]);
+}
+
+#[test]
+fn a_gap_in_the_signal_never_makes_the_pointer_jump() {
+    let mut pc = Pc::with(SONY);
+    let desk = Desk { pointer: Vec2::ZERO, screen: SCREEN, targets: &[] };
+    let push = |time_us| PadRecord {
+        right_stick: Vec2::new(1.0, 0.0),
+        ..PadRecord::at_rest(model::PadId(1), time_us)
+    };
+    pc.brain.step(&push(90_000_000), Vec2::ZERO, &desk);
+    let after = pc.brain.step(&push(90_400_000), Vec2::ZERO, &desk);
+    assert!(!after.actions.iter().any(|a| matches!(a, Action::MoveBy(_))), "{after:?}");
+}

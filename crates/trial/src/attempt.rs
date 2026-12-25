@@ -1,4 +1,4 @@
-use model::Action;
+use model::TextEdit;
 use model::tuning::trial as tune;
 
 /// One phrase being copied.
@@ -46,11 +46,11 @@ impl Attempt {
     }
 
     /// Changes the line. Returns true when the person pressed Enter.
-    pub fn apply(&mut self, actions: &[Action], now_us: u64) -> bool {
+    pub fn apply(&mut self, actions: &[TextEdit], now_us: u64) -> bool {
         let mut entered = false;
         for action in actions {
             match action {
-                Action::Type(text) => {
+                TextEdit::Type(text) => {
                     if self.began_us.is_none() {
                         self.began_us = Some(now_us);
                         self.first_is_free = true;
@@ -58,7 +58,7 @@ impl Attempt {
                     self.typed.push_str(text);
                     self.last_change_us = now_us;
                 }
-                Action::Erase(count) => {
+                TextEdit::Erase(count) => {
                     for _ in 0..*count {
                         if self.typed.pop().is_some() {
                             self.erased += 1;
@@ -66,7 +66,7 @@ impl Attempt {
                         }
                     }
                 }
-                Action::Enter => entered = true,
+                TextEdit::Enter => entered = true,
             }
         }
         entered
@@ -178,8 +178,8 @@ mod tests {
 
     const SECOND: u64 = 1_000_000;
 
-    fn typing(text: &str) -> Vec<Action> {
-        vec![Action::Type(text.to_owned())]
+    fn typing(text: &str) -> Vec<TextEdit> {
+        vec![TextEdit::Type(text.to_owned())]
     }
 
     #[test]
@@ -213,7 +213,7 @@ mod tests {
     fn mistakes_left_and_mistakes_fixed_are_counted_apart() {
         let mut attempt = Attempt::new("the cat");
         attempt.apply(&typing("the dog"), 0);
-        attempt.apply(&[Action::Erase(3), Action::Type("cap".into())], SECOND);
+        attempt.apply(&[TextEdit::Erase(3), TextEdit::Type("cap".into())], SECOND);
         let tally = attempt.finish().unwrap();
         assert_eq!((tally.wrong, tally.erased), (1, 3));
         assert!((tally.left_wrong() - 100.0 / 7.0).abs() < 0.01);
@@ -223,7 +223,7 @@ mod tests {
     #[test]
     fn erasing_an_empty_line_is_not_a_mistake() {
         let mut attempt = Attempt::new("a");
-        attempt.apply(&[Action::Erase(4)], 0);
+        attempt.apply(&[TextEdit::Erase(4)], 0);
         assert_eq!(attempt.finish(), None);
         attempt.apply(&typing("a"), 0);
         assert_eq!(attempt.finish().unwrap().erased, 0);
@@ -240,7 +240,7 @@ mod tests {
     fn enter_is_noticed_and_not_typed() {
         let mut attempt = Attempt::new("a");
         assert!(!attempt.apply(&typing("a"), 0));
-        assert!(attempt.apply(&[Action::Enter], 1));
+        assert!(attempt.apply(&[TextEdit::Enter], 1));
         assert_eq!(attempt.typed(), "a");
     }
 
