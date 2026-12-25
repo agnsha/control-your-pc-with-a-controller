@@ -74,7 +74,7 @@ impl Trouble {
             Self::NoReader => (
                 "no reader",
                 "Controllers can't be read",
-                "Something in Windows is in the way. Start the app again, or the PC if that doesn't help.",
+                "Something in Windows is in the way. Start the app again, or else the PC.",
                 Some(("Start again", WayOut::Again)),
             ),
             Self::Meddler(title, says) => ("meddler", title, says, None),
@@ -87,7 +87,7 @@ impl Trouble {
             Self::NoTargets => (
                 "no targets",
                 "Jumping doesn't work right now",
-                "Windows doesn't tell what is on the screen. Steering, clicking and scrolling still work.",
+                "Steering, clicking and scrolling still work. Only the jumps are gone.",
                 Some(("Start again", WayOut::Again)),
             ),
             Self::SettingsLine => (
@@ -248,7 +248,9 @@ mod tests {
             let notice = trouble.notice();
             assert!(codes.insert(notice.code), "{} is there twice", notice.code);
             assert!(!notice.title.ends_with('.') && notice.title.len() < 52, "{}", notice.title);
-            assert!(notice.says.ends_with(['.', '?']) && notice.says.len() < 95, "{}", notice.says);
+            // Beside a button there is less room.
+            let room = if notice.way_out.is_some() { 80 } else { 95 };
+            assert!(notice.says.ends_with(['.', '?']) && notice.says.len() < room, "{}", notice.says);
             for word in ["error", "failed", "invalid", "exception", "null"] {
                 let text = format!("{} {}", notice.title, notice.says).to_lowercase();
                 assert!(!text.contains(word), "{text}: that is no word for people");
