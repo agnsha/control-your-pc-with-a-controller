@@ -89,6 +89,13 @@ impl Person {
                     }
                 }
             }
+            Want::Hold(button, does) => {
+                for (which, what) in &mut facts.holds {
+                    if *which == button {
+                        *what = does;
+                    }
+                }
+            }
             Want::Wheel(slice, does) => facts.wheel[slice] = does,
             Want::UsualWheel => facts.wheel = WHEEL,
             Want::Program(which) => {

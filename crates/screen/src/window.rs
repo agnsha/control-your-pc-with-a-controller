@@ -74,6 +74,8 @@ pub struct Window {
     pub(crate) game: Game,
     /// Dots that were clicked on the page for aiming.
     pub(crate) tries: u32,
+    /// The sheet of a button shows what it does when held.
+    pub(crate) held: bool,
     put_away: Vec<&'static str>,
     text_box: Option<Area>,
     pub(crate) wants: Vec<Want>,
@@ -96,6 +98,7 @@ impl Window {
             guide: None,
             game: Game::default(),
             tries: 0,
+            held: false,
             put_away: Vec::new(),
             text_box: None,
             wants: Vec::new(),
@@ -140,6 +143,7 @@ impl Window {
 
     /// Opens a sheet, for tests and pictures.
     pub fn open_sheet(&mut self, sheet: Sheet) {
+        self.held = false;
         self.sheet = Some((sheet, false));
     }
 

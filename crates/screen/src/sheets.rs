@@ -26,12 +26,21 @@ pub(crate) const fn size(sheet: Sheet) -> Vec2 {
 pub(crate) fn draw(w: &mut Window, sheet: Sheet, area: Area, facts: &Facts) -> bool {
     match sheet {
         Sheet::Button(button) => {
-            let now = facts.layout.iter().find(|(b, _)| *b == button).map(|(_, does)| *does);
+            let held = w.held;
+            let jobs = if held { &facts.holds } else { &facts.layout };
+            let now = jobs.iter().find(|(b, _)| *b == button).map(|(_, does)| *does);
             let whose = facts.program.and_then(|i| facts.programs.get(i));
             let under = whose.map_or_else(|| "In every program".to_owned(), |name| format!("Only in {name}"));
             let closed = head(&mut w.ui, area, facts.names.of(button), &under);
+            let tabs = Area::new(area.max.x - 290.0, area.min.y + 20.0, area.max.x - 68.0, area.min.y + 56.0);
+            if let Some(i) = w.ui.choices(id("press or hold", 0), tabs, &["Press", "Hold"], usize::from(held))
+            {
+                w.held = i == 1;
+                w.ui.m.keep_going();
+            }
             let picked = list(&mut w.ui, Area { min: area.min + at(20.0, 84.0), max: area.max }, now, 3);
-            w.wants.extend(picked.map(|does| Want::Button(button, does)));
+            let want = if held { Want::Hold } else { Want::Button };
+            w.wants.extend(picked.map(|does| want(button, does)));
             closed || picked.is_some()
         }
         Sheet::Wheel(slice) => wheel(w, slice, area, facts),

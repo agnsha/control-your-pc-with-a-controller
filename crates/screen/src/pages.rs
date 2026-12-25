@@ -177,7 +177,9 @@ fn button_row(ui: &mut Ui, facts: &Facts, button: Button, does: Does, area: Area
         };
         let room = area.size().x - 80.0;
         ui.c.short(does.name(), at(area.min.x + 50.0, y - 2.0), t::NAME, room, Align::Left, theme.text);
-        ui.c.text(name, at(area.min.x + 50.0, y + 15.0), t::SMALL, Align::Left, theme.soft);
+        let second = facts.holds.iter().find(|(b, d)| *b == button && *d != Does::Nothing);
+        let under = second.map_or_else(|| name.to_owned(), |(_, d)| format!("{name}, hold: {}", d.name()));
+        ui.c.short(&under, at(area.min.x + 50.0, y + 15.0), t::SMALL, room, Align::Left, theme.soft);
         ui.c.icon("chevron-right", at(area.max.x - 20.0, y), 15.0, theme.faint.fade(0.5 + touch.over * 0.5));
     });
     touch.clicked
