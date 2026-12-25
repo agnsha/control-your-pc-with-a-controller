@@ -126,7 +126,9 @@ fn it_goes_where_the_stick_points_and_never_behind() {
 #[test]
 fn a_nudge_is_never_a_flick() {
     // Quick and light, or all the way but slow.
-    for (tilt, rise_ms, hold_ms) in [(0.4, 20, 20), (0.6, 12, 30), (0.8, 16, 40), (1.0, 40, 220), (1.0, 160, 90)] {
+    for (tilt, rise_ms, hold_ms) in
+        [(0.4, 20, 20), (0.6, 12, 30), (0.8, 16, 40), (1.0, 40, 220), (1.0, 160, 90)]
+    {
         let mut rig = Rig::new(Vec2::new(300.0, 520.0), toolbar());
         rig.wishes.magnet = 0.0;
         rig.push(RIGHT * tilt, rise_ms, hold_ms);

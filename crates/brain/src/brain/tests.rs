@@ -432,11 +432,7 @@ fn the_person_can_switch_it_on_in_a_game() {
 fn speeds_can_be_set() {
     let run = |speed: f32| {
         let mut pc = Pc::that_types(PadAbilities::default());
-        pc.brain.set_preferences(Preferences {
-            pointer_speed: speed,
-            scroll_speed: speed,
-            ..everything()
-        });
+        pc.brain.set_preferences(Preferences { pointer_speed: speed, scroll_speed: speed, ..everything() });
         pc.play(|s| s.sticks(Vec2::new(0.0, 1.0), Vec2::new(1.0, 0.0)).wait_ms(200));
         (pc.pointer.x - 500.0, pc.wheel.y)
     };

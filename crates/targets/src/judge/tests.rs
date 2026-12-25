@@ -40,7 +40,7 @@ fn read(text: &str) -> Vec<(Thing, bool, &str)> {
                 })
             });
             let at: Vec<f32> = parts[2..].iter().map(|n| n.parse().unwrap()).collect();
-            (Thing { area: Area::new(at[0], at[1], at[2], at[3]), control, can }, yes, words.trim())
+            (Thing { area: Area::new(at[0], at[1], at[2], at[3]), control, can, name: 0 }, yes, words.trim())
         })
         .collect()
 }

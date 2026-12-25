@@ -121,6 +121,7 @@ impl WindowsLook {
             details.AddProperty(UIA_BoundingRectanglePropertyId)?;
             details.AddProperty(UIA_ControlTypePropertyId)?;
             details.AddProperty(UIA_IsEnabledPropertyId)?;
+            details.AddProperty(UIA_AutomationIdPropertyId)?;
             for (ability, _) in ABILITIES {
                 details.AddProperty(ability)?;
             }
@@ -162,7 +163,9 @@ impl WindowsLook {
                 };
                 let can = ABILITIES.iter().filter(|(what, _)| has(*what));
                 let can = can.fold(Can::default(), |all, (_, can)| all.and(*can));
-                all.push(Thing { area: to_area(thing.CachedBoundingRectangle()?), control, can });
+                // Only a number made from it is kept.
+                let name = thing.CachedAutomationId().map_or(0, |name| Target::mix(&name));
+                all.push(Thing { area: to_area(thing.CachedBoundingRectangle()?), control, can, name });
             }
             Ok(all)
         }
@@ -186,7 +189,12 @@ impl Look for WindowsLook {
             // here that says "success".
             if let Some(own) = own.as_ref().filter(|own| own.id == frame.id.0 as usize) {
                 let things = own.things.iter();
-                found.extend(things.map(|(area, kind)| Found { window: place, area: *area, kind: *kind }));
+                found.extend(things.map(|(area, kind)| Found {
+                    window: place,
+                    area: *area,
+                    kind: *kind,
+                    name: 0,
+                }));
                 continue;
             }
             match self.look_into(frame.id) {
@@ -198,7 +206,9 @@ impl Look for WindowsLook {
         // SAFETY: a plain question.
         let front = unsafe { GetForegroundWindow() };
         let front = windows.iter().position(|w| w.id == front).unwrap_or(usize::MAX);
-        tidy(&found, &windows, front, screen)
+        let mut targets = tidy(&found, &windows, front, screen);
+        likely::judge(&mut targets);
+        targets
     }
 }
 

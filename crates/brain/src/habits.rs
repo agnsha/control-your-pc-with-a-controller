@@ -371,7 +371,8 @@ impl Habits {
                     all.turns = [a, b, c, d].map(|t| t.clamp(-tune::TURN_MOST, tune::TURN_MOST));
                     all.fast = fast.clamp(-1.0, 1.0);
                     if let ([turn, far, flicks], true) = (off, new) {
-                        let keep = |v: f32, usual: f32| v.clamp(usual * tune::SPREADS.0, usual * tune::SPREADS.1);
+                        let keep =
+                            |v: f32, usual: f32| v.clamp(usual * tune::SPREADS.0, usual * tune::SPREADS.1);
                         all.flicks = flicks.clamp(0.0, 1_000.0);
                         all.off =
                             Vec2::new(keep(*turn, lock_on::ANGLE_SPREAD), keep(*far, lock_on::REACH_SPREAD));

@@ -70,6 +70,8 @@ pub struct Thing {
     pub control: Control,
     /// What can be done with it.
     pub can: Can,
+    /// Made from the name that its program gives it, or zero without one.
+    pub name: u64,
 }
 
 const ACTS: Can = Can::INVOKE.and(Can::TOGGLE).and(Can::SELECT).and(Can::EXPAND);
@@ -99,11 +101,7 @@ fn alone(thing: &Thing) -> Option<TargetKind> {
         // reached with the Tab key too.
         Control::Image | Control::Around => acts && can.any(Can::FOCUS),
     };
-    if clicks {
-        Some(TargetKind::Click)
-    } else {
-        can.any(Can::SCROLL).then_some(TargetKind::Scroll)
-    }
+    if clicks { Some(TargetKind::Click) } else { can.any(Can::SCROLL).then_some(TargetKind::Scroll) }
 }
 
 fn room(area: Area) -> f32 {
@@ -157,7 +155,7 @@ pub fn usable(things: &[Thing], window: Area, place: usize) -> Vec<Found> {
                 }
             }
         }
-        kept.push((Found { window: place, area: thing.area, kind }, thing.control));
+        kept.push((Found { window: place, area: thing.area, kind, name: thing.name }, thing.control));
     }
     kept.into_iter().map(|(found, _)| found).collect()
 }

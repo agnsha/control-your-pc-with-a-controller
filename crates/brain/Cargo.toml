@@ -17,4 +17,5 @@ words.workspace = true
 [dev-dependencies]
 motion.workspace = true
 pretend.workspace = true
+targets.workspace = true
 proptest.workspace = true

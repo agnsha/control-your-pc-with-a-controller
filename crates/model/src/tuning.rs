@@ -480,7 +480,7 @@ pub mod habits {
     /// The most times that this counts.
     pub const NOT_MOST: f32 = 4.0;
     /// How much of what things look like counts, and the most it can say.
-    pub const USUAL: f32 = 0.5;
+    pub const USUAL: f32 = 0.35;
     /// See [`USUAL`].
     pub const USUAL_MOST: f32 = 3.0;
     /// How much one click says about how shaky a hand is.

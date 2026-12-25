@@ -349,7 +349,8 @@ impl Push {
             let t = t.clamp(0.0, 1.0);
             t * t * (3.0 - 2.0 * t)
         };
-        let gets_going = tune::STARTS_AT + (1.0 - tune::STARTS_AT) * soft(since(self.since_us) / tune::STARTS_US);
+        let gets_going =
+            tune::STARTS_AT + (1.0 - tune::STARTS_AT) * soft(since(self.since_us) / tune::STARTS_US);
         // Only a stick that is held at its rim goes on getting faster.
         let hurry = self.rim_us.map_or(0.0, |t| soft((since(t) - tune::HURRY_AFTER_US) / tune::HURRY_US));
         let hurry = 1.0 + (tune::HURRY - 1.0) * hurry;

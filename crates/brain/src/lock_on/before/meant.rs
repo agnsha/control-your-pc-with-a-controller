@@ -11,8 +11,8 @@
 //! The first two are measured in "spreads", how far off people usually are,
 //! so the sum is the logarithm of a likelihood.
 
-use super::habits::{Habits, turn_between};
 use super::Preferences;
+use super::habits::{Habits, turn_between};
 use super::tune::lock_on as tune;
 use crate::Desk;
 use model::{Target, TargetKind, Vec2};
@@ -123,4 +123,3 @@ pub(crate) fn landing(target: &Target, from: Vec2) -> Vec2 {
     let x = from.x.max(target.area.min.x + margin).min(target.area.max.x - margin);
     Vec2::new(x, middle.y)
 }
-

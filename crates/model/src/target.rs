@@ -54,6 +54,10 @@ pub enum TargetKind {
     Scroll,
 }
 
+/// The usual way to mix numbers into one.
+const FNV_START: u64 = 0xCBF2_9CE4_8422_2325;
+const FNV_TIMES: u64 = 0x0000_0100_0000_01B3;
+
 /// Something on screen worth pointing at.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Target {
@@ -78,6 +82,21 @@ impl Target {
         Self { area, kind, in_front: true, mark: Self::mark_of(area, kind, Area::default()), likely: 0.0 }
     }
 
+    /// One number from the letters of a name, and zero for no name.
+    #[must_use]
+    pub fn mix(letters: &[u16]) -> u64 {
+        let mixed = |all: u64, letter: &u16| (all ^ u64::from(*letter)).wrapping_mul(FNV_TIMES);
+        if letters.is_empty() { 0 } else { letters.iter().fold(FNV_START, mixed).max(1) }
+    }
+
+    /// The mark of a thing that its program has a name for. It stays the same
+    /// when the page scrolls or the window changes.
+    #[must_use]
+    pub fn mark_named(name: u64, kind: TargetKind, size: Vec2) -> u64 {
+        let high = (size.y / 12.0).round() as u64;
+        ((name ^ kind as u64).wrapping_mul(FNV_TIMES) ^ high).wrapping_mul(FNV_TIMES)
+    }
+
     /// The mark of a thing in a window. Small shifts do not change it.
     #[must_use]
     pub fn mark_of(area: Area, kind: TargetKind, window: Area) -> u64 {
@@ -87,10 +106,7 @@ impl Target {
         [place.x, place.y, size.x, size.y]
             .into_iter()
             .map(|v| (v / STEP).round() as i64)
-            // The usual way to mix numbers into one (FNV).
-            .fold(0xCBF2_9CE4_8422_2325 ^ kind as u64, |all, part| {
-                (all ^ part.cast_unsigned()).wrapping_mul(0x0000_0100_0000_01B3)
-            })
+            .fold(FNV_START ^ kind as u64, |all, part| (all ^ part.cast_unsigned()).wrapping_mul(FNV_TIMES))
     }
 }
 
@@ -104,5 +120,15 @@ mod tests {
         assert_eq!(area.keep_inside(Vec2::new(-5.0, 80.0)), Vec2::new(0.0, 49.0));
         assert_eq!(area.keep_inside(Vec2::new(100.0, 10.0)), Vec2::new(99.0, 10.0));
         assert!(area.contains(area.keep_inside(Vec2::new(1e9, 1e9))));
+    }
+
+    #[test]
+    fn a_named_thing_keeps_its_mark_wherever_it_goes() {
+        let name = |text: &str| Target::mix(&text.encode_utf16().collect::<Vec<_>>());
+        let size = Vec2::new(90.0, 30.0);
+        let mark = |text| Target::mark_named(name(text), TargetKind::Click, size);
+        assert_eq!(name(""), 0);
+        assert_eq!(mark("send"), mark("send"));
+        assert_ne!(mark("send"), mark("sent"));
     }
 }

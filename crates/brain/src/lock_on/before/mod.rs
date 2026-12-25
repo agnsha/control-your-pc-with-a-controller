@@ -5,9 +5,9 @@ pub(super) mod habits;
 mod meant;
 mod tune;
 
+use crate::Desk;
 use habits::{Habits, Start};
 use meant::Strength;
-use crate::Desk;
 
 /// What could be set then.
 #[derive(Clone, Copy)]
@@ -24,8 +24,8 @@ impl Default for Preferences {
     }
 }
 use model::tuning::moving;
-use tune::{habits as habit, lock_on as limits};
 use model::{Area, Target, TargetKind, Vec2};
+use tune::{habits as habit, lock_on as limits};
 
 /// What the stick does to the pointer in one reading.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -512,7 +512,8 @@ fn holder(desk: &Desk<'_>) -> Option<Target> {
     let screen = desk.screen.size();
     smallest(desk, desk.pointer).filter(|t| {
         let size = t.area.size();
-        size.y <= screen.y * limits::HOLDS_UP_TO && (size.x <= screen.x * limits::HOLDS_UP_TO || size.y < 80.0)
+        size.y <= screen.y * limits::HOLDS_UP_TO
+            && (size.x <= screen.x * limits::HOLDS_UP_TO || size.y < 80.0)
     })
 }
 
@@ -530,4 +531,3 @@ fn settle(desk: &Desk<'_>, wishes: &Preferences) -> Option<Target> {
         .min_by(|a, b| a.0.total_cmp(&b.0))
         .map(|(_, t)| *t)
 }
-

@@ -4,8 +4,8 @@
 //! Everything here is numbers. Programs and things on the screen are known by
 //! marks made from a file name or from sizes and places, never by their words.
 
-use model::Vec2;
 use super::tune::{habits as tune, lock_on};
+use model::Vec2;
 use std::collections::BTreeMap;
 
 /// A flick on the way to something.
@@ -233,4 +233,3 @@ fn forget_the_least<K: Copy + Ord>(times: &mut BTreeMap<K, f32>) {
         }
     }
 }
-

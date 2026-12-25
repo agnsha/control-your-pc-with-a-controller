@@ -36,6 +36,8 @@ fn read_all(folder: &Path, into: &mut String) {
         let path = entry.unwrap().path();
         if path.is_dir() {
             read_all(&path, into);
+        } else if ["tests.rs", "measure.rs"].iter().any(|test| path.ends_with(test)) {
+            // Not a part of the app.
         } else if path.extension().is_some_and(|e| e == "rs") {
             into.push_str(&fs::read_to_string(path).unwrap());
         }

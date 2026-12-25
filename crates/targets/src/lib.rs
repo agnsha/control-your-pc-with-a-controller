@@ -8,6 +8,7 @@
 
 mod board;
 mod judge;
+mod likely;
 #[cfg(windows)]
 mod look;
 mod own;
@@ -16,6 +17,7 @@ mod when;
 
 pub use board::{Board, Finder, Look};
 pub use judge::{Can, Control, Thing, usable};
+pub use likely::judge as judge_looks;
 #[cfg(windows)]
 pub use look::WindowsLook;
 pub use own::OwnWindow;

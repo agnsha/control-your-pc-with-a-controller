@@ -21,6 +21,8 @@ pub struct Found {
     pub area: Area,
     /// What it is for.
     pub kind: TargetKind,
+    /// See [`crate::Thing::name`].
+    pub name: u64,
 }
 
 fn overlap(a: Area, b: Area) -> Option<Area> {
@@ -79,7 +81,10 @@ pub fn tidy<Id: Copy>(
             area,
             kind: thing.kind,
             in_front: thing.window == front,
-            mark: Target::mark_of(thing.area, thing.kind, frame.area),
+            mark: match thing.name {
+                0 => Target::mark_of(thing.area, thing.kind, frame.area),
+                name => Target::mark_named(name, thing.kind, size),
+            },
             likely: 0.0,
         });
         if targets.len() == tune::MOST {
@@ -100,7 +105,7 @@ mod tests {
     }
 
     fn found(window: usize, left: f32, top: f32, right: f32, bottom: f32) -> Found {
-        Found { window, area: Area::new(left, top, right, bottom), kind: TargetKind::Click }
+        Found { window, area: Area::new(left, top, right, bottom), kind: TargetKind::Click, name: 0 }
     }
 
     #[test]
