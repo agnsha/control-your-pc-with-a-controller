@@ -1,7 +1,7 @@
 CONTROL YOUR PC WITH A CONTROLLER (CYPWAC)
 
 Use your whole PC with a game controller: pointer, clicks, scrolling, music and
-typing by voice, in any program. Nothing you do or say is sent anywhere.
+typing by voice, in any program. The app sends nothing anywhere.
 
 https://github.com/agnsha/control-your-pc-with-a-controller
 
@@ -55,8 +55,9 @@ All buttons are in "What the buttons do".
 
 SPEAKING
 
-Voice typing runs on your PC (Whisper). It needs a voice model of about 190 MB,
-which you download once. The app never starts that download by itself.
+At first Windows' own voice typing writes down what you say, and that sends
+your voice to Microsoft. To keep it on your PC, open Settings in the app's
+window, "Speak to type", and download the voice model once (190 MB).
 
 
 CONNECT A DUALSHOCK 4
@@ -79,9 +80,8 @@ IF SOMETHING IS OFF
 
 It does not lock on to buttons:  some programs do not say where their buttons
                                  are. There the stick only moves the pointer.
-Speaking does not start:         click into a text box first. A microphone and
-                                 the voice model are needed. The app's window
-                                 says what is missing, under Settings.
+Speaking does not start:         click into a text box first. The app's
+                                 window says what is missing, under Settings.
 Nothing happens in one window:   it runs as administrator, and Windows blocks
                                  other programs there. The app says so.
 It switches itself off:          a game is in front. Hold Share and Options

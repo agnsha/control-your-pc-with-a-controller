@@ -39,9 +39,15 @@ fn read_all(folder: &Path, into: &mut String) {
         } else if ["tests.rs", "measure.rs"].iter().any(|test| path.ends_with(test)) {
             // Not a part of the app.
         } else if path.extension().is_some_and(|e| e == "rs") {
-            into.push_str(&fs::read_to_string(path).unwrap());
+            read_file(&path, into);
         }
     }
+}
+
+/// Without its tests, which are not a part of the app.
+fn read_file(path: &Path, into: &mut String) {
+    let source = fs::read_to_string(path).unwrap().replace("\r\n", "\n");
+    into.push_str(source.split("#[cfg(test)]\nmod tests {").next().unwrap());
 }
 
 fn needs(manifest: &str) -> Vec<&str> {
@@ -74,7 +80,8 @@ fn only_parts_that_touch_the_system_talk_to_windows() {
 /// `hears`; nothing else may name an address or a way to get there.
 #[test]
 fn only_the_voice_model_download_goes_online() {
-    let download = fs::read_to_string(root().join("crates/hears/src/get.rs")).unwrap();
+    let mut download = String::new();
+    read_file(&root().join("crates/hears/src/get.rs"), &mut download);
     assert_eq!(download.matches("https://").count(), 1, "one address");
     for (name, _, mut source) in parts() {
         for way in ["std::net", "TcpStream", "UdpSocket", "WinHttp", "WinInet", "URLDownload", "Networking"] {
@@ -84,6 +91,12 @@ fn only_the_voice_model_download_goes_online() {
             let all = source.len();
             source = source.replace(&download, "");
             assert!(source.len() < all, "the download was not found");
+        }
+        if name == "controller" {
+            // A person's own shortcut may be an address, for their browser.
+            for start in ["https://", "http://"] {
+                source = source.replacen(&format!("strip_prefix(\"{start}\")"), "", 1);
+            }
         }
         for way in ["curl", "https://", "http://"] {
             assert!(!source.contains(way), "{name} uses {way}");

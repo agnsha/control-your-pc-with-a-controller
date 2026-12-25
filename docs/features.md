@@ -24,7 +24,7 @@ Ranked by how much they help how many people, and by how likely they are to get 
 | Feature | What it does |
 | --- | --- |
 | Next click | A faint outline on what you will likely click next; press the right stick to go there |
-| Voice typing | Whisper on the PC, after a one-time model download that you start |
+| Voice typing on your PC | Whisper, after a one-time model download that you start. Until then Windows does it |
 | Hold actions | A second thing for a button when it is held |
 | Own shortcuts | Your keyboard shortcuts on buttons |
 | More actions | More to choose from for every button |
@@ -36,7 +36,7 @@ Ranked by how much they help how many people, and by how likely they are to get 
 | --- | --- | --- |
 | Jump to a button | Flick the right stick and let go | On |
 | The thin line where it lands | One pixel, faint, gone after a moment | On, with a switch on the page "Aim" |
-| Speak to type | Triangle starts and stops voice typing on the PC, with Whisper | On |
+| Speak to type | Triangle starts and stops voice typing | On |
 | Light and ticks | Colour for the mode, a small tick on landing | On |
 | Leave games alone | Goes quiet while a game is in front | On |
 | Your own buttons, and others for one program | Choose from the list of actions | |
