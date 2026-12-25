@@ -406,8 +406,9 @@ fn a_key_that_stays_down_by_mistake_is_let_go_and_noted() {
 #[test]
 fn a_creeping_pointer_can_be_fixed_from_the_menu() {
     let mut rig = Rig::with_pad();
+    rig.tell(Told::Say("Line 13 makes no sense.".into(), Mood::Warning));
     rig.tell(Told::HoldStill);
-    assert!(rig.sign().contains("table"));
+    assert!(rig.sign().contains("table"), "what they asked for comes first");
     // Carried to the table first, which must not count as moving.
     rig.play(|s| s.aim_by(Vec2::new(60.0, 20.0), 1_500).wait_ms(3_200));
     assert!(rig.sign().contains("Done"), "{}", rig.sign());

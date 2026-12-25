@@ -195,6 +195,9 @@ impl<O: Outlet> Session<O> {
             Told::HoldStill => {
                 if self.active.is_some() {
                     self.stillness = Stillness::Wanted { at_us: self.now_us + tune::PUT_DOWN_US };
+                    // They asked for this just now, so it comes before
+                    // whatever else is on the sign.
+                    (self.sign, self.waiting) = (None, VecDeque::new());
                     self.say("Put the controller on a table and let go of it.", Mood::Warning);
                 }
             }
