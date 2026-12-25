@@ -39,6 +39,14 @@ pub enum Does {
     Carry,
     Mute,
     Keyboard,
+    Shortcut1,
+    Shortcut2,
+    Shortcut3,
+    Shortcut4,
+    Shortcut5,
+    Shortcut6,
+    Shortcut7,
+    Shortcut8,
     Nothing,
 }
 
@@ -49,13 +57,15 @@ pub(crate) enum Way {
     Hold(PcKey),
     /// Pressed once, with others held around it.
     Press(&'static [PcKey], PcKey),
+    /// One of the person's own, from 0.
+    Shortcut(u8),
     /// Needs the rest of the brain.
     Special,
 }
 
 impl Does {
     /// All of them, in the order of the list to pick from.
-    pub const ALL: [Self; 34] = [
+    pub const ALL: [Self; 42] = [
         Self::Click,
         Self::RightClick,
         Self::MiddleClick,
@@ -89,6 +99,14 @@ impl Does {
         Self::Carry,
         Self::Mute,
         Self::Keyboard,
+        Self::Shortcut1,
+        Self::Shortcut2,
+        Self::Shortcut3,
+        Self::Shortcut4,
+        Self::Shortcut5,
+        Self::Shortcut6,
+        Self::Shortcut7,
+        Self::Shortcut8,
         Self::Nothing,
     ];
 
@@ -129,6 +147,14 @@ impl Does {
             Self::Carry => "Move the window",
             Self::Mute => "Mute",
             Self::Keyboard => "Controller keyboard",
+            Self::Shortcut1 => "Shortcut 1",
+            Self::Shortcut2 => "Shortcut 2",
+            Self::Shortcut3 => "Shortcut 3",
+            Self::Shortcut4 => "Shortcut 4",
+            Self::Shortcut5 => "Shortcut 5",
+            Self::Shortcut6 => "Shortcut 6",
+            Self::Shortcut7 => "Shortcut 7",
+            Self::Shortcut8 => "Shortcut 8",
             Self::Nothing => "Nothing",
         }
     }
@@ -166,6 +192,14 @@ impl Does {
             Self::NextSlide => Way::Press(&[], PcKey::PageDown),
             Self::PreviousSlide => Way::Press(&[], PcKey::PageUp),
             Self::Mute => Way::Press(&[], PcKey::Mute),
+            Self::Shortcut1 => Way::Shortcut(0),
+            Self::Shortcut2 => Way::Shortcut(1),
+            Self::Shortcut3 => Way::Shortcut(2),
+            Self::Shortcut4 => Way::Shortcut(3),
+            Self::Shortcut5 => Way::Shortcut(4),
+            Self::Shortcut6 => Way::Shortcut(5),
+            Self::Shortcut7 => Way::Shortcut(6),
+            Self::Shortcut8 => Way::Shortcut(7),
             Self::Speak
             | Self::Escape
             | Self::Erase

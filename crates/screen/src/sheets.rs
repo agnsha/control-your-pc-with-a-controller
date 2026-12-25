@@ -17,7 +17,8 @@ pub(crate) const fn size(sheet: Sheet) -> Vec2 {
     match sheet {
         Sheet::Button(_) => at(640.0, 600.0),
         Sheet::Wheel(_) => at(720.0, 600.0),
-        Sheet::ReadyMade => at(600.0, 418.0),
+        Sheet::ReadyMade => at(600.0, 474.0),
+        Sheet::Shortcuts => at(600.0, 520.0),
         Sheet::Forget => at(420.0, 214.0),
     }
 }
@@ -45,6 +46,7 @@ pub(crate) fn draw(w: &mut Window, sheet: Sheet, area: Area, facts: &Facts) -> b
         }
         Sheet::Wheel(slice) => wheel(w, slice, area, facts),
         Sheet::ReadyMade => ready_made(w, area, facts),
+        Sheet::Shortcuts => shortcuts(w, area, facts),
         Sheet::Forget => forget(w, area),
     }
 }
@@ -180,8 +182,40 @@ fn ready_made(w: &mut Window, area: Area, facts: &Facts) -> bool {
             picked = Some(kind);
         }
     }
+    let place = Area::new(area.min.x + 20.0, area.max.y - 56.0, area.min.x + 204.0, area.max.y - 20.0);
+    if w.ui.button(id("to shortcuts", 0), place, Some("command"), "Your shortcuts", Kind::Plain) {
+        w.sheet = Some((Sheet::Shortcuts, false));
+        w.ui.m.keep_going();
+    }
     w.wants.extend(picked.map(Want::ReadyMade));
     closed || picked.is_some()
+}
+
+fn shortcuts(w: &mut Window, area: Area, facts: &Facts) -> bool {
+    let ui = &mut w.ui;
+    let theme = ui.t;
+    let closed = head(ui, area, "Your shortcuts", "Give them to a button or a slice of the wheel.");
+    for (i, says) in facts.shortcuts.iter().enumerate().take(8) {
+        let y = area.min.y + 108.0 + i as f32 * 40.0;
+        let name = format!("Shortcut {}", i + 1);
+        ui.c.text(&name, at(area.min.x + 28.0, y), t::NAME, Align::Left, theme.text);
+        let (says, ink) =
+            if says == "nothing" { ("not set yet", theme.faint) } else { (says.as_str(), theme.soft) };
+        ui.c.short(says, at(area.min.x + 150.0, y), t::BODY, area.size().x - 180.0, Align::Left, ink);
+    }
+    let y = area.max.y - 56.0;
+    let place = Area::new(area.min.x + 20.0, y, area.min.x + 220.0, y + 36.0);
+    if ui.button(id("shortcut file", 0), place, Some("file-text"), "Open settings file", Kind::Main) {
+        w.wants.push(Want::File);
+    }
+    ui.c.text(
+        "Change them there, and save.",
+        at(area.min.x + 236.0, y + 23.0),
+        t::SMALL,
+        Align::Left,
+        theme.soft,
+    );
+    closed
 }
 
 fn forget(w: &mut Window, area: Area) -> bool {

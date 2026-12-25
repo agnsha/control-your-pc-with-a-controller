@@ -144,6 +144,8 @@ pub enum Wish {
     Feel(PadId, Feel),
     /// Write this down for later.
     Log(String),
+    /// Open what the shortcut of this number stands for.
+    Open(u8),
 }
 
 struct Pad {
@@ -663,6 +665,7 @@ impl<O: Outlet> Session<O> {
                     self.board.wipe();
                     self.when.changed(self.now_us);
                 }
+                Action::Open(which) => wishes.push(Wish::Open(*which)),
                 Action::Edit(_) | Action::MoveBy(_) | Action::MoveTo(_) => {}
             }
         }

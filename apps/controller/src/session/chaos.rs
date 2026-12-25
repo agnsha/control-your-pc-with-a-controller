@@ -114,7 +114,7 @@ impl Storm {
             match wish {
                 Wish::Ask(request) => self.asked.push(request.id),
                 Wish::Log(line) => assert!(!line.contains("a mistake"), "{line} after {note}"),
-                Wish::Feel(..) => {}
+                Wish::Feel(..) | Wish::Open(_) => {}
             }
         }
     }
@@ -206,6 +206,12 @@ impl Storm {
                 }
                 let brain = brain::Preferences {
                     layout,
+                    shortcuts: std::array::from_fn(|_| match self.chance.below(3) {
+                        0 => brain::Shortcut::Unset,
+                        1 => brain::Shortcut::Open,
+                        _ => brain::Chord::parse("Ctrl+Shift+Win+Q")
+                            .map_or(brain::Shortcut::Unset, brain::Shortcut::Keys),
+                    }),
                     magnet: self.chance.unit(),
                     slices: std::array::from_fn(|_| {
                         brain::Does::ALL[self.chance.below(brain::Does::ALL.len())]

@@ -1,10 +1,11 @@
 //! The settings file: plain text, one setting a line.
 
-use brain::{Does, Layout, Preferences};
+use brain::{Chord, Does, Layout, Preferences, Shortcut};
 use model::Button;
 use model::tuning::typing;
 use screen::Look;
 use std::collections::BTreeMap;
+use std::path::Path;
 use support::Flip;
 
 /// What counts at this moment, in the program that is in front.
@@ -62,6 +63,8 @@ pub struct Choices {
     pub usual: Settings,
     /// What is different in some programs, by the name of their file.
     pub programs: BTreeMap<String, Own>,
+    /// What the shortcuts that open something open.
+    pub opens: [Option<String>; 8],
 }
 
 /// What is different in one program.
@@ -141,6 +144,42 @@ const fn place(button: Button) -> &'static str {
         | Button::Touchpad
         | Button::Mute => "",
     }
+}
+
+/// What the line of a shortcut begins with, before its number.
+const SHORTCUT: &str = "shortcut ";
+/// What comes before an address or a file.
+const OPEN: &str = "open ";
+
+/// May this be opened? A web address, or a file by its full path on this PC.
+/// Nothing else, so that no other program can be told what to do.
+#[must_use]
+pub fn may_open(target: &str) -> Open {
+    let lower = target.to_ascii_lowercase();
+    if let Some(rest) = lower.strip_prefix("https://").or_else(|| lower.strip_prefix("http://")) {
+        let odd = |c: char| c.is_whitespace() || c.is_control() || c == '"';
+        return if rest.is_empty() || rest.contains(odd) { Open::Refused } else { Open::Fine };
+    }
+    let path = Path::new(target);
+    // Not a file of another PC, which would have to be fetched.
+    if !path.is_absolute() || target.starts_with(r"\\") || target.starts_with("//") {
+        Open::Refused
+    } else if path.is_file() {
+        Open::Fine
+    } else {
+        Open::Missing
+    }
+}
+
+/// What [`may_open`] found.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Open {
+    /// It can be opened.
+    Fine,
+    /// A full path to a file that is not there at the moment.
+    Missing,
+    /// Not something that is opened.
+    Refused,
 }
 
 /// What the line for a button's second job begins with.
@@ -224,6 +263,46 @@ impl Choices {
         }
     }
 
+    /// The words of a shortcut, as in the file.
+    #[must_use]
+    pub fn shortcut(&self, which: usize) -> String {
+        match self.usual.brain.shortcuts.get(which) {
+            Some(Shortcut::Keys(chord)) => chord.name(),
+            Some(Shortcut::Open) => {
+                let target = self.opens.get(which).and_then(Option::as_deref);
+                target.map_or_else(|| "nothing".to_owned(), |target| format!("{OPEN}{target}"))
+            }
+            Some(Shortcut::Unset) | None => "nothing".to_owned(),
+        }
+    }
+
+    /// Takes the line of a shortcut. `None` when something is wrong with it.
+    fn take_shortcut(&mut self, number: &str, value: &str) -> Option<()> {
+        let which = number.parse::<usize>().ok()?.checked_sub(1)?;
+        let slot = self.usual.brain.shortcuts.get_mut(which)?;
+        let target = self.opens.get_mut(which)?;
+        if let Some((word, rest)) = value.split_at_checked(OPEN.len())
+            && word.eq_ignore_ascii_case(OPEN)
+        {
+            // Windows' "Copy as path" puts quotes around it.
+            let rest = rest.trim().trim_matches('"');
+            let found = may_open(rest);
+            if found == Open::Refused {
+                return None;
+            }
+            (*slot, *target) = (Shortcut::Open, Some(rest.to_owned()));
+            // A missing file stays written down, and is still told about.
+            return (found == Open::Fine).then_some(());
+        }
+        let keys = if value.eq_ignore_ascii_case("nothing") {
+            Shortcut::Unset
+        } else {
+            Shortcut::Keys(Chord::parse(value)?)
+        };
+        (*slot, *target) = (keys, None);
+        Some(())
+    }
+
     /// Writes the file.
     #[must_use]
     pub fn to_text(&self) -> String {
@@ -279,6 +358,12 @@ impl Choices {
             brain.layout.each_held().map(|(b, does)| format!("{HOLD}{} = {}", place(b), does.name())),
         );
         lines.push(String::new());
+        lines.push("Your own shortcuts, for buttons and the wheel: keys like Ctrl+Shift+T,".to_owned());
+        lines.push("or the word open and then a web address or the full path of a file.".to_owned());
+        lines.extend(
+            (0..brain.shortcuts.len()).map(|i| format!("{SHORTCUT}{} = {}", i + 1, self.shortcut(i))),
+        );
+        lines.push(String::new());
         lines.push("The slices of the quick wheel, clockwise.".to_owned());
         lines.extend(SLICES.iter().zip(brain.slices).map(|(name, does)| format!("{name} = {}", does.name())));
         lines.extend([
@@ -312,21 +397,28 @@ impl Choices {
     /// counts.
     #[must_use]
     pub fn from_text(text: &str, last_good: &Self) -> (Self, Vec<usize>) {
-        let mut all = Self { usual: last_good.usual, programs: BTreeMap::new() };
+        let mut all =
+            Self { usual: last_good.usual, programs: BTreeMap::new(), opens: last_good.opens.clone() };
         let is_line = |line: &str| line.trim_start().to_lowercase().starts_with(MADE_FOR);
         let old =
             !text.lines().any(is_line) && text.to_lowercase().lines().any(|l| l.contains("stickiness ="));
         let wrong = text
-            .to_lowercase()
             .lines()
             .enumerate()
-            .filter_map(|(i, line)| line.split_once('=').map(|(name, value)| (i, name.trim(), value.trim())))
+            .filter_map(|(i, line)| {
+                line.split_once('=').map(|(name, value)| (i, name.trim().to_lowercase(), value.trim()))
+            })
             .filter(|(_, name, value)| {
+                // Addresses and paths keep their capital letters.
+                if let Some(number) = name.strip_prefix(SHORTCUT) {
+                    return all.take_shortcut(number.trim(), value).is_none();
+                }
+                let value = &value.to_lowercase();
                 match name.strip_prefix("in ").and_then(|rest| rest.split_once(':')) {
                     Some((program, name)) => all.take_own(program.trim(), name.trim(), value),
                     // Version 1 moves the pointer in another way and starts
                     // out calm, so these begin anew.
-                    None if old && BEGINS_ANEW.contains(name) => Some(()),
+                    None if old && BEGINS_ANEW.contains(&name.as_str()) => Some(()),
                     None => all.usual.take(name, value),
                 }
                 .is_none()
@@ -448,6 +540,12 @@ mod tests {
                 glide: true,
                 find: true,
                 layout,
+                shortcuts: {
+                    let mut all = [Shortcut::Unset; 8];
+                    all[0] = Chord::parse("Ctrl+=").map_or(Shortcut::Unset, Shortcut::Keys);
+                    all[1] = Shortcut::Open;
+                    all
+                },
             },
             flip: Flip::Both,
             rumble: false,
@@ -461,7 +559,9 @@ mod tests {
             guide_seen: true,
             steam_known: true,
         };
-        let mut choices = Choices { usual, programs: BTreeMap::new() };
+        let mut opens: [Option<String>; 8] = Default::default();
+        opens[1] = Some("https://example.com/A?b=C".to_owned());
+        let mut choices = Choices { usual, programs: BTreeMap::new(), opens };
         choices.set_button(Some("chrome.exe"), Button::Top, Does::Refresh);
         choices.set_hold(Some("chrome.exe"), Button::Top, Does::Nothing);
         choices.set_hold(Some("chrome.exe"), Button::R1, Does::Copy);
@@ -541,6 +641,28 @@ mod tests {
         assert_eq!(choices.usual.brain.layout.of(Button::Top), Does::Speak);
         assert_eq!(choices.within("a.exe", false).brain.layout.held(Button::Top), Does::Copy);
         assert_eq!(Choices::default().usual.brain.layout.held(Button::Top), Does::Nothing);
+    }
+
+    #[test]
+    fn only_web_addresses_and_files_that_exist_are_opened() {
+        for fine in ["https://example.com", "HTTP://a.b/c?d=e", env!("CARGO_MANIFEST_DIR")] {
+            assert_ne!(may_open(fine), Open::Refused, "{fine}");
+        }
+        for refused in
+            ["cmd", "calc.exe /k x", "file:///c:/x", "ms-settings:", "https://", "https://a b", r"\\pc\x"]
+        {
+            assert_eq!(may_open(refused), Open::Refused, "{refused}");
+        }
+        let file = concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml");
+        let text = format!(
+            "Shortcut 1 = Open \"{file}\"\nshortcut 2 = open notepad\nshortcut 3 = Ctrl+Q+\nshortcut 9 = F1"
+        );
+        let (choices, wrong) = read(&text);
+        assert_eq!(wrong, [2, 3, 4]);
+        assert_eq!(choices.shortcut(0), format!("open {file}"), "the capital letters stay");
+        assert_eq!(choices.shortcut(1), "nothing");
+        let (gone, wrong) = read(&format!("shortcut 1 = open {file}.gone"));
+        assert_eq!((gone.shortcut(0), wrong), (format!("open {file}.gone"), vec![1]), "kept, and told");
     }
 
     #[test]

@@ -141,6 +141,7 @@ pub fn facts(choices: &Choices, now: Option<&Show>, around: &Around) -> Facts {
         layout: choices.within(whose, false).brain.layout.each().collect(),
         holds: choices.within(whose, false).brain.layout.each_held().collect(),
         wheel: choices.usual.brain.slices,
+        shortcuts: (0..choices.opens.len()).map(|i| choices.shortcut(i)).collect(),
         programs: programs.iter().map(|name| pretty(name)).collect(),
         program,
         has_own: choices.programs.contains_key(whose),

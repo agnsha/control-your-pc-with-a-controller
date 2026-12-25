@@ -8,7 +8,7 @@ use crate::files::Files;
 use crate::input::{self, Ending};
 use crate::panel::{self, Around, Wanted, speak_button};
 use crate::session::{Place, Session, Show, Told, learned as so_far};
-use crate::settings::{Choices, Settings};
+use crate::settings::{Choices, Open, Settings, may_open};
 use crate::troubles::{Trouble, Troubles, signs};
 use brain::{Habits, Mode, News, OffReason};
 use desktop::{Desktop, Entry, Front, Happening, Missing, SettingsPage, Used};
@@ -79,6 +79,7 @@ pub fn run(words: &[OsString]) -> Result<(), Box<dyn Error>> {
     let heart = Heart::start(std::io::stdout())?;
     let show = Arc::new(Newest::new());
     let learned = Arc::new(Newest::new());
+    let open = Arc::new(Newest::new());
     let (tell, told) = channel();
 
     let (habits, damaged) = files.habits();
@@ -92,6 +93,7 @@ pub fn run(words: &[OsString]) -> Result<(), Box<dyn Error>> {
     let input = std::thread::Builder::new().name("input".into()).spawn({
         let (show, waker, board) = (Arc::clone(&show), desktop.waker(), Arc::clone(finder.board()));
         let (learned, failed) = (Arc::clone(&learned), Arc::clone(&failed));
+        let open = Arc::clone(&open);
         move || {
             let ran = catch_unwind(AssertUnwindSafe(|| {
                 let session = Session::new(WindowsOutlet::default(), settings, board, place_of);
@@ -103,8 +105,16 @@ pub fn run(words: &[OsString]) -> Result<(), Box<dyn Error>> {
                     Source::nothing()
                 });
                 let wake = || waker.wake();
-                let around =
-                    input::Around { told, guessing, heart, show: &show, learned: &learned, wake: &wake, log };
+                let around = input::Around {
+                    told,
+                    guessing,
+                    heart,
+                    show: &show,
+                    learned: &learned,
+                    open: &open,
+                    wake: &wake,
+                    log,
+                };
                 input::run(session, source, around)
             }));
             if ran.as_ref().is_ok_and(|ending| *ending == Ending::GuardIsGone) {
@@ -161,7 +171,8 @@ pub fn run(words: &[OsString]) -> Result<(), Box<dyn Error>> {
     if with_window {
         app.open_panel();
     }
-    let ended = app.run(&mut desktop, &show, &learned);
+    app.tell_wrong_lines();
+    let ended = app.run(&mut desktop, &show, &learned, &open);
     // Hanging up ends the input thread, which lets go of everything.
     let (files, fresh) = (app.files.clone(), app.fresh);
     drop(app);
@@ -256,6 +267,7 @@ impl App {
         desktop: &mut Desktop,
         show: &Newest<Show>,
         learned: &Newest<Habits>,
+        open: &Newest<u8>,
     ) -> Result<(), Box<dyn Error>> {
         loop {
             let moves = self.shelf.is_moving() || self.panel.is_moving();
@@ -275,6 +287,9 @@ impl App {
                     Some(false) => return Err("the part that reads the controller has stopped".into()),
                     Some(true) => {}
                 }
+            }
+            if let Some(which) = open.take() {
+                self.open_shortcut(which);
             }
             if let Some(listens) = self.speaking.look() {
                 if matches!(self.shelf.mode(), Mode::Writing { .. }) {
@@ -449,6 +464,28 @@ impl App {
         }
         if wrong.is_none() {
             self.tell(Told::Say("New settings are in use.".into(), Mood::Moving));
+        }
+        self.tell_wrong_lines();
+    }
+
+    fn tell_wrong_lines(&mut self) {
+        let lines: Vec<String> = self.files.wrong_lines.iter().take(5).map(ToString::to_string).collect();
+        if !lines.is_empty() {
+            let text = format!("Settings file: check line {}.", lines.join(", "));
+            self.tell(Told::Say(text, Mood::Warning));
+        }
+    }
+
+    /// Opens the address or the file of a shortcut. It is checked once more,
+    /// because a file may have gone since the settings were read.
+    fn open_shortcut(&mut self, which: u8) {
+        let target = self.choices.opens.get(usize::from(which)).and_then(Option::as_deref);
+        match target.map(|target| (may_open(target), target)) {
+            Some((Open::Fine, target)) => desktop::open_file(std::path::Path::new(target)),
+            _ => {
+                let text = format!("Shortcut {}: the file is not there.", which + 1);
+                self.tell(Told::Say(text, Mood::Warning));
+            }
         }
     }
 

@@ -236,5 +236,7 @@ fn key_code(key: PcKey) -> (VIRTUAL_KEY, bool) {
         PcKey::PageDown => (VK_NEXT, true),
         PcKey::NextTrack => (VK_MEDIA_NEXT_TRACK, true),
         PcKey::PreviousTrack => (VK_MEDIA_PREV_TRACK, true),
+        // End, Home, Insert and Delete are among those added later.
+        PcKey::Vk(code) => (VIRTUAL_KEY(u16::from(code)), matches!(code, 0x23 | 0x24 | 0x2D | 0x2E)),
     }
 }

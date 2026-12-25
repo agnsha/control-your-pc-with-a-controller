@@ -59,7 +59,7 @@ impl Heart {
 fn to_line(held: &BTreeSet<PcKey>) -> String {
     let mut line = String::from("holding");
     for key in held {
-        if write!(line, " {}", *key as u8).is_err() {
+        if write!(line, " {}", key.number()).is_err() {
             // Writing into memory does not fail.
         }
     }
@@ -83,7 +83,7 @@ pub(crate) fn from_line(line: &str) -> Option<BTreeSet<PcKey>> {
     line.trim_end()
         .strip_prefix("holding")?
         .split_whitespace()
-        .map(|n| n.parse::<usize>().ok().and_then(|n| PcKey::ALL.get(n).copied()))
+        .map(|n| n.parse().ok().and_then(PcKey::from_number))
         .collect()
 }
 

@@ -18,6 +18,7 @@ pub(crate) fn facts() -> Facts {
         layout: Layout::default().each().collect(),
         holds: Layout::default().each_held().collect(),
         wheel: WHEEL,
+        shortcuts: vec!["nothing".into(); 8],
         programs: vec!["Chrome".into(), "VLC".into()],
         program: None,
         has_own: false,
@@ -290,6 +291,7 @@ fn a_sheet_closes_by_escape_and_by_a_click_beside_it() {
         Sheet::Wheel(None),
         Sheet::Wheel(Some(3)),
         Sheet::ReadyMade,
+        Sheet::Shortcuts,
         Sheet::Forget,
     ] {
         for by_key in [true, false] {
@@ -508,6 +510,7 @@ fn pictures() {
             ("button", Sheet::Button(Button::Top)),
             ("wheel", Sheet::Wheel(None)),
             ("ready", Sheet::ReadyMade),
+            ("shortcuts", Sheet::Shortcuts),
             ("forget", Sheet::Forget),
         ] {
             window.go_to(Page::Home);

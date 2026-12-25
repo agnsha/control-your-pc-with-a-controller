@@ -3,6 +3,7 @@
 use crate::layout::Way;
 use crate::lock_on::{LockOn, Steer, bend};
 use crate::repeat::Repeat;
+use crate::shortcut::Shortcut;
 use crate::{Desk, Does, Habits, Layout, Preferences, Row, WHEEL};
 use model::tuning::{moving as tune, typing};
 use model::{Action, Area, Button, ButtonSet, Feel, PadRecord, PcKey, Touch, Vec2};
@@ -33,6 +34,15 @@ pub(crate) fn chord(held: &[PcKey], key: PcKey, out: &mut Vec<Action>) {
     out.extend(held.iter().map(|k| Action::Down(*k)));
     out.extend([Action::Down(key), Action::Up(key)]);
     out.extend(held.iter().rev().map(|k| Action::Up(*k)));
+}
+
+/// Does what one of the person's own shortcuts stands for.
+pub(crate) fn shortcut(which: u8, all: &[Shortcut; 8], out: &mut Vec<Action>) {
+    match all.get(usize::from(which)) {
+        Some(Shortcut::Keys(chord)) => chord.press(out),
+        Some(Shortcut::Open) => out.push(Action::Open(which)),
+        Some(Shortcut::Unset) | None => {}
+    }
 }
 
 /// The D-pad as arrow keys, repeating while held.
@@ -256,7 +266,7 @@ impl Moving {
                     }
                     self.clicks.set(place, None, out);
                     if !two.held && !(late && !may_act) {
-                        asked = self.tap(two.press, button, now, desk, habits, out).or(asked);
+                        asked = self.tap(two.press, button, now, desk, habits, wishes, out).or(asked);
                     }
                 } else if long && !two.held && !pair {
                     if let Some(slot) = self.waiting.get_mut(place) {
@@ -265,7 +275,7 @@ impl Moving {
                     match two.hold.way() {
                         // Down until the button is let go.
                         Way::Hold(key) => self.click(place, Some(true), key, now, desk, habits, out),
-                        _ => asked = self.tap(two.hold, button, now, desk, habits, out).or(asked),
+                        _ => asked = self.tap(two.hold, button, now, desk, habits, wishes, out).or(asked),
                     }
                     out.push(Action::Feel(Feel::Tick));
                 }
@@ -291,6 +301,8 @@ impl Moving {
                 Way::Hold(key) => self.click(place, changed(now, button), key, now, desk, habits, out),
                 Way::Press(held, key) if started => chord(held, key, out),
                 Way::Press(..) => {}
+                Way::Shortcut(which) if started => shortcut(which, &wishes.shortcuts, out),
+                Way::Shortcut(_) => {}
                 Way::Special if does == Does::Erase => erasing |= now.record.buttons.has(button),
                 Way::Special if started => asked = self.special(does, button, late, now, desk, out).or(asked),
                 Way::Special => {}
@@ -310,6 +322,7 @@ impl Moving {
     }
 
     /// Does a job once, as for a short press of a button that has two.
+    #[allow(clippy::too_many_arguments)]
     fn tap(
         &mut self,
         does: Does,
@@ -317,9 +330,11 @@ impl Moving {
         now: &Moment<'_>,
         desk: &Desk<'_>,
         habits: &mut Habits,
+        wishes: &Preferences,
         out: &mut Vec<Action>,
     ) -> Option<Asked> {
         match does.way() {
+            Way::Shortcut(which) => shortcut(which, &wishes.shortcuts, out),
             // Something else may be holding it for a drag.
             Way::Hold(key) if !self.clicks.holds(key) => {
                 let to = self.lock.finish();

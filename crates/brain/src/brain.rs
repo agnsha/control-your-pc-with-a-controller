@@ -2,7 +2,10 @@
 
 use crate::habits::Habits;
 use crate::layout::{Does, Layout, WHEEL, Way};
-use crate::moving::{Arrows, Asked, Carried, Carrying, Moment, Moving, Pick, Picking, Quick, chord};
+use crate::moving::{
+    Arrows, Asked, Carried, Carrying, Moment, Moving, Pick, Picking, Quick, chord, shortcut,
+};
+use crate::shortcut::Shortcut;
 use crate::trigger::{Edge, Trigger};
 use crate::typist::{Method, Output, Typist, View};
 use model::tuning::{habits as habit, moving as tune};
@@ -120,6 +123,8 @@ pub struct Preferences {
     pub find: bool,
     /// What the buttons do.
     pub layout: Layout,
+    /// The person's own shortcuts.
+    pub shortcuts: [Shortcut; 8],
 }
 
 impl Default for Preferences {
@@ -140,6 +145,7 @@ impl Default for Preferences {
             glide: false,
             find: false,
             layout: Layout::default(),
+            shortcuts: [Shortcut::Unset; 8],
         }
     }
 }
@@ -598,6 +604,7 @@ impl Brain {
     fn perform(&mut self, does: Does, out: &mut Decision) {
         match (does.way(), does) {
             (Way::Press(held, key), _) => chord(held, key, &mut out.actions),
+            (Way::Shortcut(which), _) => shortcut(which, &self.preferences.shortcuts, &mut out.actions),
             (Way::Special, Does::Windows) => self.open_row(Row::Windows, out),
             (Way::Special, Does::Taskbar) => self.open_row(Row::Taskbar, out),
             (Way::Special, Does::Laser) => self.switch_laser(out),

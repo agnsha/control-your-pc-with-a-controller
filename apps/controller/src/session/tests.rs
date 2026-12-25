@@ -577,7 +577,7 @@ fn the_light_sleeps_with_the_controller_on_the_table_and_wakes_in_the_hand() {
         let all = std::mem::take(&mut desk.wishes);
         let lights = all.into_iter().filter_map(|w| match w {
             Wish::Feel(_, Feel::Light(r, g, b)) => Some([r, g, b]),
-            Wish::Ask(_) | Wish::Feel(..) | Wish::Log(_) => None,
+            Wish::Ask(_) | Wish::Feel(..) | Wish::Log(_) | Wish::Open(_) => None,
         });
         lights.collect::<Vec<_>>()
     };

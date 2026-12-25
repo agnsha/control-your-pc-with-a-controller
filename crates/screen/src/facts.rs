@@ -141,6 +141,8 @@ pub struct Facts {
     pub holds: Vec<(Button, Does)>,
     /// The slices of the quick wheel, clockwise from the top.
     pub wheel: [Does; 8],
+    /// What the eight own shortcuts do, in words.
+    pub shortcuts: Vec<String>,
     /// Programs to choose from.
     pub programs: Vec<String>,
     /// The chosen one.

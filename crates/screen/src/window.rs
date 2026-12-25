@@ -59,6 +59,8 @@ pub enum Sheet {
     Wheel(Option<usize>),
     /// Buttons that fit a kind of program.
     ReadyMade,
+    /// The person's own shortcuts.
+    Shortcuts,
     /// Really forget what was learned?
     Forget,
 }
@@ -424,6 +426,14 @@ pub(crate) const fn does_icon(does: Does) -> &'static str {
         Does::Carry => "move",
         Does::Mute => "volume-x",
         Does::Keyboard => "keyboard",
+        Does::Shortcut1
+        | Does::Shortcut2
+        | Does::Shortcut3
+        | Does::Shortcut4
+        | Does::Shortcut5
+        | Does::Shortcut6
+        | Does::Shortcut7
+        | Does::Shortcut8 => "command",
         Does::Nothing => "minus",
     }
 }

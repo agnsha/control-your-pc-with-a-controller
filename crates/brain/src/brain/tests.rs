@@ -105,6 +105,7 @@ impl Pc {
                 Action::ReleaseAll => self.held.clear(),
                 Action::MoveBy(by) => self.pointer += by,
                 Action::MoveTo(at) => self.pointer = at,
+                Action::Open(which) => self.log.push(format!("open {which}")),
                 Action::Scroll(by) => self.wheel += by,
                 Action::Window { by, grow } => {
                     self.window.0 += by;
@@ -678,7 +679,8 @@ fn every_button_can_do_everything_and_lets_go_again() {
             let quiet =
                 matches!(does, Does::Nothing | Does::Middle | Does::Keyboard | Does::Laser | Does::Carry);
             // The log leaves out the Windows key when it is alone.
-            let quiet = quiet || does == Does::StartMenu;
+            // Shortcuts that stand for nothing yet.
+            let quiet = quiet || does == Does::StartMenu || does.name().starts_with("Shortcut");
             assert_eq!(keys.is_empty(), quiet, "{button:?} {does:?} {keys:?}");
             assert!(pc.held.is_empty(), "{button:?} {does:?} left {:?} down", pc.held);
         }
