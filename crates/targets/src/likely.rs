@@ -1,7 +1,7 @@
 //! How likely somebody wants each thing, going by what it looks like.
 //!
 //! Trained on 5,664 Mind2Web actions (Deng and others, 2023, CC BY 4.0,
-//! https://arxiv.org/abs/2306.06070). Seven geometry facts and whether a
+//! arxiv.org/abs/2306.06070). Seven geometry facts and whether a
 //! thing takes text improved first-flick accuracy by 2.07 to 3.18 points
 //! over the phone model on held-out websites. No words or pictures.
 //! The person's own clicks soon weigh more. See `tools/training`.

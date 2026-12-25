@@ -126,6 +126,9 @@ pub struct Preferences {
     pub find: bool,
     /// The app hears and types itself, in place of Windows voice typing.
     pub own_voice: bool,
+    /// What the person most likely goes to next is shown, and
+    /// [`Does::Middle`] goes there.
+    pub next: bool,
     /// What the buttons do.
     pub layout: Layout,
     /// The person's own shortcuts.
@@ -150,6 +153,7 @@ impl Default for Preferences {
             glide: false,
             find: false,
             own_voice: false,
+            next: true,
             layout: Layout::default(),
             shortcuts: [Shortcut::Unset; 8],
         }
@@ -189,6 +193,8 @@ pub struct Brain {
     ticked_us: u64,
     carrying: Carrying,
     laser: bool,
+    /// What the person most likely goes to next.
+    next: Option<Target>,
     /// How often the person asked where the pointer is.
     searches: u32,
 }
@@ -273,6 +279,7 @@ impl Brain {
             ticked_us: 0,
             carrying: Carrying::default(),
             laser: false,
+            next: None,
             searches: 0,
         }
     }
@@ -322,7 +329,7 @@ impl Brain {
     /// this program, and nothing about their hand on the controller.
     pub fn mouse_clicked(&mut self, at: Vec2, desk: &Desk<'_>) {
         if let Some(target) = smallest(desk, at) {
-            self.habits.clicked(desk.program, &target, desk.screen);
+            self.habits.clicked(desk, &target);
         }
     }
 
@@ -331,6 +338,27 @@ impl Brain {
     #[must_use]
     pub fn aim(&self) -> Option<Area> {
         self.before.and_then(|b| self.moving.aim(b.time_us))
+    }
+
+    /// Works out what the person most likely goes to next. This is for when
+    /// the things on the screen have changed, and not for every reading.
+    pub fn look_ahead(&mut self, desk: &Desk<'_>) {
+        let before = self.next.take().map(|t| t.mark);
+        if self.preferences.next && self.preferences.lock_on {
+            let guess = self.habits.next_guess(desk).filter(|_| self.habits.is_worth_showing());
+            let from = |t: &Target| {
+                if Some(t.mark) == before { habit::SHOWN_UNTIL } else { habit::SHOWN_FROM }
+            };
+            self.next = guess.filter(|(t, sure)| *sure >= from(t)).map(|(target, _)| target);
+        }
+    }
+
+    /// Where the person most likely goes next, when that is clear and the
+    /// pointer is not there yet.
+    #[must_use]
+    pub fn next_guess(&self, pointer: Vec2) -> Option<Target> {
+        let wanted = self.mode == Mode::Moving && self.preferences.next && self.preferences.lock_on;
+        self.next.filter(|t| wanted && !t.area.contains(pointer))
     }
 
     /// A dot of light is on the pointer, for talks.
@@ -439,6 +467,7 @@ impl Brain {
             left_down: before.left.is_down(),
             calm: before.right.steadies(record.time_us),
             has_gyro: self.pad.gyro,
+            next: self.next_guess(desk.pointer),
         };
         if both {
             before.spoiled = true;
@@ -473,6 +502,10 @@ impl Brain {
                     self.quick.step(&now, &mut out.actions);
                 }
             }
+        }
+        if out.actions.iter().any(|a| matches!(a, Action::Down(PcKey::MouseLeft | PcKey::MouseRight))) {
+            // It may have changed everything. The next look will tell.
+            self.next = None;
         }
         out
     }

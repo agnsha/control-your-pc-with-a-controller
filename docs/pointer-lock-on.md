@@ -20,7 +20,7 @@ How far the pointer goes on a screen 1920 pixels wide, in simulation:
 
 ## Jumping
 
-A **flick** is out to at least 86 % of the way, fast, and back again within 0.23 seconds. Everything else is steering. Then:
+A **flick** is out quickly and let go at once: a light one within 0.13 seconds, a full one within 0.23. How far the stick went says how far the pointer goes, together with how fast it was: light is near, full is far. With nothing there, the pointer takes one small step. Everything slower is steering, and nothing pulls at that. Then:
 
 1. How hard and fast it was says how far: from 0.02 to 0.60 screen widths.
 2. Every thing on the screen gets a cost, and the cheapest wins. The parts add up, so it can always be said why something won:
@@ -75,12 +75,15 @@ The first flick after so many minutes of use, in 100 tries. Made-up people, othe
 
 | Minutes | 0 | 2 | 5 | 10 |
 | --- | --- | --- | --- | --- |
-| Version 0.3.0 | 21 | 30 | 36 | 42 |
-| Version 1.0 | 21 | 43 | 47 | 52 |
-| People with a routine, 0.3.0 | 21 | 34 | 44 | 52 |
-| People with a routine, 1.0 | 20 | 55 | 61 | 64 |
-| People who never go to the same place twice, 0.3.0 | 22 | 23 | 27 | 31 |
-| The same, 1.0 | 24 | 24 | 33 | 37 |
+| Everybody, with the flicks of 1.0 | 15 | 34 | 35 | 40 |
+| Everybody, now | 23 | 44 | 46 | 54 |
+| People with a routine, with the flicks of 1.0 | 13 | 43 | 45 | 44 |
+| People with a routine, now | 22 | 53 | 57 | 62 |
+| The same, in programs that name their buttons | 22 | 68 | 70 | 77 |
+| People who roam about, with the flicks of 1.0 | 17 | 17 | 28 | 31 |
+| People who roam about, now | 23 | 24 | 34 | 40 |
+
+Two in three of these people push the stick less far for something near, and the others always push to the rim. Things nearer than 150 pixels were right in 14 of 100 first flicks before anything was learned, and are now in 35. After 60 clicks in usual places it was 26, and is now 70.
 
 The wish was that it knows after ten minutes where somebody wants to go. For people with a routine that is true about two times in three, and for others less often. Nobody's goals can be read from a stick alone. The second flick or a small push does the rest.
 
@@ -101,10 +104,10 @@ its own:
 - It looks at up to six windows on the screen the pointer is on, from the
   front to the back, and leaves out what is covered or off the screen.
 - It looks again 0.12 s after a click or a new window, 0.15 s after scrolling
-  has stopped, and while the controller is in use: every 0.7 s, and while each
-  look finds the same as the one before, every 1.5 s and then every 3 s. It
-  rests at least twice as long as it worked. So something that appears by
-  itself can take 3 s and a look to be noticed.
+  has stopped, and while the controller is in use: every 0.7 s, and every 1.5 s
+  while each look finds the same as the one before. It rests at least twice
+  as long as it worked. So something that appears by itself can take 1.5 s
+  and a look to be noticed.
 - Scrolling, or another window in front, throws the known targets away at
   once. A look that was still running is thrown away too.
 - With no targets, the stick moves the pointer the usual way.

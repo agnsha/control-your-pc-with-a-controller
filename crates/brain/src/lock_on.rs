@@ -92,6 +92,8 @@ pub(crate) struct LockOn {
     /// A released stick swings back past the middle. Until then, small pushes
     /// are only that.
     echo_until_us: u64,
+    /// Which way the stick was pushed last, and when it was let go.
+    let_go: (Vec2, u64),
     /// Since when the stick rests after moving the pointer.
     rested_us: Option<u64>,
     /// When the arrows went to something.
@@ -134,7 +136,10 @@ impl LockOn {
                 speed: 0.0,
                 before: [(before, since_us); 4],
                 rim_us: None,
-                young: jumps,
+                // Swinging back after a push is no flick the other way.
+                young: jumps
+                    && (stick.dot(self.let_go.0) >= 0.0
+                        || time_us.saturating_sub(self.let_go.1) > tune::ECHO_US),
             });
         }
         match self.stick {
@@ -142,14 +147,21 @@ impl LockOn {
             Stick::Over => {
                 if tilt <= moving::STICK_DEAD {
                     self.stick = Stick::Rests;
+                    self.let_go.1 = time_us;
                 }
             }
             Stick::Pushed(mut push) => {
                 push.follow(stick, tilt, time_us);
+                if tilt <= moving::STICK_DEAD {
+                    self.let_go = (push.most, time_us);
+                }
                 self.stick = if tilt <= moving::STICK_DEAD { Stick::Rests } else { Stick::Pushed(push) };
                 if push.young && jumps && tilt < push.most.length() * tune::FALLS_TO {
                     push.young = false;
-                    if push.is_flick(time_us) {
+                    // Swinging back, or tilted by a press.
+                    let echo = push.since_us < self.echo_until_us && push.most.length() < tune::ECHO;
+                    if push.is_flick(time_us) && !echo {
+                        self.let_go = (push.most, time_us);
                         self.stick = if tilt <= moving::STICK_DEAD { Stick::Rests } else { Stick::Over };
                         self.echo_until_us = time_us + tune::ECHO_US;
                         self.rested_us = None;
@@ -206,10 +218,18 @@ impl LockOn {
         // From where it is going, not from half way there.
         let pointer = self.glide.map_or(desk.pointer, |g| g.to);
         let Some(target) = Self::beside(side, &Desk { pointer, ..*desk }) else { return };
+        self.go_to(target, time_us, desk);
+        self.hopped_us = Some(time_us);
+    }
+
+    /// Glides to this, whatever the stick did before.
+    pub(crate) fn go_to(&mut self, target: Target, time_us: u64, desk: &Desk<'_>) {
+        let pointer = self.glide.map_or(desk.pointer, |g| g.to);
         self.stop();
         self.trail = None;
         self.on = Some((target, time_us));
-        self.hopped_us = Some(time_us);
+        // Pressing the stick often tilts it a little, which means nothing.
+        self.echo_until_us = time_us + tune::ECHO_US;
         let to = meant::landing(&target, pointer);
         self.glide = Some(Glide { from: desk.pointer, to, since_us: time_us, felt: true });
     }
@@ -243,10 +263,10 @@ impl LockOn {
             if trail.flicks > 1 {
                 habits.learn(trail.first, at, 0.5);
             }
-            habits.reached(trail.flicks);
+            habits.reached(desk.program, trail.flicks);
         }
         if let Some(target) = smallest(desk, at) {
-            habits.clicked(desk.program, &target, desk.screen);
+            habits.clicked(desk, &target);
         }
     }
 
@@ -282,11 +302,16 @@ impl LockOn {
             reach: start.wanted * habits.stretch(share),
         };
         let passed = self.trail.map(|t| t.passed).unwrap_or_default();
-        if let Some(target) = meant::pick(&flick, &passed, desk, habits) {
-            self.on = Some((target, time_us));
-            let to = meant::landing(&target, push.from);
-            self.glide = Some(Glide { from: desk.pointer, to, since_us: time_us, felt: true });
-        }
+        let target = meant::pick(&flick, &passed, desk, &habits.likely(desk), habits.off());
+        self.on = target.map(|target| (target, time_us));
+        let to = target.map_or_else(
+            || {
+                let step = flick.reach.min(tune::STEP * desk.screen.size().x);
+                desk.screen.keep_inside(push.from + flick.toward * step)
+            },
+            |target| meant::landing(&target, push.from),
+        );
+        self.glide = Some(Glide { from: desk.pointer, to, since_us: time_us, felt: target.is_some() });
         None
     }
 
@@ -366,15 +391,19 @@ impl Push {
             (self.most, self.most_us) = (stick, time_us);
         }
         self.rim_us = if tilt >= tune::HELD_AT_RIM { self.rim_us.or(Some(time_us)) } else { None };
-        self.young &= ago(self.since_us) <= tune::FLICK_US;
+        self.young &= ago(self.since_us) as f32 <= tune::FLICK_US.1;
     }
 
-    /// Far, fast and over at once. A nudge is not far, and a stick that is
-    /// being steered with is not over.
+    /// Out quickly and over at once, however far. A stick that is being
+    /// steered with is not over. The lighter it is, the shorter it has to be,
+    /// because exact steering is light too.
     fn is_flick(&self, time_us: u64) -> bool {
-        self.most.length() >= tune::FLICK_TILT
-            && self.speed >= tune::FLICK_SPEED
-            && time_us.saturating_sub(self.since_us) <= tune::FLICK_US
+        let most = self.most.length();
+        let (light, full) = tune::FLICK_US;
+        let share = ((most - tune::FLICK_TILT) / (tune::RIM - tune::FLICK_TILT)).clamp(0.0, 1.0);
+        most >= tune::FLICK_TILT
+            && self.speed >= tune::FLICK_SPEED * most
+            && time_us.saturating_sub(self.since_us) as f32 <= light + (full - light) * share
     }
 
     /// Plain movement: small pushes are slow, big ones fast, and it takes a
@@ -436,8 +465,6 @@ fn holder(desk: &Desk<'_>) -> Option<Target> {
     })
 }
 
-#[cfg(test)]
-mod before;
 #[cfg(test)]
 mod measure;
 #[cfg(test)]

@@ -7,7 +7,7 @@ use crate::troubles::signs;
 use brain::{Brain, Decision, Desk, Does, Habits, Mode, News, OffReason, View};
 use model::tuning::{reading, showing as tune};
 use model::{
-    Action, Area, ButtonSet, Feel, Link, PadEvent, PadId, PadInfo, PadRecord, PcKey, TextEdit, Vec2,
+    Action, Area, ButtonSet, Feel, Link, PadEvent, PadId, PadInfo, PadRecord, PcKey, Target, TextEdit, Vec2,
 };
 use motion::{HoldStillState, Motion};
 use screen::{ButtonNames, Learned, Mood};
@@ -55,6 +55,8 @@ pub struct Show {
     pub pad: String,
     /// The thing the pointer goes to or holds on to.
     pub aim: Option<Area>,
+    /// What the person most likely goes to next.
+    pub next: Option<Area>,
     /// The controller, while there is one.
     pub device: Option<Device>,
     /// What is pressed and pushed, while the app's window wants to know.
@@ -201,6 +203,8 @@ pub struct Session<O: Outlet> {
     active: Option<PadId>,
     before: Option<PadRecord>,
     board: Arc<Board>,
+    /// What was on the screen at the last reading.
+    seen: Arc<[Target]>,
     when: When,
     screens: Box<dyn Fn(Vec2) -> Option<Place>>,
     place: Place,
@@ -244,6 +248,7 @@ impl<O: Outlet> Session<O> {
             active: None,
             before: None,
             board,
+            seen: Arc::default(),
             when: When::default(),
             place: screens(Vec2::ZERO).unwrap_or(Place { all: place, free: place, zoom: 1.0, next: place }),
             screens: Box::new(screens),
@@ -416,6 +421,7 @@ impl<O: Outlet> Session<O> {
             at_top: self.at_top,
             pad: pad.map_or_else(|| "No controller".into(), Pad::describe),
             aim: self.brain.aim().filter(|_| self.settings.frame),
+            next: self.brain.next_guess(self.sender.pointer()).map(|t| t.area),
             device: pad.map(|p| Device {
                 name: p.info.name.clone(),
                 link: p.info.link,
@@ -528,6 +534,10 @@ impl<O: Outlet> Session<O> {
         }
         let targets = self.board.targets();
         let desk = Desk { pointer, screen: self.place.all, targets: &targets, program: self.program };
+        if !Arc::ptr_eq(&self.seen, &targets) {
+            self.brain.look_ahead(&desk);
+            self.seen = Arc::clone(&targets);
+        }
         let decision = self.brain.step(record, self.settings.flip.turn(turned), &desk);
         self.carry_out(decision, wishes);
         self.check_mouse(pointer, wishes);
@@ -783,7 +793,12 @@ impl Rest {
 
 /// What the window shows about learning.
 pub fn learned(habits: &Habits) -> Learned {
-    Learned { known: habits.known(), days: habits.days().iter().map(|d| (d.meant, d.first)).collect() }
+    let practice = habits.practice();
+    Learned {
+        known: habits.known(),
+        days: habits.days().iter().map(|d| (d.meant, d.first)).collect(),
+        practice: (practice.meant, practice.first),
+    }
 }
 
 /// Notices readings that come in with holes, as over a weak Bluetooth link.

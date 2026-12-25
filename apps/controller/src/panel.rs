@@ -91,6 +91,7 @@ fn switches(choices: &Choices, around: &Around) -> Vec<Switch> {
     let every = [
         (Switch::LockOn, brain.lock_on),
         (Switch::Frame, all.frame),
+        (Switch::NextMove, brain.next),
         (Switch::Swipes, brain.swipes),
         (Switch::Wheel, brain.wheel),
         (Switch::Gestures, brain.gestures),
@@ -280,6 +281,7 @@ fn flip(switch: Switch, on: bool, choices: &mut Choices) {
     let place = match switch {
         Switch::LockOn => &mut all.brain.lock_on,
         Switch::Frame => &mut all.frame,
+        Switch::NextMove => &mut all.brain.next,
         Switch::Swipes => &mut all.brain.swipes,
         Switch::Wheel => &mut all.brain.wheel,
         Switch::Gestures => &mut all.brain.gestures,
@@ -362,9 +364,10 @@ pub fn speak_button(choices: &Choices) -> Option<Button> {
 mod tests {
     use super::*;
 
-    const SWITCHES: [Switch; 17] = [
+    const SWITCHES: [Switch; 18] = [
         Switch::LockOn,
         Switch::Frame,
+        Switch::NextMove,
         Switch::Swipes,
         Switch::Wheel,
         Switch::Gestures,
@@ -403,7 +406,8 @@ mod tests {
     #[test]
     fn at_first_all_extras_are_off() {
         let shown = facts(&Choices::default(), None, &Around::default());
-        let calm = [Switch::LockOn, Switch::Frame, Switch::Light, Switch::Rumble, Switch::Games];
+        let calm =
+            [Switch::LockOn, Switch::Frame, Switch::NextMove, Switch::Light, Switch::Rumble, Switch::Games];
         assert_eq!(shown.switches, calm);
         assert!(shown.first_time);
     }

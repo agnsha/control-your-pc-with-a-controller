@@ -131,10 +131,13 @@ mod tests {
     #[test]
     fn a_page_that_stays_the_same_is_looked_at_less_often() {
         let (mut when, page) = (When::default(), Arc::from([]));
-        assert_eq!(steer(&mut when, 10 * S, 19 * S, &page), [10_000, 10_700, 12_200, 15_200, 18_200]);
+        assert_eq!(
+            steer(&mut when, 10 * S, 19 * S, &page),
+            [10_000, 10_700, 12_200, 13_700, 15_200, 16_700, 18_200]
+        );
         // A click: quick again, and slow again only when nothing came of it.
         when.changed(19 * S);
-        assert_eq!(steer(&mut when, 19 * S, 23 * S, &page), [19_120, 19_820, 21_320]);
+        assert_eq!(steer(&mut when, 19 * S, 23 * S, &page), [19_120, 19_820, 21_320, 22_820]);
         // Something new on the page: quick again, too.
         let button = Target::new(model::Area::new(0.0, 0.0, 10.0, 10.0), model::TargetKind::Click);
         assert_eq!(steer(&mut when, 23 * S, 27 * S, &Arc::from([button])), [24_320, 25_020, 26_520]);

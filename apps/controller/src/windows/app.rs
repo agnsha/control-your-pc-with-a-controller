@@ -717,8 +717,12 @@ fn button_name(names: Option<screen::ButtonNames>, button: Button) -> &'static s
 }
 
 /// A number in place of the name of a program, so that no name is kept with
-/// what was learned.
+/// what was learned. Zero for no name, as for the app's own window, where
+/// people practise and do not work.
 fn number_for(program: &str) -> u64 {
+    if program.is_empty() {
+        return 0;
+    }
     program
         .bytes()
         .fold(0xCBF2_9CE4_8422_2325, |all, byte| (all ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01B3))

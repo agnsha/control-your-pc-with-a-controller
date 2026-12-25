@@ -11,7 +11,7 @@ fn a_flick_among_two_thousand_targets_is_decided_in_time() {
         .map(|(x, y)| Target::new(Area::new(x, y, x + 24.0, y + 24.0), TargetKind::Click))
         .collect();
     let screen = Area::new(0.0, 0.0, 1920.0, 1080.0);
-    let desk = Desk { pointer: Vec2::new(900.0, 500.0), screen, targets: &targets, program: 0 };
+    let desk = Desk { pointer: Vec2::new(900.0, 500.0), screen, targets: &targets, program: 1 };
     let mut brain = Brain::new(Preferences::default());
     brain.happened(News::PadBack(PadAbilities::default()));
 

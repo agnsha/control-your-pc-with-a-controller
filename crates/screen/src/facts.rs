@@ -11,6 +11,8 @@ use model::{Button, ButtonSet, Vec2};
 pub enum Switch {
     LockOn,
     Frame,
+    /// A faint line around what probably comes next.
+    NextMove,
     Swipes,
     Wheel,
     Gestures,
@@ -122,6 +124,8 @@ pub struct Learned {
     /// For each of the last days, how many things were jumped to, and how
     /// many of them the first jump reached. The oldest first.
     pub days: Vec<(u32, u32)>,
+    /// The same for practice, since the app was started.
+    pub practice: (u32, u32),
 }
 
 /// The model that the app's own voice typing needs.

@@ -346,12 +346,19 @@ pub mod moving {
 
 /// The pointer locking on to things.
 pub mod lock_on {
-    /// Stick travel, 0 to 1, that a flick has at least. A nudge has less.
-    pub const FLICK_TILT: f32 = 0.86;
-    /// Stick travel a second that a flick has at least.
+    /// Stick travel, 0 to 1, that a flick has at least. A worn stick rests
+    /// below this.
+    pub const FLICK_TILT: f32 = 0.3;
+    /// Times its own travel a second that a flick is fast, at least.
     pub const FLICK_SPEED: f32 = 12.0;
-    /// Microseconds. A stick that is out for longer is steering.
-    pub const FLICK_US: u64 = 230_000;
+    /// Microseconds until a flick is let go, for the lightest and for a full
+    /// one. A stick that is out for longer is steering.
+    pub const FLICK_US: (f32, f32) = (130_000.0, 230_000.0);
+    /// Times the distance asked for. Things further away than this are not
+    /// meant, so a light flick never goes far.
+    pub const FURTHEST: f32 = 2.3;
+    /// Screen widths that a flick goes at most when nothing is there.
+    pub const STEP: f32 = 0.04;
     /// Share of the furthest point. Back to this means that the stick is being
     /// let go.
     pub const FALLS_TO: f32 = 0.72;
@@ -389,12 +396,12 @@ pub mod lock_on {
     /// means a jump.
     pub const SPEEDS: (f32, f32) = (9.0, 62.0);
     /// Stick travel of the lightest and of the fullest jump.
-    pub const TILTS: (f32, f32) = (0.86, 1.0);
+    pub const TILTS: (f32, f32) = (0.3, 1.0);
     /// How much the speed says about the distance. The rest is said by how far
     /// the stick is pushed.
-    pub const SPEED_SHARE: f32 = 0.7;
+    pub const SPEED_SHARE: f32 = 0.5;
     /// Screen widths that the lightest and the hardest push ask for.
-    pub const REACH: (f32, f32) = (0.02, 0.60);
+    pub const REACH: (f32, f32) = (0.02, 0.45);
 
     /// Radians. How far off the direction of a flick usually is.
     pub const ANGLE_SPREAD: f32 = 0.13;
@@ -476,17 +483,29 @@ pub mod habits {
     pub const FAST_LEARNS: f32 = 0.05;
     /// Microseconds. Leaving a row this soon means that it opened by mistake.
     pub const MISTAKE_US: u64 = 1_500_000;
-    /// Clicks in one place that weigh as much as what a page usually looks
-    /// like.
-    pub const PARTS_NEED: f32 = 25.0;
-    /// Clicks on one thing that weigh as much as clicks around it.
-    pub const OFTEN_NEEDS: f32 = 6.0;
-    /// Clicks right after another one that weigh as much as all others.
-    pub const NEXT_NEEDS: f32 = 1.5;
+    /// How many clicks weigh as much as what was thought before, for each way
+    /// to guess what comes next: the part of the screen, the thing itself, and
+    /// what came after the click two before the last, the one before the last,
+    /// another program, the last click, and the last two together.
+    pub const NEEDS: [f32; 7] = [80.0, 8.0, 9.0, 3.0, 3.0, 2.0, 3.0];
+    /// How sure a guess about the next click is before it is shown, from 0 to 1.
+    pub const SHOWN_FROM: f32 = 0.55;
+    /// The same to go on showing it, so that it does not come and go.
+    pub const SHOWN_UNTIL: f32 = 0.4;
+    /// Guesses are shown while at least this share of the sure ones was right.
+    /// At first it takes one that was right.
+    pub const RIGHT_LEAST: f32 = 0.6;
+    /// That share before there were any.
+    pub const RIGHT_AT_FIRST: f32 = 0.55;
+    /// How much of it each one is.
+    pub const RIGHT_LEARNS: f32 = 0.15;
     /// What is left of older clicks in a program after each new one.
     pub const FADES: f32 = 0.985;
+    /// The same for things that were not on the screen, and for steps from
+    /// other things.
+    pub const FADES_AWAY: f32 = 0.998;
     /// The same for what comes after one certain thing.
-    pub const NEXT_FADES: f32 = 0.85;
+    pub const NEXT_FADES: f32 = 0.93;
     /// How much less likely a thing gets with each time that a flick went
     /// there and was not meant to, as a power of e.
     pub const NOT: f32 = 0.7;
@@ -511,6 +530,10 @@ pub mod habits {
     pub const PROGRAMS: usize = 60;
     /// Things remembered in each at most.
     pub const THINGS: usize = 250;
+    /// Steps from one thing to the next, remembered in each at most.
+    pub const STEPS: usize = 400;
+    /// The number that version 1.0 gave to the app's own window.
+    pub const OWN_BEFORE: u64 = 0xCBF2_9CE4_8422_2325;
 }
 
 /// Sending to Windows.
@@ -550,7 +573,7 @@ pub mod looking {
     /// Microseconds between looks while the controller is in use, for things
     /// that change by themselves. The next step is taken each time a look
     /// finds what the one before found.
-    pub const EVERY_US: [u64; 3] = [700_000, 1_500_000, 3_000_000];
+    pub const EVERY_US: [u64; 2] = [700_000, 1_500_000];
     /// Microseconds without a touch after which looking stops.
     pub const RESTS_AFTER_US: u64 = 3_000_000;
     /// After a look that took this long, the pause is at least twice as long,

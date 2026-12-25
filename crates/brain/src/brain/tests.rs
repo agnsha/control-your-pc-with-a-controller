@@ -84,7 +84,7 @@ impl Pc {
         write(&mut self.script);
         for record in self.script.take() {
             let tilted = record.motion.map_or(Vec2::ZERO, |m| self.motion.step(&m, record.time_us));
-            let desk = Desk { pointer: self.pointer, screen: SCREEN, targets: &self.targets, program: 0 };
+            let desk = Desk { pointer: self.pointer, screen: SCREEN, targets: &self.targets, program: 1 };
             let decision = self.brain.step(&record, tilted, &desk);
             self.apply(decision);
         }
@@ -1113,4 +1113,38 @@ fn with_the_apps_own_engine_windows_is_not_called() {
     assert_eq!(pc.brain.mode(), Mode::Writing { listening: false });
     pc.play(|s| s.wait_ms(12_000));
     assert_eq!(pc.brain.mode(), Mode::Moving);
+}
+
+#[test]
+fn pressing_the_stick_goes_to_what_probably_comes_next_and_else_to_the_middle() {
+    let mut pc = Pc::with(SONY);
+    let at = |x: f32| Target::new(Area::new(x, 480.0, x + 80.0, 520.0), TargetKind::Click);
+    pc.targets = vec![at(300.0), at(1_500.0), at(900.0)];
+    let look = |pc: &mut Pc| {
+        let desk = Desk { pointer: pc.pointer, screen: SCREEN, targets: &pc.targets, program: 1 };
+        pc.brain.look_ahead(&desk);
+        pc.brain.next_guess(pc.pointer).map(|t| t.area)
+    };
+    for i in 0..9 {
+        pc.pointer = pc.targets[i % 2].area.middle();
+        pc.play(|s| s.tap(Button::Bottom).wait_ms(50));
+        assert_eq!(pc.brain.next_guess(pc.pointer), None, "a click may change everything");
+    }
+    assert_eq!(look(&mut pc), Some(pc.targets[1].area));
+    let before = pc.pointer;
+    pc.play(|s| s.wait_ms(500));
+    assert_eq!(pc.pointer, before, "it never goes there by itself");
+    pc.play(|s| s.tap(Button::RightStick).wait_ms(150));
+    assert_eq!(pc.pointer, pc.targets[1].area.middle());
+    assert!(pc.log.iter().all(|key| key == "MouseLeft"), "and it does not click: {:?}", pc.log);
+    assert_eq!(pc.brain.next_guess(pc.pointer), None, "it is there already");
+    pc.play(|s| s.tap(Button::RightStick).wait_ms(150));
+    assert_eq!(pc.pointer, SCREEN.middle());
+
+    let wishes = Preferences { next: false, ..everything() };
+    pc.brain.set_preferences(wishes);
+    assert_eq!(look(&mut pc), None, "only for those who want it");
+    pc.pointer = pc.targets[0].area.middle();
+    pc.play(|s| s.tap(Button::RightStick).wait_ms(150));
+    assert_eq!(pc.pointer, SCREEN.middle());
 }

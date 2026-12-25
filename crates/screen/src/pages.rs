@@ -198,11 +198,11 @@ pub(crate) fn aim(w: &mut Window, facts: &Facts) {
     w.ui.enters("aim", 0, |ui| title(ui, "Aim", "Push a little to steer. Flick to jump."));
     let tries = &mut w.tries;
     w.ui.enters("aim", 1, |ui| {
-        let card = Area::new(LEFT, 94.0, RIGHT, 268.0);
+        let card = Area::new(LEFT, 94.0, RIGHT, 252.0);
         ui.card(card);
         try_here(ui, card, tries);
     });
-    let mut y = 284.0;
+    let mut y = 262.0;
     for (i, (switch, icon, name, says)) in [
         (
             Switch::LockOn,
@@ -216,20 +216,27 @@ pub(crate) fn aim(w: &mut Window, facts: &Facts) {
             "Show where it lands",
             "A thin, faint line around the button, for a moment.",
         ),
+        (
+            Switch::NextMove,
+            "circle-dot",
+            "Show the next move",
+            "A fainter line around what you probably want next. Press the right stick to go there.",
+        ),
     ]
     .into_iter()
     .enumerate()
     {
-        let area = Area::new(LEFT, y, RIGHT, y + 60.0);
+        let area = Area::new(LEFT, y, RIGHT, y + 48.0);
         w.ui.enters("aim", 2 + i, |ui| {
             ui.card(area);
             if switch_row(ui, id("aim", i), area, icon, name, says, on(switch)) {
                 wants.push(Want::Switch(switch, !on(switch)));
             }
         });
-        y += 70.0;
+        y += 54.0;
     }
-    w.ui.enters("aim", 4, |ui| {
+    y += 4.0;
+    w.ui.enters("aim", 5, |ui| {
         let area = Area::new(LEFT, y, RIGHT, y + 246.0);
         ui.card(area);
         let rows = [

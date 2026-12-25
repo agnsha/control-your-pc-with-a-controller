@@ -125,6 +125,7 @@ pub struct Shelf {
     wheel: Slot,
     bar: Slot,
     line: Slot,
+    next: Slot,
     ring: Slot,
     dot: Slot,
     began: Instant,
@@ -141,6 +142,7 @@ impl Shelf {
             wheel: Slot::new()?,
             bar: Slot::new()?,
             line: Slot::new()?,
+            next: Slot::new()?,
             ring: Slot::new()?,
             dot: Slot::new()?,
             began: Instant::now(),
@@ -170,8 +172,8 @@ impl Shelf {
 
     /// Something is on its way, so the next picture is due soon.
     pub fn is_moving(&self) -> bool {
-        let all = [&self.keyboard, &self.sign, &self.wheel, &self.bar, &self.line, &self.ring, &self.dot];
-        self.searching || all.into_iter().any(Slot::is_moving)
+        let all = [&self.keyboard, &self.sign, &self.wheel, &self.bar, &self.line, &self.next];
+        self.searching || all.into_iter().chain([&self.ring, &self.dot]).any(Slot::is_moving)
     }
 
     /// Draws what has changed.
@@ -192,11 +194,13 @@ impl Shelf {
         });
         let wheel = now.quick.then_some((Float::Wheel(now.slices, now.names, now.slice), Spot::Down(0.5)));
         let bar = bar(&now, speaking, choices).map(|float| (float, Spot::Down(1.0)));
-        let line = now.aim.map(|area| {
+        let around = |area: Area, float: fn(f32, f32) -> Float| {
             let size = area.size() * (1.0 / zoom) + Vec2::new(2.0 * GAP, 2.0 * GAP);
             let out = (GAP + LINE_ROOM) * zoom;
-            (Float::Frame(size.x, size.y), Spot::Corner(area.min - Vec2::new(out, out)))
-        });
+            (float(size.x, size.y), Spot::Corner(area.min - Vec2::new(out, out)))
+        };
+        let line = now.aim.map(|area| around(area, Float::Frame));
+        let next = now.next.map(|area| around(area, Float::Next));
         let ring = now.pointer.filter(|_| self.searching).map(|at| (Float::Found, Spot::Middle(at)));
         let dot = now.pointer.filter(|_| now.laser).map(|at| (Float::Laser, Spot::Middle(at)));
         self.keyboard.follow(now_s, calm, keyboard, zoom, free);
@@ -204,6 +208,7 @@ impl Shelf {
         self.wheel.follow(now_s, calm, wheel, zoom, free);
         self.bar.follow(now_s, calm, bar, zoom, free);
         self.line.follow(now_s, calm, line, zoom, free);
+        self.next.follow(now_s, calm, next, zoom, free);
         let missed = ring.is_none();
         self.searching &= self.ring.follow(now_s, calm, ring, zoom, free) && !missed;
         self.dot.follow(now_s, calm, dot, zoom, free);

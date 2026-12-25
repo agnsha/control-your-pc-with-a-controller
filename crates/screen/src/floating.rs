@@ -56,6 +56,8 @@ pub enum Float {
     Wheel([Does; 8], ButtonNames, Option<usize>),
     /// A thin line around something this many units wide and high.
     Frame(f32, f32),
+    /// The same, fainter still, around what probably comes next.
+    Next(f32, f32),
     /// A ring that closes in on the pointer.
     Found,
     /// The dot of light on the pointer.
@@ -117,7 +119,8 @@ impl Floating {
         self.motion.begin(now_s);
         if let Some(what) = what {
             // A new place for the line is a new line.
-            if let (Float::Frame(..), Some(Float::Frame(..))) = (what, &self.last)
+            if matches!(what, Float::Frame(..) | Float::Next(..))
+                && self.last.is_some()
                 && self.last.as_ref() != Some(what)
             {
                 self.nth = self.nth.wrapping_add(1);
@@ -126,15 +129,19 @@ impl Floating {
         }
         let Some(shown) = self.last.clone() else { return false };
         let there = self.motion.appear(id("float", self.nth), what.is_some(), 0.0);
-        if what.is_none() && there < 0.02 {
+        // A guess that no longer holds is gone at once.
+        let is_guess = matches!(shown, Float::Next(..));
+        if what.is_none() && (is_guess || there < 0.02) {
             self.last = None;
+            self.nth = self.nth.wrapping_add(usize::from(is_guess));
             return false;
         }
         match &shown {
             Float::Sign(text, mood) => self.sign(text, *mood, zoom, there),
             Float::Bar(text, mood, hints) => self.bar(text, *mood, hints, zoom, there),
             Float::Wheel(slices, names, chosen) => self.wheel(slices, *names, *chosen, zoom, there),
-            Float::Frame(wide, high) => self.frame(at(*wide, *high), zoom, there),
+            Float::Frame(wide, high) => self.frame(at(*wide, *high), zoom, there, LINE_SEEN),
+            Float::Next(wide, high) => self.frame(at(*wide, *high), zoom, there, NEXT_SEEN),
             Float::Found => return self.found(zoom),
             Float::Laser => self.laser(zoom, there),
             Float::Keyboard(view, names, width) => self.keys(view, *names, *width, zoom, there),
@@ -271,14 +278,14 @@ impl Floating {
         self.end();
     }
 
-    /// One thin, faint line. It tells where the pointer has landed and is
-    /// not to be looked at.
-    fn frame(&mut self, size: Vec2, zoom: f32, there: f32) {
+    /// One thin, faint line. It tells where the pointer has landed, or may go
+    /// next, and is not to be looked at.
+    fn frame(&mut self, size: Vec2, zoom: f32, there: f32, seen: f32) {
         let whole = size + at(2.0 * LINE_ROOM, 2.0 * LINE_ROOM);
         self.begin(whole, zoom);
         let out = if self.motion.calm { 0.0 } else { (1.0 - there) * 3.0 };
         let by = at(LINE_ROOM - out, LINE_ROOM - out);
-        let ink = DARK.accent.fade(LINE_SEEN * there);
+        let ink = DARK.accent.fade(seen * there);
         self.canvas.edge(Area { min: by, max: whole - by }, 7.0, 1.0, ink);
         self.end();
     }
@@ -353,6 +360,8 @@ impl Floating {
 pub const LINE_ROOM: f32 = 5.0;
 /// How solid it is.
 const LINE_SEEN: f32 = 0.42;
+/// How solid the one around the next thing is. It may stay for long.
+const NEXT_SEEN: f32 = 0.36;
 
 #[cfg(test)]
 mod tests {
@@ -370,6 +379,7 @@ mod tests {
             ("bar", Float::Bar("Listening. Say what you want to type.".into(), Mood::Typing, hints)),
             ("wheel", Float::Wheel(WHEEL, NAMES, Some(1))),
             ("frame", Float::Frame(180.0, 60.0)),
+            ("next", Float::Next(180.0, 60.0)),
             ("found", Float::Found),
             ("laser", Float::Laser),
             ("keyboard", Float::Keyboard(Box::new(view), NAMES, 900.0)),
@@ -395,7 +405,9 @@ mod tests {
                 all.iter().all(|p| p.to_be_bytes()[1..].iter().all(|c| *c <= p.to_be_bytes()[0])),
                 "{name}"
             );
-            if name != "found" {
+            if name == "next" {
+                assert_eq!(show(&mut floating, 2.0, None), 0, "gone at once");
+            } else if name != "found" {
                 let frames = show(&mut floating, 2.0, None);
                 assert!((1..18).contains(&frames), "{name} took {frames} pictures to go");
             }

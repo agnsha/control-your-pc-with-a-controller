@@ -6,7 +6,7 @@ use crate::repeat::Repeat;
 use crate::shortcut::Shortcut;
 use crate::{Desk, Does, Habits, Layout, Preferences, Row, WHEEL};
 use model::tuning::{moving as tune, typing};
-use model::{Action, Area, Button, ButtonSet, Feel, PadRecord, PcKey, Touch, Vec2};
+use model::{Action, Area, Button, ButtonSet, Feel, PadRecord, PcKey, Target, Touch, Vec2};
 
 /// One reading, with what changed since the last one worked out.
 #[derive(Clone, Copy, Debug)]
@@ -27,6 +27,8 @@ pub(crate) struct Moment<'a> {
     pub(crate) left_down: bool,
     pub(crate) calm: bool,
     pub(crate) has_gyro: bool,
+    /// What the person most likely goes to next, if that is clear.
+    pub(crate) next: Option<Target>,
 }
 
 /// Presses a key while others are held.
@@ -393,8 +395,13 @@ impl Moving {
                 self.esc = Some((button, now.record.time_us));
             }
         } else if does == Does::Middle {
-            self.lock.stop();
-            out.push(Action::MoveTo(desk.screen.middle()));
+            // While something is dragged, nothing may jump to a guess.
+            if let Some(next) = now.next.filter(|_| !self.clicks.any() && !now.left_down) {
+                self.lock.go_to(next, now.record.time_us, desk);
+            } else {
+                self.lock.stop();
+                out.push(Action::MoveTo(desk.screen.middle()));
+            }
         } else if does == Does::NextScreen {
             self.lock.stop();
             out.push(Action::NextScreen);
