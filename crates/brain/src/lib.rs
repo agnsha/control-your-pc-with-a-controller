@@ -6,6 +6,7 @@
 mod aim;
 #[allow(clippy::module_inception)]
 mod brain;
+mod command;
 mod habits;
 mod layout;
 mod lock_on;
@@ -18,6 +19,7 @@ mod trigger;
 mod typist;
 
 pub use brain::{Brain, Decision, Desk, Mode, News, OffReason, Preferences, Row};
+pub use command::{Dictation, Meant, command_hint, dictation, understand};
 pub use habits::Habits;
 pub use layout::{Does, GROUPS, Layout, WHEEL};
 pub use shortcut::{Chord, Shortcut};

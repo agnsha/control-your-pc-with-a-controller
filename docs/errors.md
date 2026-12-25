@@ -38,6 +38,8 @@ At the foot of every page, with a cross to put it away. What is wrong with speak
 | The controller moved while it was measured | Keeps the old values | It moved, so nothing was changed. Please try again. |
 | A game comes to the front | Stays out of its way | A game is in front, so the controller is left to it. |
 | Windows goes on listening after it was told to stop | Says so instead of hiding it | Windows is still listening. Say "stop listening", or click its microphone. |
+| "Scratch that" with nothing of the app's own to take back | Takes nothing back | There is nothing of mine to take back here. |
+| A spoken command is asked for and Windows does the listening | Does not listen | Commands need speaking on this PC. Choose it under Settings, Speak to type. |
 
 ## Before there is a window
 

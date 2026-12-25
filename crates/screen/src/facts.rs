@@ -27,6 +27,8 @@ pub enum Switch {
     Games,
     AutoStart,
     Calm,
+    /// Sounds such as "um" are left out of dictation.
+    NoFillers,
 }
 
 /// Settings with a slider.

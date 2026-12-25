@@ -32,7 +32,14 @@ A SECOND JOB
 WHAT A BUTTON CAN DO
   Basics, editing (copy, cut, redo, save, clipboard history, emoji), windows
   (snap, maximize, minimize), web (tabs, zoom), media and volume, the next
-  screen, and eight shortcuts of your own.
+  screen or desktop, and eight shortcuts of your own.
+
+SAY A COMMAND AND READ ALOUD (on no button at first)
+  "Say a command": press, say "close tab", "volume down" or "open Chrome",
+  press again. Needs speaking on this PC. Not sure means nothing is done.
+  "Read aloud": reads the selected text, or what is under the pointer.
+  Press again to stop. Passwords are never read.
+  While dictating: "new line", "new paragraph", "scratch that".
 
 YOUR SHORTCUTS
   Open the settings file and change the lines "shortcut 1" to "shortcut 8".

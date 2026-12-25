@@ -22,8 +22,8 @@ pub struct Around<'a> {
     pub show: &'a Newest<Show>,
     /// Where it picks up what was learned, to write it down.
     pub learned: &'a Newest<Habits>,
-    /// Where it picks up which shortcut to open.
-    pub open: &'a Newest<u8>,
+    /// Where it picks up what only it can do: open, read aloud, understand.
+    pub errand: &'a Newest<Wish>,
     /// Tells it that there is something.
     pub wake: &'a dyn Fn(),
     /// Notes for later.
@@ -103,8 +103,8 @@ impl Around<'_> {
             match wish {
                 Wish::Ask(request) => self.guessing.ask(request),
                 Wish::Feel(pad, feel) => source.feel(pad, feel),
-                Wish::Open(which) => {
-                    self.open.put(which);
+                Wish::Open(_) | Wish::Command(_) | Wish::Read => {
+                    self.errand.put(wish);
                     (self.wake)();
                 }
                 Wish::Log(line) => {
@@ -180,7 +180,7 @@ mod tests {
                     heart: Heart::start(line).unwrap(),
                     show: &Newest::new(),
                     learned: &Newest::new(),
-                    open: &Newest::new(),
+                    errand: &Newest::new(),
                     wake: &|| {},
                     log: None,
                 };

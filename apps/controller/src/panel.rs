@@ -107,6 +107,7 @@ fn switches(choices: &Choices, around: &Around) -> Vec<Switch> {
         (Switch::Games, all.leave_games_alone),
         (Switch::AutoStart, around.auto_start),
         (Switch::Calm, all.calm),
+        (Switch::NoFillers, all.no_fillers),
     ];
     every.into_iter().filter_map(|(switch, on)| on.then_some(switch)).collect()
 }
@@ -293,6 +294,7 @@ fn flip(switch: Switch, on: bool, choices: &mut Choices) {
         Switch::Rumble => &mut all.rumble,
         Switch::Games => &mut all.leave_games_alone,
         Switch::Calm => &mut all.calm,
+        Switch::NoFillers => &mut all.no_fillers,
         Switch::Laser | Switch::Carry | Switch::AutoStart => return,
     };
     *place = on;
@@ -362,7 +364,7 @@ pub fn speak_button(choices: &Choices) -> Option<Button> {
 mod tests {
     use super::*;
 
-    const SWITCHES: [Switch; 17] = [
+    const SWITCHES: [Switch; 18] = [
         Switch::LockOn,
         Switch::Frame,
         Switch::Swipes,
@@ -380,6 +382,7 @@ mod tests {
         Switch::Rumble,
         Switch::Games,
         Switch::Calm,
+        Switch::NoFillers,
     ];
 
     fn shows(choices: &Choices, switch: Switch) -> bool {

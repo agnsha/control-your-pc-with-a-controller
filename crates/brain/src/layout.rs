@@ -65,6 +65,10 @@ pub enum Does {
     Shortcut6,
     Shortcut7,
     Shortcut8,
+    SayCommand,
+    ReadAloud,
+    NextDesktop,
+    PreviousDesktop,
     Nothing,
 }
 
@@ -83,7 +87,7 @@ pub(crate) enum Way {
 
 impl Does {
     /// All of them, in the order of the list to pick from.
-    pub const ALL: [Self; 60] = [
+    pub const ALL: [Self; 64] = [
         Self::Click,
         Self::RightClick,
         Self::MiddleClick,
@@ -143,6 +147,10 @@ impl Does {
         Self::Shortcut6,
         Self::Shortcut7,
         Self::Shortcut8,
+        Self::SayCommand,
+        Self::ReadAloud,
+        Self::NextDesktop,
+        Self::PreviousDesktop,
         Self::Nothing,
     ];
 
@@ -209,6 +217,10 @@ impl Does {
             Self::Shortcut6 => "Shortcut 6",
             Self::Shortcut7 => "Shortcut 7",
             Self::Shortcut8 => "Shortcut 8",
+            Self::SayCommand => "Say a command",
+            Self::ReadAloud => "Read aloud",
+            Self::NextDesktop => "Next desktop",
+            Self::PreviousDesktop => "Previous desktop",
             Self::Nothing => "Nothing",
         }
     }
@@ -263,6 +275,8 @@ impl Does {
             Self::VolumeDown => Way::Press(&[], PcKey::VolumeDown),
             Self::ZoomIn => Way::Press(&[PcKey::Ctrl], PcKey::Vk(0xBB)),
             Self::ZoomOut => Way::Press(&[PcKey::Ctrl], PcKey::Vk(0xBD)),
+            Self::NextDesktop => Way::Press(&[PcKey::Ctrl, PcKey::Windows], PcKey::Right),
+            Self::PreviousDesktop => Way::Press(&[PcKey::Ctrl, PcKey::Windows], PcKey::Left),
             Self::Shortcut1 => Way::Shortcut(0),
             Self::Shortcut2 => Way::Shortcut(1),
             Self::Shortcut3 => Way::Shortcut(2),
@@ -281,6 +295,8 @@ impl Does {
             | Self::Carry
             | Self::Keyboard
             | Self::NextScreen
+            | Self::SayCommand
+            | Self::ReadAloud
             | Self::Nothing => Way::Special,
         }
     }
@@ -295,6 +311,8 @@ pub const GROUPS: [(&str, &[Does]); 6] = [
             Does::RightClick,
             Does::MiddleClick,
             Does::Speak,
+            Does::SayCommand,
+            Does::ReadAloud,
             Does::Enter,
             Does::Escape,
             Does::Erase,
@@ -333,6 +351,8 @@ pub const GROUPS: [(&str, &[Does]); 6] = [
             Does::Minimize,
             Does::Carry,
             Does::Laser,
+            Does::PreviousDesktop,
+            Does::NextDesktop,
         ],
     ),
     (

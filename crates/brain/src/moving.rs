@@ -154,6 +154,8 @@ impl Pair {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Asked {
     Speak,
+    Command,
+    Read,
     Keyboard,
     /// With the speed of the flick that asked for it.
     Row(Row, Option<f32>),
@@ -233,11 +235,12 @@ impl Moving {
         }
         let mut erasing = false;
         for (place, (button, does)) in wishes.layout.each().enumerate() {
-            let overridden =
-                writing && does != Does::Speak && matches!(button, Button::Left | Button::Right | Button::R1);
+            let overridden = writing
+                && !matches!(does, Does::Speak | Does::SayCommand)
+                && matches!(button, Button::Left | Button::Right | Button::R1);
             let second = if overridden { Does::Nothing } else { wishes.layout.held(button) };
             let (does, special) = match (writing, button, does) {
-                (_, _, Does::Speak) | (false, _, _) => (does, None),
+                (_, _, Does::Speak | Does::SayCommand) | (false, _, _) => (does, None),
                 (true, Button::Left, _) => (Does::Erase, None),
                 (true, Button::Right, _) => (Does::Nothing, Some(Asked::Done)),
                 (true, Button::R1, _) => (Does::Enter, None),
@@ -401,6 +404,8 @@ impl Moving {
         }
         [
             (Does::Speak, Asked::Speak),
+            (Does::SayCommand, Asked::Command),
+            (Does::ReadAloud, Asked::Read),
             (Does::Keyboard, Asked::Keyboard),
             (Does::Windows, Asked::Row(Row::Windows, None)),
             (Does::Taskbar, Asked::Row(Row::Taskbar, None)),

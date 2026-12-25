@@ -25,6 +25,9 @@ Ranked by how much they help how many people, and by how likely they are to get 
 | --- | --- |
 | Next click | A faint outline on what you will likely click next; press the right stick to go there |
 | Voice typing on your PC | Whisper, after a one-time model download that you start. Until then Windows does it |
+| Say a command | Press, say "close tab", "volume down" or "open Chrome". When it is not sure it does nothing and shows what it heard. Needs voice typing on your PC |
+| Read aloud | Reads the selected text, or what is under the pointer, with the voices built into Windows. Press again to stop |
+| Better dictation | "New line", "new paragraph", "scratch that", your own words, and no "um" if you like |
 | Hold actions | A second thing for a button when it is held |
 | Own shortcuts | Your keyboard shortcuts on buttons |
 | More actions | More to choose from for every button |
@@ -49,5 +52,4 @@ Ranked by how much they help how many people, and by how likely they are to get 
 
 - **Sending your buttons to a friend.** The settings file is already one page of text.
 - **The next screen with one press.** Small.
-- **Reading aloud what the pointer lands on,** for people who can't see it well. Large, and worth it.
 - **A small model that sees buttons in a picture,** for programs that don't describe themselves. See the end of `pointer-lock-on.md`.

@@ -1,8 +1,9 @@
 //! What opens in front of a page.
 
 use crate::canvas::Align;
-use crate::facts::{Facts, ReadyMade, VoiceModel, Want};
+use crate::facts::{Facts, ReadyMade, Switch, VoiceModel, Want};
 use crate::motion::id;
+use crate::pages::switch_row;
 use crate::theme as t;
 use crate::ui::{Kind, Ui};
 use crate::window::{Sheet, Window, does_icon};
@@ -20,7 +21,7 @@ pub(crate) const fn size(sheet: Sheet) -> Vec2 {
         Sheet::ReadyMade => at(600.0, 474.0),
         Sheet::Shortcuts => at(600.0, 520.0),
         Sheet::Paste | Sheet::Forget => at(420.0, 214.0),
-        Sheet::Speak => at(480.0, 350.0),
+        Sheet::Speak => at(480.0, 476.0),
     }
 }
 
@@ -281,6 +282,25 @@ fn speak(w: &mut Window, area: Area, facts: &Facts) -> bool {
     ui.c.paragraph(about, area.min + at(28.0, 144.0), t::SMALL, wide, Align::Left, theme.soft);
     let ink = if facts.speech_needs.is_some() { theme.amber } else { theme.text };
     ui.c.paragraph(&facts.speech, area.min + at(28.0, 244.0), t::BODY, wide, Align::Left, ink);
+    let drops = facts.switches.contains(&Switch::NoFillers);
+    let line = Area::new(area.min.x + 28.0, area.min.y + 296.0, area.max.x - 28.0, area.min.y + 344.0);
+    if facts.speak_here
+        && switch_row(
+            ui,
+            id("fillers", 0),
+            line,
+            "audio-lines",
+            "Leave out um and uh",
+            "Writes only the words.",
+            drops,
+        )
+    {
+        w.wants.push(Want::Switch(Switch::NoFillers, !drops));
+    }
+    if facts.speak_here {
+        let names = "Names it gets wrong? Add them after \"your words\" in the settings file.";
+        ui.c.paragraph(names, area.min + at(28.0, 366.0), t::SMALL, wide, Align::Left, theme.soft);
+    }
     let y = area.max.y - 56.0;
     let place = Area::new(area.min.x + 28.0, y, area.min.x + 228.0, y + 36.0);
     match (facts.voice_model, facts.speech_needs) {
