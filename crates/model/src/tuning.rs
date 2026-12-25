@@ -162,3 +162,16 @@ pub mod typing {
     /// Characters of typed text kept in memory, to know the word before.
     pub const REMEMBERED_TEXT: usize = 200;
 }
+
+/// Reading controllers.
+pub mod reading {
+    /// Milliseconds the reader sleeps at most before it looks again.
+    pub const WAIT_MS: i32 = 2;
+    /// Microseconds. A controller with nothing new to say is reported again
+    /// this often, so held buttons can repeat.
+    pub const HEARTBEAT_US: u64 = 8_000;
+    /// Microseconds of silence after which a controller that normally never
+    /// stops talking counts as gone. PlayStation and Switch pads send
+    /// readings all the time; Xbox pads go quiet when untouched.
+    pub const SILENCE_US: u64 = 250_000;
+}

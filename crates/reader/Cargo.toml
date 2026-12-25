@@ -1,0 +1,15 @@
+[package]
+name = "reader"
+description = "The only part that talks to controllers"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+model.workspace = true
+sdl3-sys.workspace = true

@@ -22,6 +22,15 @@ trial = { path = "crates/trial" }
 screen = { path = "crates/screen" }
 pretend = { path = "crates/pretend" }
 
+# Reads every common controller, gyro included (zlib licence). Built into the
+# app, so there is no DLL to lose. Locked, because it still changes between
+# releases; only `reader` may use it. The console flag lets it build without a
+# window system, which the reader does not need.
+sdl3-sys = { version = "=0.7.4", default-features = false, features = [
+    "build-from-source-static", "no-default-subsystems", "sdl-joystick", "sdl-hidapi",
+    "sdl-haptic", "sdl-power", "sdl-unix-console-build",
+] }
+
 # Random button sequences for the brain (MIT/Apache-2.0, tests only).
 proptest = "=1.12.0"
 
