@@ -382,6 +382,11 @@ impl<O: Outlet> Session<O> {
         }
     }
 
+    /// Nobody has touched the controller for a while.
+    pub const fn rests(&self, now_us: u64) -> bool {
+        self.when.resting(now_us)
+    }
+
     /// What should float on the desktop now.
     pub fn show(&mut self, now_us: u64) -> Show {
         if self.sign.take_if(|sign| now_us >= sign.until_us).is_some()

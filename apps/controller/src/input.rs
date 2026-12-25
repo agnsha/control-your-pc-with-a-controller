@@ -46,6 +46,7 @@ pub fn run<O: Outlet>(mut session: Session<O>, mut source: Source, mut around: A
     let mut shown: Option<Show> = None;
     let mut last_look = Instant::now();
     loop {
+        source.rest(session.rests(source.now_us()));
         source.wait(&mut events);
         let now_us = source.now_us();
         for event in events.drain(..) {

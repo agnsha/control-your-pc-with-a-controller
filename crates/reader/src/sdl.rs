@@ -30,6 +30,8 @@ pub struct Reader {
     open: BTreeMap<PadId, *mut SDL_Gamepad>,
     felt: BTreeMap<PadId, Felt>,
     collector: Collector,
+    /// Nobody is touching a controller.
+    resting: bool,
     _stays_on_its_thread: PhantomData<*mut ()>,
 }
 
@@ -109,6 +111,7 @@ impl Reader {
             open: BTreeMap::new(),
             felt: BTreeMap::new(),
             collector: Collector::default(),
+            resting: false,
             _stays_on_its_thread: PhantomData,
         })
     }
@@ -120,11 +123,25 @@ impl Reader {
         unsafe { SDL_GetTicksNS() / 1_000 }
     }
 
+    /// Nobody is touching a controller, so waiting may be lazy.
+    pub const fn rest(&mut self, resting: bool) {
+        self.resting = resting;
+    }
+
     /// Waits a moment for news and adds it to `out`.
     pub fn wait(&mut self, out: &mut Vec<PadEvent>) {
         let mut event = SDL_Event::default();
+        if self.resting {
+            std::thread::sleep(std::time::Duration::from_millis(tune::REST_NAP_MS));
+        }
         // SAFETY: `event` is valid for writing for the whole call.
-        let mut found = unsafe { SDL_WaitEventTimeout(&raw mut event, tune::WAIT_MS) };
+        let mut found = unsafe {
+            if self.resting {
+                SDL_PollEvent(&raw mut event)
+            } else {
+                SDL_WaitEventTimeout(&raw mut event, tune::WAIT_MS)
+            }
+        };
         while found {
             self.take_in(&event, out);
             // SAFETY: as above.

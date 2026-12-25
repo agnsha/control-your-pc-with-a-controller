@@ -53,9 +53,15 @@ impl When {
         self.same = 0;
     }
 
+    /// Has the controller been left alone for a while?
+    #[must_use]
+    pub const fn resting(&self, now_us: u64) -> bool {
+        now_us.saturating_sub(self.used_us) > tune::RESTS_AFTER_US
+    }
+
     /// Is it time? Says yes once.
     pub fn due(&mut self, now_us: u64) -> bool {
-        let in_use = now_us.saturating_sub(self.used_us) <= tune::RESTS_AFTER_US;
+        let in_use = !self.resting(now_us);
         let due = self.due_us.map_or_else(
             || in_use && now_us.saturating_sub(self.looked_us) >= tune::EVERY_US[self.same],
             |due| now_us >= due,

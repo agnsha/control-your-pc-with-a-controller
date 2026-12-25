@@ -174,6 +174,10 @@ pub mod typing {
 pub mod reading {
     /// Milliseconds the reader sleeps at most before it looks again.
     pub const WAIT_MS: i32 = 2;
+    /// Milliseconds it sleeps at once while nobody touches the controller.
+    /// The library's own waiting wakes up every millisecond. What the pad
+    /// sends meanwhile is kept, so nothing is lost, only late by this much.
+    pub const REST_NAP_MS: u64 = 8;
     /// Microseconds. A controller with nothing new to say is reported again
     /// this often, so held buttons can repeat.
     pub const HEARTBEAT_US: u64 = 8_000;

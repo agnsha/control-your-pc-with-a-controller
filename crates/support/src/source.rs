@@ -60,6 +60,13 @@ impl Source {
         Self::Nothing(Instant::now())
     }
 
+    /// Nobody is touching a controller.
+    pub fn rest(&mut self, resting: bool) {
+        if let Self::Controllers(reader) = self {
+            reader.rest(resting);
+        }
+    }
+
     /// Waits a moment for news and adds it to `out`.
     pub fn wait(&mut self, out: &mut Vec<PadEvent>) {
         match self {
