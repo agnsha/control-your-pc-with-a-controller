@@ -1,6 +1,7 @@
 //! Everything here talks to Windows.
 #![allow(unsafe_code)]
 
+mod apps;
 mod clipboard;
 mod events;
 mod front;
@@ -11,6 +12,7 @@ mod start;
 mod tray;
 mod voice;
 
+pub use apps::start_menu_apps;
 use events::note;
 pub use events::{Desktop, Happening, Waker, show_the_other};
 pub use front::{Front, Screen, front, screen_after, screen_at};
