@@ -66,7 +66,9 @@ pub(crate) fn home(w: &mut Window, facts: &Facts) {
             w.wants.push(want);
         }
     });
-    for (i, (button, does)) in facts.layout.iter().copied().enumerate() {
+    // The home button has its place below the others.
+    let grid = facts.layout.iter().copied().filter(|(button, _)| *button != Button::Home);
+    for (i, (button, does)) in grid.enumerate() {
         let (column, row) = (i % 3, i / 3);
         let wide = (RIGHT - LEFT - 24.0) / 3.0;
         let min = at(LEFT + column as f32 * (wide + 12.0), 444.0 + row as f32 * 64.0);
@@ -82,7 +84,14 @@ pub(crate) fn home(w: &mut Window, facts: &Facts) {
     ui.enters("home", 6, |ui| {
         let (share, options) = (facts.names.of(Button::Share), facts.names.of(Button::Options));
         let says = format!("Hold {share} and {options} for a second to switch the controller off or on.");
-        ui.c.text(&says, at((LEFT + RIGHT) / 2.0, 660.0), t::SMALL, Align::Center, theme.faint);
+        ui.c.text(&says, at(RIGHT, 660.0), t::SMALL, Align::Right, theme.faint);
+        if let Some((_, does)) = facts.layout.iter().find(|(button, _)| *button == Button::Home) {
+            let says = format!("{} button: {}", facts.names.of(Button::Home), does.name());
+            let place = Area::new(LEFT, 640.0, LEFT + 290.0, 670.0);
+            if ui.button(id("home button", 0), place, Some(does_icon(*does)), &says, Kind::Plain) {
+                open = Some(Sheet::Button(Button::Home));
+            }
+        }
     });
     if let Some(sheet) = open {
         w.open_sheet(sheet);

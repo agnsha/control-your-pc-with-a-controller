@@ -4,13 +4,14 @@ use crate::habits::Habits;
 use crate::layout::{Does, Layout, WHEEL, Way};
 use crate::lock_on::smallest;
 use crate::moving::{
-    Arrows, Asked, Carried, Carrying, Moment, Moving, Pick, Picking, Quick, chord, shortcut,
+    Arrows, Asked, Browsed, Browsing, Carried, Carrying, Moment, Moving, Pick, Picking, Quick, chord,
+    shortcut,
 };
 use crate::shortcut::Shortcut;
 use crate::trigger::{Edge, Trigger};
 use crate::typist::{Method, Output, Typist, View};
 use model::tuning::{habits as habit, moving as tune};
-use model::{Action, Area, Button, ButtonSet, Feel, PadAbilities, PadRecord, PcKey, Target, Vec2};
+use model::{Action, Area, Button, ButtonSet, Feel, MenuStep, PadAbilities, PadRecord, PcKey, Target, Vec2};
 use words::{Guess, Request};
 
 /// What the PC looks like at the moment of a reading.
@@ -47,6 +48,8 @@ pub enum Mode {
     Picking(Row),
     /// The sticks move and size the window in front.
     Carrying,
+    /// The quick menu is open, and nothing else reaches the PC.
+    Menu,
 }
 
 /// Something to pick from, shown by Windows.
@@ -177,6 +180,7 @@ pub struct Brain {
     moving: Moving,
     quick: Quick,
     picking: Picking,
+    browsing: Browsing,
     /// When writing or picking was last used, or began.
     used_us: u64,
     began_us: u64,
@@ -259,6 +263,7 @@ impl Brain {
             moving: Moving::default(),
             quick: Quick::default(),
             picking: Picking::default(),
+            browsing: Browsing::default(),
             used_us: 0,
             began_us: 0,
             swiped: None,
@@ -296,7 +301,7 @@ impl Brain {
             Mode::Off(_) => Feel::Light(90, 0, 0),
             Mode::Moving => Feel::Light(0, 60, 160),
             Mode::Typing | Mode::Writing { .. } => Feel::Light(0, 130, 40),
-            Mode::Quick | Mode::Picking(_) | Mode::Carrying => Feel::Light(170, 90, 0),
+            Mode::Quick | Mode::Picking(_) | Mode::Carrying | Mode::Menu => Feel::Light(170, 90, 0),
         }
     }
 
@@ -461,13 +466,14 @@ impl Brain {
             Mode::Picking(_) => self.pick(&now, &mut out),
             Mode::Typing => self.type_on(&now, may_act, &mut out),
             Mode::Carrying => self.carry(&now, desk, &mut out),
+            Mode::Menu => self.browse(&now, &mut out),
             Mode::Quick => {
                 if now.let_go.has(Button::L1) {
                     let picked =
                         self.quick.slice().and_then(|slice| self.preferences.slices.get(slice)).copied();
                     self.enter(Mode::Moving, &mut out);
                     if let Some(does) = picked {
-                        self.perform(does, &mut out);
+                        self.perform(does, desk.screen, &mut out);
                     }
                 } else {
                     self.quick.step(&now, &mut out.actions);
@@ -534,7 +540,8 @@ impl Brain {
                 | Mode::Quick
                 | Mode::Writing { .. }
                 | Mode::Picking(_)
-                | Mode::Carrying,
+                | Mode::Carrying
+                | Mode::Menu,
             ) => {}
         }
     }
@@ -552,10 +559,17 @@ impl Brain {
             chord(&[PcKey::Windows], PcKey::H, &mut out.actions);
         }
         out.actions.push(Action::ReleaseAll);
+        if self.mode == Mode::Menu && mode != Mode::Menu {
+            out.actions.push(Action::Menu(MenuStep::Close));
+        }
+        if mode == Mode::Menu {
+            out.actions.push(Action::Menu(MenuStep::Open));
+        }
         self.mode = mode;
         self.moving = Moving::default();
         self.quick = Quick::default();
         self.picking = Picking::default();
+        self.browsing = Browsing::default();
         self.carrying = Carrying::default();
         self.laser &= !matches!(mode, Mode::Off(_));
         self.swiped = None;
@@ -609,6 +623,7 @@ impl Brain {
             }
             Some(Asked::Laser) => self.switch_laser(out),
             Some(Asked::Carry) => self.enter(Mode::Carrying, out),
+            Some(Asked::Menu) => self.enter(Mode::Menu, out),
             Some(Asked::Find) => self.searches = self.searches.wrapping_add(1),
             None => {
                 let time_us = now.record.time_us;
@@ -623,8 +638,24 @@ impl Brain {
         }
     }
 
+    /// Does an action that was chosen elsewhere: in the quick menu, or by
+    /// saying its name. Nothing while off or while the keyboard is open.
+    pub fn run(&mut self, does: Does, screen: Area) -> Decision {
+        let mut out = Decision::default();
+        if matches!(self.mode, Mode::Moving | Mode::Writing { .. }) {
+            self.perform(does, screen, &mut out);
+        }
+        out
+    }
+
+    /// Is the left button held by drag lock?
+    #[must_use]
+    pub const fn dragging(&self) -> bool {
+        self.moving.dragging()
+    }
+
     /// Does what a slice of the wheel stands for.
-    fn perform(&mut self, does: Does, out: &mut Decision) {
+    fn perform(&mut self, does: Does, screen: Area, out: &mut Decision) {
         match (does.way(), does) {
             (Way::Press(held, key), _) => chord(held, key, &mut out.actions),
             (Way::Shortcut(which), _) => shortcut(which, &self.preferences.shortcuts, &mut out.actions),
@@ -637,6 +668,13 @@ impl Brain {
             (Way::Special, Does::Keyboard) => self.enter(Mode::Typing, out),
             (Way::Special, Does::Escape) => chord(&[], PcKey::Escape, &mut out.actions),
             (Way::Special, Does::Erase) => chord(&[], PcKey::Backspace, &mut out.actions),
+            (Way::Special, Does::Middle) => out.actions.push(Action::MoveTo(screen.middle())),
+            (Way::Special, Does::QuickMenu) => self.enter(Mode::Menu, out),
+            (Way::Special, Does::DragLock) => {
+                let now_us = self.before.map_or(0, |b| b.time_us);
+                self.moving.drag_lock(now_us, &mut out.actions);
+            }
+            (Way::Special, Does::CloseWindow) => out.actions.push(Action::CloseWindow),
             (Way::Hold(key), _) => chord(&[], key, &mut out.actions),
             (Way::Special, _) => {}
         }
@@ -674,6 +712,29 @@ impl Brain {
             Carried::Waits if time_us.saturating_sub(self.used_us) < tune::ROW_CLOSES_US => {}
             Carried::Moved => self.used_us = time_us,
             Carried::Waits | Carried::Done => self.enter(Mode::Moving, out),
+        }
+    }
+
+    /// While the menu is open every button works the menu and nothing else.
+    fn browse(&mut self, now: &Moment<'_>, out: &mut Decision) {
+        let time_us = now.record.time_us;
+        // The button that opened it closes it again.
+        let again = self.preferences.layout.each().any(|(button, does)| {
+            now.pressed.has(button) && [does, self.preferences.layout.held(button)].contains(&Does::QuickMenu)
+        });
+        match self.browsing.step(now, &mut out.actions) {
+            Browsed::Moved => {
+                self.used_us = time_us;
+                out.actions.push(Action::Feel(Feel::Tick));
+            }
+            Browsed::Chose => {
+                self.enter(Mode::Moving, out);
+            }
+            Browsed::Waits if again || now.pressed.has(Button::Right) => self.enter(Mode::Moving, out),
+            Browsed::Waits if time_us.saturating_sub(self.used_us) >= tune::MENU_CLOSES_US => {
+                self.enter(Mode::Moving, out);
+            }
+            Browsed::Waits => {}
         }
     }
 

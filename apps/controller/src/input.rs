@@ -3,10 +3,10 @@
 use crate::session::{Session, Show, Told, Wish};
 use brain::Habits;
 use guard::Heart;
-use model::PadEvent;
 use model::tuning::showing;
+use model::{MenuStep, PadEvent};
 use sender::Outlet;
-use std::sync::mpsc::{Receiver, TryRecvError};
+use std::sync::mpsc::{Receiver, Sender as Queue, TryRecvError};
 use std::time::{Duration, Instant};
 use support::{Guessing, Log, Newest, Source};
 
@@ -24,6 +24,8 @@ pub struct Around<'a> {
     pub learned: &'a Newest<Habits>,
     /// Where it picks up which shortcut to open.
     pub open: &'a Newest<u8>,
+    /// Steps of the quick menu for that thread, every one in order.
+    pub steps: Queue<MenuStep>,
     /// Tells it that there is something.
     pub wake: &'a dyn Fn(),
     /// Notes for later.
@@ -107,6 +109,13 @@ impl Around<'_> {
                     self.open.put(which);
                     (self.wake)();
                 }
+                Wish::Menu(step) => {
+                    // A thread that is gone has no menu to show.
+                    if self.steps.send(step).is_err() {
+                        continue;
+                    }
+                    (self.wake)();
+                }
                 Wish::Log(line) => {
                     if let Some(log) = &self.log {
                         log.add(&line);
@@ -181,6 +190,7 @@ mod tests {
                     show: &Newest::new(),
                     learned: &Newest::new(),
                     open: &Newest::new(),
+                    steps: channel().0,
                     wake: &|| {},
                     log: None,
                 };

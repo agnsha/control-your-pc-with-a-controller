@@ -112,6 +112,8 @@ impl Pc {
                     self.window.0 += by;
                     self.window.1 += grow;
                 }
+                Action::Menu(step) => self.log.push(format!("{step:?}")),
+                Action::CloseWindow => self.log.push("close window".to_owned()),
                 Action::Feel(feel) => self.lights.push(feel),
                 Action::Edit(TextEdit::Type(text)) => self.text.push_str(&text),
                 Action::Edit(TextEdit::Erase(count)) => (0..count).for_each(|_| {
@@ -149,7 +151,7 @@ fn each_button_does_what_the_plan_says_while_moving() {
         assert_eq!(pc.pressed(|s| s.tap(button)), [wanted], "{button:?}");
         assert!(pc.held.is_empty(), "{button:?} left {:?} down", pc.held);
     }
-    assert_eq!(pc.pressed(|s| s.tap(Button::Home)), Vec::<String>::new());
+    assert_eq!(pc.pressed(|s| s.tap(Button::Home)), ["Open"]);
 }
 
 #[test]
@@ -677,12 +679,17 @@ fn every_button_can_do_everything_and_lets_go_again() {
             wishes.layout.set(button, does);
             pc.brain.set_preferences(wishes);
             let keys = pc.pressed(|s| s.tap(button).wait_ms(50));
-            let quiet =
-                matches!(does, Does::Nothing | Does::Middle | Does::Keyboard | Does::Laser | Does::Carry);
+            let quiet = matches!(
+                does,
+                Does::Nothing | Does::Middle | Does::Keyboard | Does::Laser | Does::Carry | Does::SlowPointer
+            );
             // The log leaves out the Windows key when it is alone.
             // Shortcuts that stand for nothing yet.
             let quiet = quiet || does == Does::StartMenu || does.name().starts_with("Shortcut");
             assert_eq!(keys.is_empty(), quiet, "{button:?} {does:?} {keys:?}");
+            if does == Does::DragLock {
+                pc.play(|s| s.tap(button).wait_ms(50));
+            }
             assert!(pc.held.is_empty(), "{button:?} {does:?} left {:?} down", pc.held);
         }
     }

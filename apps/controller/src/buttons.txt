@@ -21,6 +21,18 @@ FROM THE FIRST START (blue light)
   Right stick, pressed Pointer to the middle of the screen *
   Options (Menu)       Start menu *
   Share (View)         Screenshot *
+  PS (Xbox, Home)      Quick menu *
+
+THE QUICK MENU (amber light), the one button to remember
+  It lists your open windows, the programs of the Start menu and everything a
+  button can do. What you use most comes first.
+  Left stick, arrows   Move
+  Cross (A) or R2      Choose
+  Circle (B)           Close
+  L1, R1               Previous and next group
+  While it is open nothing else reaches the PC. On an Xbox controller Windows
+  may also open its Game Bar: switch that off under Settings, Gaming, Game
+  Bar, or give the menu another button.
 
   * can do something else, everywhere or in one program
 
@@ -33,6 +45,11 @@ WHAT A BUTTON CAN DO
   Basics, editing (copy, cut, redo, save, clipboard history, emoji), windows
   (snap, maximize, minimize), web (tabs, zoom), media and volume, the next
   screen, and eight shortcuts of your own.
+  Helpers: the quick menu, a slow pointer while the button is held, drag lock
+  (press once to hold the left button, again or click to let go; it also lets
+  go by itself after a minute), and Windows' magnifier.
+  System: search, Windows settings, File Explorer, virtual desktops, and
+  closing the window in front.
 
 YOUR SHORTCUTS
   Open the settings file and change the lines "shortcut 1" to "shortcut 8".

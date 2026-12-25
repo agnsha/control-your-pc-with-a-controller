@@ -458,6 +458,19 @@ pub(crate) const fn does_icon(does: Does) -> &'static str {
         | Does::Shortcut6
         | Does::Shortcut7
         | Does::Shortcut8 => "command",
+        Does::QuickMenu => "grip",
+        Does::SlowPointer => "circle-dot",
+        Does::DragLock => "mouse-pointer-click",
+        Does::MagnifyIn => "search",
+        Does::MagnifyOut => "minimize",
+        Does::MagnifyOff => "scan-search",
+        Does::Search => "search",
+        Does::Settings => "settings-2",
+        Does::Explorer => "folder-open",
+        Does::NewDesktop => "plus",
+        Does::PreviousDesktop => "arrow-left",
+        Does::NextDesktop => "arrow-right",
+        Does::CloseWindow => "x",
         Does::Nothing => "minus",
     }
 }

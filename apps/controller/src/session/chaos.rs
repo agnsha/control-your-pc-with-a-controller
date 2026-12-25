@@ -118,7 +118,7 @@ impl Storm {
             match wish {
                 Wish::Ask(request) => self.asked.push(request.id),
                 Wish::Log(line) => assert!(!line.contains("a mistake"), "{line} after {note}"),
-                Wish::Feel(..) | Wish::Open(_) => {}
+                Wish::Feel(..) | Wish::Open(_) | Wish::Menu(_) => {}
             }
         }
     }
@@ -186,7 +186,7 @@ impl Storm {
 
     fn surprise(&mut self) {
         let id = self.chance.below(2);
-        let told = match self.chance.below(19) {
+        let told = match self.chance.below(21) {
             0 => Told::Pad(PadEvent::Lost(PadId(id as u32))),
             1 | 2 => return self.connect(id),
             3 => Told::News(News::Locked(self.one_in(3))),
@@ -251,6 +251,7 @@ impl Storm {
                 assert_eq!(brain::Habits::from_text(&habits.to_text()).unwrap().to_text(), habits.to_text());
                 Told::Habits(Box::new(habits))
             }
+            19 | 20 => Told::Run(brain::Does::ALL[self.chance.below(brain::Does::ALL.len())]),
             _ => {
                 let deaf = self.one_in(3);
                 self.pc.0.deaf.set(deaf);
@@ -292,6 +293,9 @@ impl Storm {
         if matches!(show.mode, Mode::Off(_)) && !deaf {
             assert!(down.is_empty(), "{down:?} while {:?}", show.mode);
         }
+        if show.mode == Mode::Menu && !deaf {
+            assert!(down.is_empty(), "{down:?} while the menu is open");
+        }
         if !deaf {
             assert_eq!(&*down, self.session.held(), "Windows and the app disagree");
         }
@@ -308,7 +312,11 @@ impl Storm {
             self.read(1);
             self.session.look_around(self.now_us);
         }
-        assert!(self.pc.0.down.borrow().is_empty() && self.session.held().is_empty());
+        // But for the left button under drag lock.
+        let meant = self.session.brain.dragging();
+        let down = self.pc.0.down.borrow();
+        assert!(down.iter().all(|key| meant && *key == PcKey::MouseLeft), "{down:?}");
+        assert_eq!(&*down, self.session.held());
     }
 
     fn hold(&mut self, buttons: &[Button], ms: u64) {

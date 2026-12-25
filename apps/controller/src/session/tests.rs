@@ -577,7 +577,7 @@ fn the_light_sleeps_with_the_controller_on_the_table_and_wakes_in_the_hand() {
         let all = std::mem::take(&mut desk.wishes);
         let lights = all.into_iter().filter_map(|w| match w {
             Wish::Feel(_, Feel::Light(r, g, b)) => Some([r, g, b]),
-            Wish::Ask(_) | Wish::Feel(..) | Wish::Log(_) | Wish::Open(_) => None,
+            Wish::Ask(_) | Wish::Feel(..) | Wish::Log(_) | Wish::Open(_) | Wish::Menu(_) => None,
         });
         lights.collect::<Vec<_>>()
     };
@@ -647,4 +647,102 @@ fn what_was_said_is_typed_only_while_speaking_is_still_open() {
     rig.play(|s| s.tap(Button::Right));
     rig.tell(Told::Dictated("too late".into()));
     assert_eq!(String::from_utf16_lossy(&rig.screen.0.borrow().text), "hello ");
+}
+
+/// Holds nothing on the pad for this long, and says what is down then.
+fn down_after(rig: &mut Rig, ms: u64) -> Vec<PcKey> {
+    rig.play(|s| s.wait_ms(ms));
+    rig.session.held().iter().copied().collect()
+}
+
+#[test]
+fn drag_lock_holds_with_empty_hands_and_lets_go_again() {
+    let mut settings = Settings::default();
+    settings.brain.layout.set(Button::Top, Does::DragLock);
+    let mut rig = Rig::with_pad_and(settings);
+    rig.play(|s| s.tap(Button::Top));
+    assert_eq!(down_after(&mut rig, 5_000), [PcKey::MouseLeft]);
+    rig.play(|s| s.tap(Button::Top));
+    assert_eq!(down_after(&mut rig, 100), []);
+    // A click drops it too.
+    rig.play(|s| s.tap(Button::Top).wait_ms(100).tap(Button::Bottom));
+    assert_eq!(down_after(&mut rig, 100), []);
+    // A game comes to the front, then the person switches the app off.
+    for (news, back) in [
+        (News::Game(true), News::Game(false)),
+        (News::OffOrOn, News::OffOrOn),
+        (News::Locked(true), News::Locked(false)),
+    ] {
+        rig.play(|s| s.tap(Button::Top));
+        assert_eq!(down_after(&mut rig, 100), [PcKey::MouseLeft]);
+        rig.tell(Told::News(news));
+        assert!(rig.session.held().is_empty(), "{news:?}");
+        rig.tell(Told::News(back));
+        rig.play(|s| s.wait_ms(100));
+    }
+    // Forgotten, it lets go by itself.
+    rig.play(|s| s.tap(Button::Top));
+    assert_eq!(down_after(&mut rig, 59_000), [PcKey::MouseLeft]);
+    assert_eq!(down_after(&mut rig, 2_000), []);
+    // And the controller goes away.
+    rig.play(|s| s.tap(Button::Top));
+    let id = rig.script.wait_ms(4).take()[0].pad;
+    rig.tell(Told::Pad(PadEvent::Lost(id)));
+    assert!(rig.session.held().is_empty());
+}
+
+#[test]
+fn while_the_menu_is_open_nothing_else_reaches_the_pc() {
+    let mut rig = Rig::with_pad_and(Settings::default());
+    rig.wishes.clear();
+    rig.play(|s| s.tap(Button::Home).wait_ms(100));
+    assert_eq!(rig.show().mode, Mode::Menu);
+    let before = (rig.screen.0.borrow().pointer, rig.screen.0.borrow().keys.len());
+    rig.play(|s| {
+        s.sticks(Vec2::new(0.0, 1.0), Vec2::new(1.0, 0.0))
+            .wait_ms(300)
+            .sticks(Vec2::ZERO, Vec2::ZERO)
+            .tap(Button::Down)
+            .tap(Button::R1)
+            .tap(Button::Left)
+            .tap(Button::Top)
+            .tap(Button::Options)
+            .tap(Button::Share)
+    });
+    assert_eq!((rig.screen.0.borrow().pointer, rig.screen.0.borrow().keys.len()), before);
+    rig.play(|s| s.tap(Button::Bottom).wait_ms(100));
+    assert_eq!(rig.show().mode, Mode::Moving);
+    assert_eq!(rig.screen.0.borrow().keys.len(), before.1, "the choosing press does not click");
+    let chores: Vec<MenuStep> =
+        rig.wishes.iter().filter_map(|w| if let Wish::Menu(c) = w { Some(*c) } else { None }).collect();
+    use MenuStep::{Choose, Close, Down, GroupAfter, Open};
+    assert_eq!(chores.first(), Some(&Open));
+    assert!(chores.ends_with(&[Choose, Close]), "{chores:?}");
+    assert!(chores.contains(&Down) && chores.contains(&GroupAfter));
+    // The back button and the opening button close it without choosing.
+    for close in [Button::Right, Button::Home] {
+        rig.play(|s| s.tap(Button::Home).wait_ms(100).tap(close).wait_ms(100));
+        assert_eq!(rig.show().mode, Mode::Moving, "{close:?}");
+    }
+    assert_eq!(rig.screen.0.borrow().keys.len(), before.1);
+}
+
+#[test]
+fn an_action_from_the_menu_runs_and_slow_means_slow() {
+    let mut settings = Settings::default();
+    settings.brain.layout.set(Button::Top, Does::SlowPointer);
+    let mut rig = Rig::with_pad_and(settings);
+    rig.tell(Told::Run(Does::Paste));
+    assert_eq!(rig.screen.0.borrow().keys, [PcKey::Ctrl, PcKey::V]);
+    let mut moved = |slow: bool| {
+        let from = rig.screen.0.borrow().pointer.0;
+        if slow {
+            rig.play(|s| s.down(Button::Top));
+        }
+        rig.play(|s| s.sticks(Vec2::ZERO, Vec2::new(-0.5, 0.0)).wait_ms(300).sticks(Vec2::ZERO, Vec2::ZERO));
+        rig.play(|s| s.up(Button::Top).wait_ms(100));
+        from - rig.screen.0.borrow().pointer.0
+    };
+    let (usual, slow) = (moved(false), moved(true));
+    assert!(slow > 0 && slow * 2 < usual, "{slow} of {usual}");
 }
