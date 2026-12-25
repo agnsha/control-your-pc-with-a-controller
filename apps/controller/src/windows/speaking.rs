@@ -2,10 +2,58 @@
 
 use desktop::{Hears, Listening, Missing, who_listens};
 use screen::Mood;
+use std::io;
+use std::sync::Arc;
+use std::sync::mpsc::{Sender, channel};
 use std::time::{Duration, Instant};
+use support::Newest;
 
 /// How often to ask Windows.
 pub const ASK_EVERY: Duration = Duration::from_millis(250);
+
+/// Looks for what speaking needs, on a thread of its own. Asking for the
+/// microphones can take seconds when Windows' sound is still starting.
+#[derive(Debug)]
+pub struct Checker {
+    ask: Sender<()>,
+    answer: Arc<Newest<Option<Missing>>>,
+}
+
+impl Checker {
+    /// Starts it and asks once.
+    ///
+    /// # Errors
+    /// If the thread can't be started.
+    pub fn start() -> io::Result<Self> {
+        let (ask, asked) = channel();
+        let answer = Arc::new(Newest::new());
+        std::thread::Builder::new().name("speech".into()).spawn({
+            let answer = Arc::clone(&answer);
+            move || {
+                while asked.recv().is_ok() {
+                    // Several questions need only one answer.
+                    while asked.try_recv().is_ok() {}
+                    answer.put(desktop::speech_misses());
+                }
+            }
+        })?;
+        let checker = Self { ask, answer };
+        checker.ask();
+        Ok(checker)
+    }
+
+    /// Looks again.
+    pub fn ask(&self) {
+        if self.ask.send(()).is_err() {
+            // Then the last answer stays.
+        }
+    }
+
+    /// The answer, when there is a new one.
+    pub fn answer(&self) -> Option<Option<Missing>> {
+        self.answer.take()
+    }
+}
 
 /// One round of speaking, from the button to the end.
 #[derive(Debug, Default)]

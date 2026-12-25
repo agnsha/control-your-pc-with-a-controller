@@ -1,7 +1,7 @@
 //! The desktop thread: shows what floats, watches the PC, answers the icon.
 
 use super::panel::{Facts, OwnPanel, Wanted, speak_button};
-use super::speaking::{ASK_EVERY, Speaking, explain};
+use super::speaking::{ASK_EVERY, Checker, Speaking, explain};
 use super::{AGAIN, NAME, QUIET};
 use crate::files::Files;
 use crate::input::{self, Around, Ending};
@@ -139,11 +139,14 @@ pub fn run(words: &[OsString]) -> Result<(), Box<dyn Error>> {
         panel,
         facts: Facts { auto_start: desktop::starts_with_windows(), learned: knows, ..Facts::default() },
         missing: None,
+        checker: Checker::start()?,
         speaking: Speaking::default(),
         listens: None,
         said_where: false,
     };
-    app.check_speech();
+    app.tell_about_speech();
+    // Before the app's own window is in front.
+    app.look_at_front();
     if with_window {
         app.open_panel();
     }
@@ -224,6 +227,7 @@ struct App {
     panel: OwnPanel,
     facts: Facts,
     missing: Option<Missing>,
+    checker: Checker,
     speaking: Speaking,
     /// What the session thinks about listening. `None` when nobody speaks.
     listens: Option<bool>,
@@ -279,8 +283,12 @@ impl App {
                 self.look_at_front();
                 self.read_settings();
                 if self.panel.is_open() {
-                    self.check_speech();
+                    self.checker.ask();
                 }
+                if let Some(missing) = self.checker.answer() {
+                    self.missing = missing;
+                }
+                self.tell_about_speech();
                 if let Some(habits) = learned.take() {
                     self.facts.learned = !habits.is_empty();
                     keep(&self.files, &habits);
@@ -365,7 +373,6 @@ impl App {
         if let Some(place) = place {
             self.panel.open(place);
         }
-        self.check_speech();
         self.tell(Told::Window(self.panel.is_open()))
     }
 
@@ -412,9 +419,8 @@ impl App {
         self.facts.auto_start = desktop::starts_with_windows();
     }
 
-    /// Finds out whether speaking can work here.
-    fn check_speech(&mut self) {
-        self.missing = desktop::speech_misses();
+    /// The words about speaking in the window.
+    fn tell_about_speech(&mut self) {
         let names = self.shelf.last.as_ref().map(|s| s.names);
         let button = speak_button(&self.choices).map(|b| button_name(names, b));
         self.facts.speech = match (self.missing, button) {
@@ -432,7 +438,7 @@ impl App {
         }
         self.listens = wants;
         if wants == Some(true) {
-            self.missing = desktop::speech_misses();
+            self.checker.ask();
         }
         self.speaking.want(wants == Some(true), desktop::who_listens());
     }
@@ -490,6 +496,10 @@ type Bar = (String, Mood, Vec<(&'static str, &'static str)>, Place);
 /// Pixels between the frame and what it is around, before enlarging.
 const AROUND: f32 = 5.0;
 
+/// Places on the screen, from top to bottom.
+const TOP: f32 = 0.0;
+const BOTTOM: f32 = 1.0;
+
 /// Pixels between the edge of the screen and what floats, before enlarging.
 const MARGIN: f32 = 24.0;
 
@@ -516,7 +526,7 @@ impl Shelf {
                     let screen = now.place.free.size().x;
                     let least = (tune::KEYBOARD_LEAST * now.place.zoom).min(screen);
                     self.floating.keyboard(view, now.names, (screen * tune::KEYBOARD_SHARE).max(least));
-                    place(&self.floating, &mut self.keyboard, &now, now.at_top, 0.5);
+                    place(&self.floating, &mut self.keyboard, &now, if now.at_top { TOP } else { BOTTOM });
                 }
                 None => self.keyboard.hide(),
             }
@@ -527,7 +537,7 @@ impl Shelf {
                     self.floating.sign(text, *mood, now.place.zoom);
                     // Never where the keyboard or the bar is.
                     let top = !now.at_top || has_bar(now.mode);
-                    place(&self.floating, &mut self.sign, &now, top, 0.5);
+                    place(&self.floating, &mut self.sign, &now, if top { TOP } else { BOTTOM });
                 }
                 None => self.sign.hide(),
             }
@@ -535,7 +545,7 @@ impl Shelf {
         if moved || self.last.as_ref().is_none_or(|l| (l.quick, l.slice) != (now.quick, now.slice)) {
             if now.quick {
                 self.floating.quick(now.names, now.slice, now.place.zoom);
-                place(&self.floating, &mut self.quick, &now, false, 0.5);
+                place(&self.floating, &mut self.quick, &now, 0.5);
             } else {
                 self.quick.hide();
             }
@@ -603,7 +613,7 @@ impl Shelf {
         match (&bar, &self.last) {
             (Some((text, mood, hints, on)), Some(now)) => {
                 self.floating.bar(text, *mood, hints, on.zoom);
-                place(&self.floating, &mut self.bar, now, false, 0.5);
+                place(&self.floating, &mut self.bar, now, BOTTOM);
             }
             _ => self.bar.hide(),
         }
@@ -615,14 +625,13 @@ const fn has_bar(mode: Mode) -> bool {
     matches!(mode, Mode::Writing { .. } | Mode::Picking(_))
 }
 
-/// Shows the picture at the top or bottom of the screen. `across` goes from
-/// 0 at the left to 1 at the right.
-fn place(floating: &Floating, layer: &mut Layer, now: &Show, top: bool, across: f32) {
+/// Shows the picture in the middle, `down` from the top of the screen at 0 to
+/// its bottom at 1.
+fn place(floating: &Floating, layer: &mut Layer, now: &Show, down: f32) {
     let (width, height) = floating.canvas().size();
     let (free, margin) = (now.place.free, MARGIN * now.place.zoom);
-    let room = free.size().x - 2.0 * margin - width as f32;
-    let y = if top { free.min.y + margin } else { free.max.y - margin - height as f32 };
-    let at = Vec2::new(free.min.x + margin + room * across, y);
+    let room = free.size() - Vec2::new(width as f32 + 2.0 * margin, height as f32 + 2.0 * margin);
+    let at = free.min + Vec2::new(margin + room.x * 0.5, margin + room.y * down);
     if layer.show(at, width, height, |to| floating.canvas().copy_see_through(to)).is_err() {
         // Out of memory for pictures. The controller works without them.
         layer.hide();

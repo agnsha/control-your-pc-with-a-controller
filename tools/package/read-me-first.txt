@@ -1,7 +1,8 @@
 CONTROLLER APP
 
-Use your whole PC with a game controller: pointer, clicks, scrolling and
-typing, in any program. Nothing leaves your PC.
+Use your whole PC with a game controller: pointer, clicks, scrolling, music and
+typing by voice, in any program. The app itself sends nothing anywhere. When
+you speak to type, Windows sends your voice to Microsoft to turn it into text.
 
 
 START IT
@@ -14,8 +15,12 @@ START IT
 5. Windows may show a blue box, "Windows protected your PC", because the
    program is new and has no paid signature. Click "More info", then
    "Run anyway".
-6. A small controller appears near the clock, maybe behind the little arrow.
-   Click it for switches, settings and Quit.
+6. The app's window opens. It shows your controller, what each button does,
+   and the settings. Close it whenever you like: the app keeps running, and
+   its icon near the clock (maybe behind the little arrow) opens it again.
+
+Had the version before? Quit it first, then use the new folder. Your settings
+stay.
 
 Keep a mouse close by the first time.
 
@@ -29,16 +34,21 @@ SWITCH IT OFF AT ANY MOMENT
 
 THE FIRST FIVE MINUTES
 
-  Right stick     A quick flick jumps to a button. A faster flick goes
-                  further. Keep holding it to move freely.
+  Right stick     A clear push jumps to a button. Harder or faster goes
+                  further. A small push stays on the button. Keep holding it
+                  at the edge to move freely.
+  Very fast up    Your open windows. Very fast down: the taskbar.
   Cross or R2     Click
   Square          Right click
   Left stick      Scroll
   Hold L2, tilt   Aim exactly
-  Triangle        Opens the keyboard. Tilt to a letter and tap R2, or hold R2
-                  and tilt over a whole word.
-  Circle          Closes the keyboard. Elsewhere it is Esc.
-  Hold L1         More: switch windows, volume, close a tab
+  Triangle        Speak, and Windows types it. Click into a text box first.
+                  Triangle again stops.
+  Hold L1         The quick wheel: music, screenshot, volume, windows
+
+It gets better at guessing which button you mean after you have clicked around
+for a while. If it goes too far or not far enough, change "Jump distance". If
+it leaves a button too easily or too hardly, change "Stickiness".
 
 All of them are in "What the buttons do".
 
@@ -60,17 +70,21 @@ IF SOMETHING IS OFF
 
 It does not lock on to buttons:  some programs do not say where their buttons
                                  are. There the stick only moves the pointer.
+Speaking does not start:         click into a text box first. Windows needs a
+                                 microphone, the internet, and "Online speech
+                                 recognition" switched on. The app's window
+                                 says what is missing, under General.
 Nothing happens in one window:   it runs as administrator, and Windows blocks
                                  other programs there. The app says so.
 It switches itself off:          a game is in front. Hold Share and Options
-                                 to use it there anyway, or untick "Leave
-                                 games alone".
+                                 to use it there anyway, or switch "Leave
+                                 games alone" off in the window.
 No tilt over Bluetooth:          some copies of a DualShock 4 only send it over
-                                 the cable. The app says so. You can still type
-                                 with the sticks.
+                                 the cable. The app says so. Everything else
+                                 works.
 It cuts out over Bluetooth:      sit closer, or plug a USB Bluetooth stick into
                                  the front of the PC.
-The pointer creeps by itself:    click the icon, "Stop a creeping pointer",
+The pointer creeps by itself:    in the window, under General, press "Measure"
                                  and leave the controller on a table until the
                                  app says "Done".
 Two controllers are connected:   the first one is in charge. Hold Share and
@@ -79,19 +93,19 @@ An Xbox controller does things twice in the Start menu or Settings: Windows
                                  reads Xbox controllers there by itself.
 The controller is not found:     close Steam and DS4Windows, unplug it and
                                  plug it in again.
-Speeds and more:                 click the icon, "More settings".
 
 
 WHERE THINGS ARE
 
 The folder "Controller app" in your Documents (or in OneDrive's Documents)
-holds your settings, "notes for problems.txt" and, after a crash, "crash.txt".
+holds your settings, "notes for problems.txt", "what it learned.txt" and, after
+a crash, "crash.txt".
 The notes say which controller was used and how fast things went. They never
-hold what you typed or the names of windows.
+hold what you typed or the names of windows. What it learned is only numbers:
+how far your pushes go, and which places you click often. "Forget what it
+learned" in the window deletes it.
 
-"Controller typing test" is the test from before, for measuring your speed.
-
-To remove everything, quit, then delete this folder and that one. Nothing is
+To remove everything, switch "Start with Windows" off, quit, then delete this folder and that one. Nothing is
 installed.
 
 The licences of the parts inside are in LICENCES.txt.

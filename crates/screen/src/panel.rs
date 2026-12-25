@@ -288,7 +288,12 @@ impl PanelPainter {
         let (down, sticks, triggers) = (panel.pad.buttons, panel.pad.sticks, panel.pad.triggers);
         let of = |button: Button| {
             let does = panel.layout.iter().find(|(b, _)| *b == button).map_or(Does::Nothing, |(_, d)| *d);
-            (names.of(button).to_owned(), does.name(), down.has(button), Some(button))
+            // Not every make has a name of its own for pressing a stick.
+            let name = match names.of(button) {
+                name @ ("Left stick" | "Right stick") => format!("{name}, pressed"),
+                name => name.to_owned(),
+            };
+            (name, does.name(), down.has(button), Some(button))
         };
         let pushed = |stick: Vec2| stick.length() > 0.15;
         let arrows = [Button::Up, Button::Down, Button::DpadLeft, Button::DpadRight];

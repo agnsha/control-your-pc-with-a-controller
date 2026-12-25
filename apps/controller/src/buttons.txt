@@ -1,57 +1,59 @@
 WHAT THE BUTTONS DO
 Names are for PlayStation controllers, with Xbox names in brackets.
 
+The app's window shows them too, and there you can change them.
+
 MOVING AROUND (blue light)
-  Right stick          Jump to buttons and links. A slow push goes to the
-                       nearest one, a fast flick goes far. Keep holding the
-                       stick to move the pointer freely.
+  Right stick          A small push moves slowly and stays on the button.
+                       A clear push jumps to another one. Pushing harder or
+                       faster goes further. Keep it at the edge to move freely.
+  Right stick, very    Up shows your open windows, down goes to the taskbar.
+  fast up or down      Then choose with a stick or the arrows, Cross opens,
+                       Circle closes.
   Left stick           Scroll
   Hold L2 and tilt     Aim exactly, by turning the controller
                        (without a gyro, L2 makes the right stick slow)
-  Touchpad             Move the pointer, two fingers scroll
-  Cross (A) or R2      Click. Hold it and move to drag.
-  Square (X)           Right click
-  Circle (B)           Esc. Hold it to go back.
-  Triangle (Y)         Open the keyboard
+  Touchpad             One finger moves the pointer. Two fingers scroll, apart
+                       and together zoom, a quick swipe goes back or forward.
+  R2                   Click. Hold it and move to drag.
+  Cross (A)            Click *
+  Square (X)           Right click *
+  Circle (B)           Esc. Hold it to go back. *
+  Triangle (Y)         Speak to type *
+  R1 (RB)              Enter *
   D-pad                Arrow keys
-  R1 (RB)              Enter
-  Left stick, pressed  Middle click
-  Right stick, pressed Pointer to the middle of the screen
-  Options (Menu)       Start menu
-  Share (View)         Screenshot
+  Left stick, pressed  Middle click *
+  Right stick, pressed Pointer to the middle of the screen *
+  Options (Menu)       Start menu *
+  Share (View)         Screenshot *
 
-TYPING (green light)
-  Tilt                 Aim at a key
-  R2 or Cross          Tap for one letter. Hold it and tilt over the letters
-                       of a word to swipe it.
-  Sticks               Push one and typing switches to two sticks:
-                       left stick and L2, right stick and R2
-  Touchpad             Swipe on it with a finger
-  D-pad                Left, up and right take a word from above the keys,
-                       down takes it back
-  Hold L2              Keep the pointer still while you move your hands
-                       (when aiming by tilting)
-  Hold L1              Numbers and signs
-  R1                   Capital letter, twice for all capitals
-  Right stick, pressed Pointer to the middle of the keys
-  Triangle             Space
-  Square               Erase
-  Options              Enter
-  L1 with the D-pad    Arrow keys in the text
-  Share                Windows voice typing
-  Left stick, pressed  Emoji
-  Circle               Close the keyboard
+  * can do something else, everywhere or in one program
 
-QUICK ACTIONS (amber light, while L1 is held)
-  Left stick sideways  Switch windows. Let go of L1 to pick one.
-  Right stick          Volume
-  Cross                Play or pause
-  Square               Mute
-  Triangle             All windows
-  Circle               Close the tab
-  D-pad                Snap the window to a side
-  L2 and R2            Previous and next tab
+SPEAKING (green light)
+  Triangle             Start and stop. Windows types what you say.
+  Square               Erase, hold it to erase more
   R1                   Enter
+  Circle               Close
+  The pointer, clicks and arrows go on working.
+
+QUICK WHEEL (amber light, while L1 is held)
+  Right stick          Point at something, then let go of L1: open windows,
+                       screenshot, next track, close tab, play or pause, mute,
+                       previous track, show the desktop
+  Up and down arrows   Volume. Sliding along the touchpad does it too.
+  Left stick sideways  Switch windows. Let go of L1 to pick one.
+  Side arrows          Snap the window to a side
+  L2 and R2            Previous and next tab
+  Cross, Square        Play or pause, mute
+  Triangle, Circle     All windows, close the tab
+
+A VIDEO THAT FILLS THE SCREEN
+  Cross                Play or pause
+  Square               Full screen on and off
+  R1                   Next video or track
+  Arrows               Forward, back and volume, as in the player
+  Circle               Esc
+  R2 still clicks.
 
 OFF (red light)
   Hold Share and Options together for one second to switch off or on.
@@ -60,3 +62,19 @@ OFF (red light)
 TWO CONTROLLERS
   The first one is in charge. Hold Share and Options on the other one for one
   second to use that instead.
+
+THE LIGHT
+  Blue moves, green writes, amber chooses, dark red is off, and bright orange
+  means that the battery is nearly empty.
+
+THE CONTROLLER KEYBOARD
+  The keyboard on the screen from before is still there. Give a button
+  "Controller keyboard" in the window to use it.
+  Tilt                 Aim at a key
+  R2 or Cross          Tap for one letter. Hold it and tilt over the letters
+                       of a word to swipe it.
+  Sticks               Left stick and L2, right stick and R2
+  D-pad                Take a word from above the keys, down takes it back
+  L1, R1               Numbers and signs, capital letters
+  Triangle, Square     Space, erase
+  Options, Circle      Enter, close

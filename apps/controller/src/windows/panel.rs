@@ -188,7 +188,9 @@ impl OwnPanel {
         let slide = |slide, (share, says)| (slide, share, says);
         Panel {
             page: self.page,
-            names: now.map_or(ButtonNames(model::PadFamily::DualShock4), |n| n.names),
+            names: now
+                .filter(|n| n.device.is_some())
+                .map_or(ButtonNames(model::PadFamily::DualShock4), |n| n.names),
             pad: now.map(pad_of).unwrap_or_default(),
             on: !matches!(mode, Mode::Off(_)),
             why_off: match mode {

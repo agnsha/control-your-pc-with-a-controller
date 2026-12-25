@@ -7,41 +7,40 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::RemoteDesktop::{
     NOTIFY_FOR_THIS_SESSION, WTSRegisterSessionNotification, WTSUnRegisterSessionNotification,
 };
-use windows::Win32::System::Threading::{CreateEventW, SetEvent};
+use windows::Win32::System::Threading::{CreateEventW, EVENT_MODIFY_STATE, OpenEventW, SetEvent};
 use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, RegisterHotKey, UnregisterHotKey, VK_P,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    AllowSetForegroundWindow, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW,
-    EVENT_SYSTEM_FOREGROUND, FindWindowW, GetWindowThreadProcessId, MSG, MWMO_INPUTAVAILABLE,
-    MsgWaitForMultipleObjectsEx, PBT_APMRESUMEAUTOMATIC, PBT_APMRESUMESUSPEND, PBT_APMSUSPEND, PM_REMOVE,
-    PeekMessageW, PostMessageW, QS_ALLINPUT, RegisterClassW, RegisterWindowMessageW, SPI_SETWORKAREA,
-    UnregisterClassW, WINDOW_EX_STYLE, WINEVENT_OUTOFCONTEXT, WM_APP, WM_CLOSE, WM_CONTEXTMENU,
-    WM_DISPLAYCHANGE, WM_DPICHANGED, WM_ENDSESSION, WM_HOTKEY, WM_LBUTTONUP, WM_POWERBROADCAST, WM_RBUTTONUP,
-    WM_SETTINGCHANGE, WM_WTSSESSION_CHANGE, WNDCLASSW, WS_POPUP, WTS_SESSION_LOCK, WTS_SESSION_UNLOCK,
+    ASFW_ANY, AllowSetForegroundWindow, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW,
+    EVENT_SYSTEM_FOREGROUND, MSG, MWMO_INPUTAVAILABLE, MsgWaitForMultipleObjectsEx, PBT_APMRESUMEAUTOMATIC,
+    PBT_APMRESUMESUSPEND, PBT_APMSUSPEND, PM_REMOVE, PeekMessageW, QS_ALLINPUT, RegisterClassW,
+    RegisterWindowMessageW, SPI_SETWORKAREA, UnregisterClassW, WINDOW_EX_STYLE, WINEVENT_OUTOFCONTEXT,
+    WM_CLOSE, WM_CONTEXTMENU, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_ENDSESSION, WM_HOTKEY, WM_LBUTTONUP,
+    WM_POWERBROADCAST, WM_RBUTTONUP, WM_SETTINGCHANGE, WM_WTSSESSION_CHANGE, WNDCLASSW, WS_POPUP,
+    WTS_SESSION_LOCK, WTS_SESSION_UNLOCK,
 };
 use windows::core::{Error, PCWSTR, Result, w};
 
 /// The kind of window that only listens.
 const HIDDEN: PCWSTR = w!("ControllerAppHidden");
 
-/// What a second start sends to the first one.
-const SHOW_PANEL: u32 = WM_APP + 2;
+/// Set by a second start, for the app that runs already.
+const SHOW_PANEL: PCWSTR = w!("ControllerAppShowPanel");
 
 /// Asks the app that runs already to show its window. False when there is
 /// none.
 pub fn show_the_other() -> bool {
-    // SAFETY: constant names, and a message that carries nothing. The app
-    // that gets it may come to the front, because the person asked for that.
+    // SAFETY: a constant name, and the handle is closed once. The app that
+    // hears it may come to the front, because the person asked for that.
     unsafe {
-        let Ok(window) = FindWindowW(HIDDEN, None) else { return false };
-        let mut owner = 0;
-        GetWindowThreadProcessId(window, Some(&raw mut owner));
-        if AllowSetForegroundWindow(owner).is_err() {
+        let Ok(ask) = OpenEventW(EVENT_MODIFY_STATE, false, SHOW_PANEL) else { return false };
+        if AllowSetForegroundWindow(ASFW_ANY).is_err() {
             // Then it only blinks in the taskbar.
         }
-        PostMessageW(Some(window), SHOW_PANEL, WPARAM(0), LPARAM(0)).is_ok()
+        let ask = Bell(ask);
+        SetEvent(ask.0).is_ok()
     }
 }
 
@@ -140,6 +139,8 @@ pub struct Desktop {
     window: HWND,
     hook: HWINEVENTHOOK,
     bell: Waker,
+    /// Set by a second start.
+    ask: Bell,
     waiting: std::collections::VecDeque<Happening>,
     /// The icon near the clock.
     pub tray: Tray,
@@ -194,8 +195,9 @@ impl Desktop {
                 // know why.
             }
             let bell = Waker(Arc::new(Bell(CreateEventW(None, false, false, None)?)));
+            let ask = Bell(CreateEventW(None, false, false, SHOW_PANEL)?);
             let tray = Tray::new(window, icon, tip)?;
-            Ok(Self { window, hook, bell, waiting: std::collections::VecDeque::new(), tray })
+            Ok(Self { window, hook, bell, ask, waiting: std::collections::VecDeque::new(), tray })
         }
     }
 
@@ -222,7 +224,12 @@ impl Desktop {
             let ms = u32::try_from(patience.as_millis()).unwrap_or(u32::MAX - 1);
             // SAFETY: the handle is open as long as `self`.
             let woken = unsafe {
-                MsgWaitForMultipleObjectsEx(Some(&[self.bell.0.0]), ms, QS_ALLINPUT, MWMO_INPUTAVAILABLE)
+                MsgWaitForMultipleObjectsEx(
+                    Some(&[self.bell.0.0, self.ask.0]),
+                    ms,
+                    QS_ALLINPUT,
+                    MWMO_INPUTAVAILABLE,
+                )
             };
             self.hand_out_messages();
             self.waiting.extend(HEARD.with_borrow_mut(std::mem::take));
@@ -231,7 +238,8 @@ impl Desktop {
             }
             match woken.0 {
                 0 => self.waiting.push_back(Happening::Woken),
-                1 => {}
+                1 => self.waiting.push_back(Happening::ShowPanel),
+                2 => {}
                 // Time is up, or waiting is impossible.
                 _ => self.waiting.push_back(Happening::Quiet),
             }
@@ -302,7 +310,6 @@ unsafe extern "system" fn hear(window: HWND, message: u32, about: WPARAM, more: 
         WM_SETTINGCHANGE if about.0 as u32 == SPI_SETWORKAREA.0 => note(Happening::ScreensChanged),
         WM_CLOSE => note(Happening::Close),
         WM_ENDSESSION if about.0 != 0 => note(Happening::Close),
-        SHOW_PANEL => note(Happening::ShowPanel),
         new if TASKBAR_IS_NEW.with(|m| *m == new) => ICON_LOST.with_borrow_mut(|lost| *lost = true),
         // SAFETY: passed on as it came.
         _ => return unsafe { DefWindowProcW(window, message, about, more) },
