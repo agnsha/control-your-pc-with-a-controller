@@ -87,8 +87,10 @@ its own:
 - It looks at up to six windows on the screen the pointer is on, from the
   front to the back, and leaves out what is covered or off the screen.
 - It looks again 0.12 s after a click or a new window, 0.15 s after scrolling
-  has stopped, and every 0.7 s while the controller is in use. It rests at
-  least twice as long as it worked.
+  has stopped, and while the controller is in use: every 0.7 s, and while each
+  look finds the same as the one before, every 1.5 s and then every 3 s. It
+  rests at least twice as long as it worked. So something that appears by
+  itself can take 3 s and a look to be noticed.
 - Scrolling, or another window in front, throws the known targets away at
   once. A look that was still running is thrown away too.
 - With no targets, the stick moves the pointer the usual way.
