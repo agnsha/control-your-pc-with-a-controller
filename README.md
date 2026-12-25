@@ -77,9 +77,10 @@ Pictures are drawn on another thread, so nothing that moves on the screen ever m
 | [Lucide](https://lucide.dev) | The icons | ISC, some MIT |
 | [SCOWL](http://wordlist.aspell.net) | Spellings | Its own free licence |
 | [Google Books Ngrams](https://books.google.com/ngrams) | How common words are | CC BY 3.0 |
-| [Android in the Wild](https://arxiv.org/abs/2307.10088) by Google Research | 47,603 taps that trained the 86 numbers in `crates/targets/src/likely.txt` | CC BY 4.0 |
+| [Mind2Web](https://arxiv.org/abs/2306.06070) by Deng and others (2023) | 5,664 web actions that trained the 96 numbers in `crates/targets/src/likely.txt` | CC BY 4.0 |
+| [Android in the Wild](https://arxiv.org/abs/2307.10088) by Google Research | Phone baseline in `tools/training/phone.txt` | CC BY 4.0 |
 
-All of them allow free and paid use, with their notices. `tools/package/licences.py` puts those into the zip, and stops it if a library arrives whose terms do not fit. The taps themselves are not in this repository.
+All of them allow free and paid use, with their notices. `tools/package/licences.py` puts those into the zip, and stops it if a library arrives whose terms do not fit. The actions themselves are not in this repository.
 
 The names DualShock, DualSense, PlayStation, Xbox and Windows belong to their owners and only say what the app works with.
 

@@ -58,11 +58,11 @@ def main() -> None:
     print("used under the Creative Commons Attribution 3.0 licence,\r")
     print("https://creativecommons.org/licenses/by/3.0/. The counts were filtered to common\r")
     print("words, short forms like \"don't\" were rebuilt, and the result was rounded.\r\n\r")
-    print("What people usually tap: 86 numbers, trained on Android in the Wild by Google\r")
-    print("Research (Rawles and others, 2023), https://arxiv.org/abs/2307.10088, used under\r")
+    print("The 96 pointer weights were trained on Mind2Web by Deng and others\r")
+    print("(2023), https://arxiv.org/abs/2306.06070, used under\r")
     print("the Creative Commons Attribution 4.0 licence,\r")
-    print("https://creativecommons.org/licenses/by/4.0/. Only sizes and places of what was\r")
-    print("on the screens were used, and none of the data itself is in here.\r\n\r")
+    print("https://creativecommons.org/licenses/by/4.0/. We used control geometry, text-field\r")
+    print("flags and choices. The original data is not included.\r\n\r")
 
     bad = []
     texts = {}
