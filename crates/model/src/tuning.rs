@@ -615,6 +615,9 @@ pub mod feeling {
 
 /// Typing what is said, on this PC.
 pub mod hearing {
+    /// Microseconds during which "scratch that" takes back what was dictated.
+    /// Longer ago, and the person may have typed on by hand.
+    pub const SCRATCH_WITHIN_US: u64 = 60_000_000;
     /// Seconds after which listening stops by itself.
     pub const LONGEST_S: u64 = 60;
     /// Seconds without use after which the model leaves memory again.
@@ -627,6 +630,9 @@ pub mod hearing {
     pub const FAINT: f32 = 0.018;
     /// Samples that loudness is measured over: 0.1 s at 16 kHz.
     pub const PIECE: usize = 1_600;
+    /// Pieces kept before and after the first and the last sound, so that a
+    /// soft start of a word is not cut off.
+    pub const MARGIN_PIECES: usize = 3;
     /// Processor cores left for everything else.
     pub const SPARE_CORES: usize = 2;
     /// Threads at most; more do not make it faster.

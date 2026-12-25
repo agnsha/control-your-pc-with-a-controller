@@ -118,7 +118,7 @@ impl Storm {
             match wish {
                 Wish::Ask(request) => self.asked.push(request.id),
                 Wish::Log(line) => assert!(!line.contains("a mistake"), "{line} after {note}"),
-                Wish::Feel(..) | Wish::Open(_) | Wish::Menu(_) => {}
+                Wish::Feel(..) | Wish::Open(_) | Wish::Command(_) | Wish::Read | Wish::Menu(_) => {}
             }
         }
     }

@@ -679,10 +679,10 @@ fn every_button_can_do_everything_and_lets_go_again() {
             wishes.layout.set(button, does);
             pc.brain.set_preferences(wishes);
             let keys = pc.pressed(|s| s.tap(button).wait_ms(50));
-            let quiet = matches!(
-                does,
-                Does::Nothing | Does::Middle | Does::Keyboard | Does::Laser | Does::Carry | Does::SlowPointer
-            );
+            // Commands and reading send no keys; the app does the rest.
+            let quiet = matches!(does, Does::Nothing | Does::Middle | Does::Keyboard | Does::Laser);
+            let quiet =
+                quiet || matches!(does, Does::Carry | Does::SlowPointer | Does::SayCommand | Does::ReadAloud);
             // The log leaves out the Windows key when it is alone.
             // Shortcuts that stand for nothing yet.
             let quiet = quiet || does == Does::StartMenu || does.name().starts_with("Shortcut");

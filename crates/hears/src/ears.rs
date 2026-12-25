@@ -2,7 +2,7 @@
 
 use crate::engine::Model;
 use crate::mic::Recording;
-use crate::text::{clean, loudness};
+use crate::text::{clean, loudness, trimmed};
 use model::tuning::hearing as tune;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -35,6 +35,7 @@ pub enum Event {
 
 enum Command {
     Record(u32, Arc<AtomicBool>),
+    Hint(String),
     Stop,
     Cancel,
 }
@@ -45,6 +46,8 @@ enum Job {
     Ready,
     /// Write this down, unless it has been thrown away.
     Write(u32, Vec<f32>, Arc<AtomicBool>),
+    /// Words that may be said.
+    Hint(String),
 }
 
 /// The handle of two threads: one for the microphone, which answers at once,
@@ -76,6 +79,11 @@ impl Ears {
         self.cancel();
         self.thrown = Arc::default();
         self.send(Command::Record(number, Arc::clone(&self.thrown)));
+    }
+
+    /// Words such as names that are likely to be said.
+    pub fn hint(&self, words: &str) {
+        self.send(Command::Hint(words.to_owned()));
     }
 
     /// Stops listening and writes it down.
@@ -130,6 +138,12 @@ fn listen(asked: &Receiver<Command>, jobs: &Sender<Job>, tell: &Sender<Event>) {
                 continue;
             }
             Ok(Command::Stop) => false,
+            Ok(Command::Hint(words)) => {
+                if jobs.send(Job::Hint(words)).is_err() {
+                    return;
+                }
+                continue;
+            }
             Ok(Command::Cancel) => {
                 recording = None;
                 continue;
@@ -149,10 +163,12 @@ fn listen(asked: &Receiver<Command>, jobs: &Sender<Job>, tell: &Sender<Event>) {
 
 fn write(file: &Path, work: &Receiver<Job>, tell: &Sender<Event>) {
     let mut model: Option<Model> = None;
+    let mut hint = String::new();
     loop {
         match work.recv_timeout(Duration::from_secs(tune::KEEP_MODEL_S)) {
             // A file that can't be read is told about when they stop.
             Ok(Job::Ready) => model = model.or_else(|| Model::load(file)),
+            Ok(Job::Hint(words)) => hint = words,
             Ok(Job::Write(number, samples, thrown)) => {
                 if thrown.load(Ordering::Relaxed) {
                     continue;
@@ -165,7 +181,7 @@ fn write(file: &Path, work: &Receiver<Job>, tell: &Sender<Event>) {
                     match &mut model {
                         None => Outcome::NoModel,
                         Some(model) => model
-                            .write_down(&samples, &thrown)
+                            .write_down(trimmed(&samples), &hint, &thrown)
                             .and_then(|heard| clean(&heard, loud < tune::FAINT))
                             .map_or(Outcome::Nothing, Outcome::Words),
                     }

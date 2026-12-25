@@ -4,8 +4,8 @@
 
 use crate::settings::Settings;
 use crate::troubles::signs;
-use brain::{Brain, Decision, Desk, Does, Habits, Mode, News, OffReason, View};
-use model::tuning::{reading, showing as tune};
+use brain::{Brain, Decision, Desk, Dictation, Does, Habits, Mode, News, OffReason, View, dictation};
+use model::tuning::{hearing, reading, showing as tune};
 use model::{
     Action, Area, ButtonSet, Feel, Link, MenuStep, PadEvent, PadId, PadInfo, PadRecord, PcKey, Target,
     TextEdit, Vec2,
@@ -70,6 +70,8 @@ pub struct Show {
     pub laser: bool,
     /// Goes up when the person asks where the pointer is.
     pub searches: u32,
+    /// What is heard now is a command, not words to type.
+    pub commanding: bool,
 }
 
 /// A controller, as the window shows it.
@@ -132,7 +134,7 @@ pub enum Told {
     Settings(Settings),
     /// A line to show.
     Say(String, Mood),
-    /// What the person said, to be typed.
+    /// What the person said, to be typed or, for a command, understood.
     Dictated(String),
     /// Another program is in front. The number stands for its name.
     Program(u64),
@@ -161,6 +163,10 @@ pub enum Wish {
     Open(u8),
     /// A step of the quick menu, for the desktop thread.
     Menu(MenuStep),
+    /// Find out what was meant by these words, and do it.
+    Command(String),
+    /// Read the selection or the thing under the pointer aloud, or stop.
+    Read,
 }
 
 struct Pad {
@@ -233,6 +239,10 @@ pub struct Session<O: Outlet> {
     found: (u32, u64),
     /// For the window. Counting it anew for each picture would be a waste.
     knows: Option<Learned>,
+    /// What was dictated last, while it can still be taken back.
+    typed: Option<Typed>,
+    /// How often reading aloud and refused commands were seen to be asked.
+    asked: (u32, u32),
 }
 
 impl<O: Outlet> Session<O> {
@@ -272,6 +282,8 @@ impl<O: Outlet> Session<O> {
             rest: Rest::default(),
             found: (0, 0),
             knows: None,
+            typed: None,
+            asked: (0, 0),
         }
     }
 
@@ -332,8 +344,14 @@ impl<O: Outlet> Session<O> {
             Told::Dictated(text) => {
                 // Not after speaking was closed, or begun again.
                 if self.brain.mode() == (Mode::Writing { listening: false }) {
-                    self.when.changed(now_us);
-                    self.sender.carry_out(&[Action::Edit(TextEdit::Type(text))]);
+                    if self.brain.commanding() {
+                        wishes.push(Wish::Command(text));
+                        // Closes the line.
+                        let decision = self.brain.run(Does::Nothing, self.place.all);
+                        self.carry_out(decision, &mut wishes);
+                    } else {
+                        self.write(&text);
+                    }
                 }
             }
             Told::Program(program) => self.program = program,
@@ -359,6 +377,43 @@ impl<O: Outlet> Session<O> {
         wishes
     }
 
+    /// Types what was dictated, or takes back what was typed before.
+    fn write(&mut self, heard: &str) {
+        let actions = match dictation(heard, self.settings.no_fillers) {
+            Dictation::Nothing => return,
+            Dictation::ScratchLast => {
+                let fresh = |typed: &Typed| {
+                    typed.program == self.program
+                        && self.now_us.saturating_sub(typed.at_us) < hearing::SCRATCH_WITHIN_US
+                };
+                let Some(typed) = self.typed.take().filter(fresh) else {
+                    self.say(signs::NOTHING_TO_SCRATCH, Mood::Warning);
+                    return;
+                };
+                vec![Action::Edit(TextEdit::Erase(typed.letters))]
+            }
+            Dictation::Type(text) => {
+                let typed =
+                    Typed { letters: text.chars().count(), at_us: self.now_us, program: self.program };
+                self.typed = Some(typed);
+                let mut actions = Vec::new();
+                for (i, line) in text.split('\n').enumerate() {
+                    if i > 0 {
+                        // With Shift, so that a chat does not send the message.
+                        actions.extend([Action::Down(PcKey::Shift), Action::Down(PcKey::Enter)]);
+                        actions.extend([Action::Up(PcKey::Enter), Action::Up(PcKey::Shift)]);
+                    }
+                    if !line.is_empty() {
+                        actions.push(Action::Edit(TextEdit::Type(line.to_owned())));
+                    }
+                }
+                actions
+            }
+        };
+        self.when.changed(self.now_us);
+        self.sender.carry_out(&actions);
+    }
+
     /// The real mouse, when it is to teach: a look at the screen while it is
     /// used, and at a click a note of what was under it.
     fn mouse(&mut self, click: Option<Vec2>) {
@@ -372,6 +427,7 @@ impl<O: Outlet> Session<O> {
             self.board.ask(self.place.all);
             return;
         };
+        self.typed = None;
         // The app's own click, with the controller, was counted already.
         if self.sender.held().contains(&PcKey::MouseLeft) {
             return;
@@ -445,6 +501,7 @@ impl<O: Outlet> Session<O> {
             pointer: on_pointer.then(|| self.sender.pointer()),
             laser: self.brain.laser(),
             searches: self.brain.searches(),
+            commanding: self.brain.commanding(),
         }
     }
 
@@ -721,6 +778,11 @@ impl<O: Outlet> Session<O> {
         }
         let mode = self.brain.mode();
         for action in &decision.actions {
+            // Anything else that types, clicks or opens may have changed what
+            // is left of the dictated words. Then nothing is taken back.
+            if matches!(action, Action::Down(_) | Action::Edit(_) | Action::Open(_) | Action::Window { .. }) {
+                self.typed = None;
+            }
             match action {
                 Action::Scroll(_) => {
                     self.board.wipe();
@@ -753,6 +815,13 @@ impl<O: Outlet> Session<O> {
         }
         self.sender.carry_out(&decision.actions);
         wishes.extend(decision.ask.map(Wish::Ask));
+        let (reads, refused) = (self.brain.reads(), self.brain.refused());
+        if reads != std::mem::replace(&mut self.asked.0, reads) {
+            wishes.push(Wish::Read);
+        }
+        if refused != std::mem::replace(&mut self.asked.1, refused) {
+            self.say(signs::NO_COMMANDS, Mood::Warning);
+        }
     }
 
     /// A mode has just begun.
@@ -785,6 +854,14 @@ impl<O: Outlet> Session<O> {
             Mode::Off(OffReason::PadLost | OffReason::Locked) => {}
         }
     }
+}
+
+/// Dictated words that "scratch that" can take back.
+#[derive(Clone, Copy, Debug)]
+struct Typed {
+    letters: usize,
+    at_us: u64,
+    program: u64,
 }
 
 /// Is the controller in somebody's hands?

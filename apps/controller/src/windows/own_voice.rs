@@ -24,6 +24,8 @@ pub struct OwnVoice {
     there: bool,
     /// Started when somebody first speaks.
     ears: Option<Ears>,
+    /// Words such as names that may be said.
+    words: String,
     round: Round,
     download: Option<Download>,
     percent: u8,
@@ -35,7 +37,26 @@ impl OwnVoice {
     pub fn new() -> Self {
         let (file, there) = model_file().map_or((None, false), |(file, there)| (Some(file), there && fast()));
         let round = Round::default();
-        Self { file, there, ears: None, round, download: None, percent: 0, failed: None }
+        Self {
+            file,
+            there,
+            ears: None,
+            words: String::new(),
+            round,
+            download: None,
+            percent: 0,
+            failed: None,
+        }
+    }
+
+    /// Words such as names that are likely to be said from now on.
+    pub fn words(&mut self, words: &str) {
+        if self.words != words {
+            words.clone_into(&mut self.words);
+            if let Some(ears) = &self.ears {
+                ears.hint(&self.words);
+            }
+        }
     }
 
     /// The model is on this PC.
@@ -88,6 +109,9 @@ impl OwnVoice {
         let Some(step) = self.round.follow(wants, window) else { return };
         if self.ears.is_none() {
             self.ears = self.file.clone().and_then(|file| Ears::start(file).ok());
+            if let Some(ears) = &self.ears {
+                ears.hint(&self.words);
+            }
         }
         let Some(ears) = &mut self.ears else { return };
         match step {
@@ -115,9 +139,7 @@ impl OwnVoice {
                     tell.push(not_listening());
                     let says = match outcome {
                         Outcome::Words(words) if same => {
-                            // A space, so that the next sentence does not
-                            // stick to this one.
-                            tell.push(Told::Dictated(format!("{words} ")));
+                            tell.push(Told::Dictated(words));
                             continue;
                         }
                         Outcome::Words(_) => NOT_TYPED,
@@ -155,10 +177,15 @@ impl OwnVoice {
     }
 
     /// The line at the foot of the screen. `button` starts and stops it.
-    pub fn says(&self, button: &str) -> (String, Mood) {
+    /// `command` when what is heard now is not to be typed.
+    pub fn says(&self, button: &str, command: bool) -> (String, Mood) {
+        let listening =
+            if command { "Listening. Say a command." } else { "Listening. Say what you want to type." };
         match self.round.phase() {
-            Phase::Listening => ("Listening. Say what you want to type.".to_owned(), Mood::Typing),
-            Phase::Writing => ("Writing it down.".to_owned(), Mood::Quick),
+            Phase::Listening => (listening.to_owned(), Mood::Typing),
+            Phase::Writing => {
+                (if command { "Working it out." } else { "Writing it down." }.to_owned(), Mood::Quick)
+            }
             Phase::Idle => (format!("Not listening. {button} starts it."), Mood::Quick),
         }
     }

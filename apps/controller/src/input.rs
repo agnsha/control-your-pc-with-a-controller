@@ -3,8 +3,8 @@
 use crate::session::{Session, Show, Told, Wish};
 use brain::Habits;
 use guard::Heart;
+use model::PadEvent;
 use model::tuning::showing;
-use model::{MenuStep, PadEvent};
 use sender::Outlet;
 use std::sync::mpsc::{Receiver, Sender as Queue, TryRecvError};
 use std::time::{Duration, Instant};
@@ -22,10 +22,8 @@ pub struct Around<'a> {
     pub show: &'a Newest<Show>,
     /// Where it picks up what was learned, to write it down.
     pub learned: &'a Newest<Habits>,
-    /// Where it picks up which shortcut to open.
-    pub open: &'a Newest<u8>,
-    /// Steps of the quick menu for that thread, every one in order.
-    pub steps: Queue<MenuStep>,
+    /// What only that thread can do: open, read aloud, understand, show the menu.
+    pub errands: Queue<Wish>,
     /// Tells it that there is something.
     pub wake: &'a dyn Fn(),
     /// Notes for later.
@@ -106,16 +104,11 @@ impl Around<'_> {
             match wish {
                 Wish::Ask(request) => self.guessing.ask(request),
                 Wish::Feel(pad, feel) => source.feel(pad, feel),
-                Wish::Open(which) => {
-                    self.open.put(which);
-                    (self.wake)();
-                }
-                Wish::Menu(step) => {
-                    // A thread that is gone has no menu to show.
-                    if self.steps.send(step).is_err() {
-                        continue;
+                Wish::Open(_) | Wish::Command(_) | Wish::Read | Wish::Menu(_) => {
+                    // A thread that is gone has nothing to open or show.
+                    if self.errands.send(wish).is_ok() {
+                        (self.wake)();
                     }
-                    (self.wake)();
                 }
                 Wish::Log(line) => {
                     if let Some(log) = &self.log {
@@ -190,8 +183,7 @@ mod tests {
                     heart: Heart::start(line).unwrap(),
                     show: &Newest::new(),
                     learned: &Newest::new(),
-                    open: &Newest::new(),
-                    steps: channel().0,
+                    errands: channel().0,
                     wake: &|| {},
                     log: None,
                 };

@@ -78,6 +78,8 @@ pub enum Does {
     PreviousDesktop,
     NextDesktop,
     CloseWindow,
+    SayCommand,
+    ReadAloud,
     Nothing,
 }
 
@@ -96,7 +98,7 @@ pub(crate) enum Way {
 
 impl Does {
     /// All of them, in the order of the list to pick from.
-    pub const ALL: [Self; 73] = [
+    pub const ALL: [Self; 75] = [
         Self::Click,
         Self::RightClick,
         Self::MiddleClick,
@@ -169,6 +171,8 @@ impl Does {
         Self::PreviousDesktop,
         Self::NextDesktop,
         Self::CloseWindow,
+        Self::SayCommand,
+        Self::ReadAloud,
         Self::Nothing,
     ];
 
@@ -248,6 +252,8 @@ impl Does {
             Self::PreviousDesktop => "Previous desktop",
             Self::NextDesktop => "Next desktop",
             Self::CloseWindow => "Close window",
+            Self::SayCommand => "Say a command",
+            Self::ReadAloud => "Read aloud",
             Self::Nothing => "Nothing",
         }
     }
@@ -334,6 +340,8 @@ impl Does {
             | Self::DragLock
             // Not Alt+F4, which on the desktop asks to shut down.
             | Self::CloseWindow
+            | Self::SayCommand
+            | Self::ReadAloud
             | Self::Nothing => Way::Special,
         }
     }
@@ -359,6 +367,8 @@ pub const GROUPS: [(&str, &[Does]); 8] = [
             Does::RightClick,
             Does::MiddleClick,
             Does::Speak,
+            Does::SayCommand,
+            Does::ReadAloud,
             Does::Enter,
             Does::Escape,
             Does::Erase,

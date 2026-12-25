@@ -578,7 +578,13 @@ fn the_light_sleeps_with_the_controller_on_the_table_and_wakes_in_the_hand() {
         let all = std::mem::take(&mut desk.wishes);
         let lights = all.into_iter().filter_map(|w| match w {
             Wish::Feel(_, Feel::Light(r, g, b)) => Some([r, g, b]),
-            Wish::Ask(_) | Wish::Feel(..) | Wish::Log(_) | Wish::Open(_) | Wish::Menu(_) => None,
+            Wish::Ask(_)
+            | Wish::Feel(..)
+            | Wish::Log(_)
+            | Wish::Open(_)
+            | Wish::Command(_)
+            | Wish::Read
+            | Wish::Menu(_) => None,
         });
         lights.collect::<Vec<_>>()
     };
@@ -746,4 +752,69 @@ fn an_action_from_the_menu_runs_and_slow_means_slow() {
     };
     let (usual, slow) = (moved(false), moved(true));
     assert!(slow > 0 && slow * 2 < usual, "{slow} of {usual}");
+}
+
+/// With speaking on this PC, and a button each for commands and reading.
+fn speaking_here(own_voice: bool) -> Rig {
+    let mut settings = Settings::default();
+    settings.brain.own_voice = own_voice;
+    settings.brain.layout.set(Button::Left, Does::SayCommand);
+    settings.brain.layout.set(Button::Share, Does::ReadAloud);
+    Rig::with_pad_and(settings)
+}
+
+#[test]
+fn a_command_is_understood_and_not_typed() {
+    let mut rig = speaking_here(true);
+    rig.play(|s| s.tap(Button::Left));
+    assert_eq!(rig.session.brain.mode(), Mode::Writing { listening: true });
+    assert!(rig.show().commanding);
+    rig.play(|s| s.tap(Button::Left));
+    rig.tell(Told::Dictated("Close tab.".into()));
+    assert!(rig.wishes.contains(&Wish::Command("Close tab.".into())));
+    assert_eq!(rig.session.brain.mode(), Mode::Moving, "the line closes");
+    assert_eq!(rig.text(), "");
+    rig.tell(Told::Run(Does::CloseTab));
+    assert_eq!(rig.screen.0.borrow().keys, [PcKey::Ctrl, PcKey::W]);
+    assert!(rig.screen.0.borrow().down.is_empty());
+}
+
+#[test]
+fn without_the_model_a_command_says_how_to_get_it() {
+    let mut rig = speaking_here(false);
+    rig.play(|s| s.tap(Button::Left).wait_ms(20));
+    assert_eq!(rig.session.brain.mode(), Mode::Moving);
+    assert_eq!(rig.sign(), signs::NO_COMMANDS);
+    assert_eq!(rig.screen.0.borrow().keys, [], "Windows is not asked to listen");
+}
+
+#[test]
+fn reading_aloud_is_asked_for_once_a_press() {
+    let mut rig = speaking_here(true);
+    rig.play(|s| s.tap(Button::Share).wait_ms(20).tap(Button::Share).wait_ms(20));
+    assert_eq!(rig.wishes.iter().filter(|w| **w == Wish::Read).count(), 2);
+}
+
+#[test]
+fn scratch_that_takes_back_only_what_was_just_dictated() {
+    let mut rig = speaking_here(true);
+    let say = |rig: &mut Rig, words: &str| {
+        rig.play(|s| s.tap(Button::Top).tap(Button::Top));
+        rig.tell(Told::Dictated(words.into()));
+    };
+    say(&mut rig, "Hello.");
+    say(&mut rig, "Bye now.");
+    say(&mut rig, "Scratch that.");
+    assert_eq!(rig.text(), "Hello. ");
+    say(&mut rig, "Scratch that.");
+    assert_eq!(rig.text(), "Hello. ", "only once");
+    say(&mut rig, "Again.");
+    // A click may have put the typing place somewhere else. Closed first,
+    // because an open line is not in the way of the pointer.
+    rig.play(|s| s.tap(Button::Right).tap(Button::Bottom));
+    say(&mut rig, "Scratch that.");
+    assert_eq!(rig.text(), "Hello. Again. ");
+    say(&mut rig, "One. New line. Two.");
+    assert_eq!(rig.text(), "Hello. Again. One.Two. ");
+    assert!(rig.screen.0.borrow().keys.ends_with(&[PcKey::Shift, PcKey::Enter]));
 }

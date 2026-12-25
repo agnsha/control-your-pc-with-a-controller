@@ -37,6 +37,8 @@ pub struct Settings {
     pub guide_seen: bool,
     /// The person knows that Steam reads controllers too.
     pub steam_known: bool,
+    /// Sounds such as "um" are left out of what is dictated.
+    pub no_fillers: bool,
 }
 
 impl Default for Settings {
@@ -55,6 +57,7 @@ impl Default for Settings {
             calm: false,
             guide_seen: false,
             steam_known: false,
+            no_fillers: false,
         }
     }
 }
@@ -68,6 +71,8 @@ pub struct Choices {
     pub programs: BTreeMap<String, Own>,
     /// What the shortcuts that open something open.
     pub opens: [Option<String>; 8],
+    /// Names and other words that the person often says.
+    pub words: String,
 }
 
 /// What is different in one program.
@@ -83,6 +88,11 @@ pub struct Own {
 
 /// In the file since version 1. Files from before get the calm start too.
 const MADE_FOR: &str = "made for version";
+
+/// The line with the words the person often says.
+const WORDS: &str = "your words";
+/// Letters of them that are used. A longer hint only makes writing slower.
+const MOST_WORDS: usize = 300;
 
 /// Slowest and fastest that can be set, times the usual speed.
 pub const SPEEDS: std::ops::RangeInclusive<f32> = 0.2..=5.0;
@@ -346,6 +356,9 @@ impl Choices {
             String::new(),
             "Speak to type: this pc (needs the download) or windows.".to_owned(),
             format!("speak with = {}", if brain.own_voice { "this pc" } else { "windows" }),
+            format!("leave out um and uh = {}", on(all.no_fillers)),
+            "Names and other words you often say, for speaking on this PC:".to_owned(),
+            format!("{WORDS} = {}", self.words),
             String::new(),
             "The window: like windows, light or dark.".to_owned(),
             format!("look = {}", look_name(all.look)),
@@ -405,8 +418,12 @@ impl Choices {
     /// counts.
     #[must_use]
     pub fn from_text(text: &str, last_good: &Self) -> (Self, Vec<usize>) {
-        let mut all =
-            Self { usual: last_good.usual, programs: BTreeMap::new(), opens: last_good.opens.clone() };
+        let mut all = Self {
+            usual: last_good.usual,
+            programs: BTreeMap::new(),
+            opens: last_good.opens.clone(),
+            words: last_good.words.clone(),
+        };
         let is_line = |line: &str| line.trim_start().to_lowercase().starts_with(MADE_FOR);
         let old =
             !text.lines().any(is_line) && text.to_lowercase().lines().any(|l| l.contains("stickiness ="));
@@ -417,7 +434,11 @@ impl Choices {
                 line.split_once('=').map(|(name, value)| (i, name.trim().to_lowercase(), value.trim()))
             })
             .filter(|(_, name, value)| {
-                // Addresses and paths keep their capital letters.
+                // Names, addresses and paths keep their capital letters.
+                if name == WORDS {
+                    all.words = value.chars().take(MOST_WORDS).collect();
+                    return false;
+                }
                 if let Some(number) = name.strip_prefix(SHORTCUT) {
                     return all.take_shortcut(number.trim(), value).is_none();
                 }
@@ -604,6 +625,7 @@ impl Settings {
             "flip aiming" => self.flip = Flip::ALL.into_iter().find(|f| f.name() == value)?,
             "rumble" => self.rumble = switch(value)?,
             "leave games alone" => self.leave_games_alone = switch(value)?,
+            "leave out um and uh" => self.no_fillers = switch(value)?,
             "speak with" => {
                 self.brain.own_voice = match value {
                     "this pc" => true,
@@ -642,6 +664,7 @@ mod tests {
         layout.set(Button::Share, Does::Nothing);
         layout.set_held(Button::Top, Does::Paste);
         let usual = Settings {
+            no_fillers: true,
             brain: Preferences {
                 aim_speed: 4,
                 lock_on: false,
@@ -691,7 +714,8 @@ mod tests {
         };
         let mut opens: [Option<String>; 8] = Default::default();
         opens[1] = Some("https://example.com/A?b=C".to_owned());
-        let mut choices = Choices { usual, programs: BTreeMap::new(), opens };
+        let mut choices =
+            Choices { usual, programs: BTreeMap::new(), opens, words: "Shaw, Cypwac".to_owned() };
         choices.set_button(Some("chrome.exe"), Button::Top, Does::Refresh);
         choices.set_hold(Some("chrome.exe"), Button::Top, Does::Nothing);
         choices.set_hold(Some("chrome.exe"), Button::R1, Does::Copy);

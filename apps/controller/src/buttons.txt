@@ -51,6 +51,13 @@ WHAT A BUTTON CAN DO
   System: search, Windows settings, File Explorer, virtual desktops, and
   closing the window in front.
 
+SAY A COMMAND AND READ ALOUD (on no button at first)
+  "Say a command": press, say "close tab", "volume down" or "open Chrome",
+  press again. Needs speaking on this PC. Not sure means nothing is done.
+  "Read aloud": reads the selected text, or what is under the pointer.
+  Press again to stop. Passwords are never read.
+  While dictating: "new line", "new paragraph", "scratch that".
+
 YOUR SHORTCUTS
   Open the settings file and change the lines "shortcut 1" to "shortcut 8".
   Keys such as Ctrl+Shift+T, or the word open and then a web address or the

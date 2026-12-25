@@ -201,6 +201,10 @@ pub struct Brain {
     next: Option<Target>,
     /// How often the person asked where the pointer is.
     searches: u32,
+    /// What is heard now is a command.
+    commanding: bool,
+    refused: u32,
+    reads: u32,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -286,6 +290,9 @@ impl Brain {
             laser: false,
             next: None,
             searches: 0,
+            commanding: false,
+            refused: 0,
+            reads: 0,
         }
     }
 
@@ -644,6 +651,8 @@ impl Brain {
         );
         match asked {
             Some(Asked::Speak) => self.speak(out),
+            Some(Asked::Command) => self.command(out),
+            Some(Asked::Read) => self.reads = self.reads.wrapping_add(1),
             Some(Asked::Keyboard) => {
                 self.enter(Mode::Typing, out);
             }
@@ -671,16 +680,6 @@ impl Brain {
         }
     }
 
-    /// Does an action that was chosen elsewhere: in the quick menu, or by
-    /// saying its name. Nothing while off or while the keyboard is open.
-    pub fn run(&mut self, does: Does, screen: Area) -> Decision {
-        let mut out = Decision::default();
-        if matches!(self.mode, Mode::Moving | Mode::Writing { .. }) {
-            self.perform(does, screen, &mut out);
-        }
-        out
-    }
-
     /// Is the left button held by drag lock?
     #[must_use]
     pub const fn dragging(&self) -> bool {
@@ -698,6 +697,8 @@ impl Brain {
             (Way::Special, Does::Laser) => self.switch_laser(out),
             (Way::Special, Does::Carry) => self.enter(Mode::Carrying, out),
             (Way::Special, Does::Speak) => self.speak(out),
+            (Way::Special, Does::SayCommand) => self.command(out),
+            (Way::Special, Does::ReadAloud) => self.reads = self.reads.wrapping_add(1),
             (Way::Special, Does::Keyboard) => self.enter(Mode::Typing, out),
             (Way::Special, Does::Escape) => chord(&[], PcKey::Escape, &mut out.actions),
             (Way::Special, Does::Erase) => chord(&[], PcKey::Backspace, &mut out.actions),
@@ -725,13 +726,61 @@ impl Brain {
         if matches!(self.mode, Mode::Writing { .. }) {
             self.used_us = self.before.map_or(0, |b| b.time_us);
             self.mode = Mode::Writing { listening: !listening };
+            // Listening anew is for typing, whatever it was for last time.
+            self.commanding &= listening;
         } else {
+            self.commanding = false;
             self.enter(Mode::Writing { listening: true }, out);
         }
         if !self.preferences.own_voice {
             // Windows voice typing.
             chord(&[PcKey::Windows], PcKey::H, &mut out.actions);
         }
+    }
+
+    /// Listens for a command instead of words to type. Only the app's own
+    /// voice typing can, so without it only the count of refusals goes up.
+    fn command(&mut self, out: &mut Decision) {
+        if !self.preferences.own_voice {
+            self.refused = self.refused.wrapping_add(1);
+            return;
+        }
+        let listening = matches!(self.mode, Mode::Writing { listening: true });
+        // While it listens, the button only stops it.
+        let commanding = !listening || self.commanding;
+        self.speak(out);
+        self.commanding = commanding;
+    }
+
+    /// What is heard now is a command, not words to type.
+    #[must_use]
+    pub const fn commanding(&self) -> bool {
+        self.commanding
+    }
+
+    /// How often a command was asked for where none can be heard.
+    #[must_use]
+    pub const fn refused(&self) -> u32 {
+        self.refused
+    }
+
+    /// How often reading aloud, or stopping it, was asked for.
+    #[must_use]
+    pub const fn reads(&self) -> u32 {
+        self.reads
+    }
+
+    /// Does an action that was chosen in the quick menu or said by name. The
+    /// line that was open for listening closes first.
+    pub fn run(&mut self, does: Does, screen: Area) -> Decision {
+        let mut out = Decision::default();
+        if matches!(self.mode, Mode::Writing { .. }) {
+            self.enter(Mode::Moving, &mut out);
+        }
+        if self.mode == Mode::Moving {
+            self.perform(does, screen, &mut out);
+        }
+        out
     }
 
     fn switch_laser(&mut self, out: &mut Decision) {

@@ -9,11 +9,11 @@ use crate::files::Files;
 use crate::input::{self, Ending};
 use crate::menu::{Counts, Menu};
 use crate::panel::{self, Around, Wanted, speak_button};
-use crate::session::{Place, Session, Show, Told, learned as so_far};
+use crate::session::{Place, Session, Show, Told, Wish, learned as so_far};
 use crate::settings::{Choices, Open, Settings, may_open};
 use crate::troubles::{Trouble, Troubles, signs};
-use brain::{Does, Habits, Mode, News, OffReason};
-use desktop::{Desktop, Entry, Front, Happening, Missing, SettingsPage, Used};
+use brain::{Habits, Meant, Mode, News, OffReason, command_hint, understand};
+use desktop::{Desktop, Entry, Front, Happening, Missing, Reader, SettingsPage, Used};
 use guard::{FRESH, Heart};
 use model::{Area, Button, MenuStep, Target, Vec2};
 use screen::{Floating, MenuItem, Mood, Want, WayOut};
@@ -85,10 +85,16 @@ pub fn run(words: &[OsString]) -> Result<(), Box<dyn Error>> {
     let heart = Heart::start(std::io::stdout())?;
     let show = Arc::new(Newest::new());
     let learned = Arc::new(Newest::new());
-    let open = Arc::new(Newest::new());
     let (tell, told) = channel();
-    let (steps, asked) = channel();
+    let (errands, errand) = channel();
     let menu = Menu::knowing(files.menu_used());
+    let reader = Reader::start({
+        let tell = tell.clone();
+        move |why: &str| {
+            // Only when the app is ending.
+            drop(tell.send(Told::Say(why.to_owned(), Mood::Warning)));
+        }
+    })?;
 
     let (habits, damaged) = files.habits();
     let around = Around { learned: so_far(&habits), ..Around::default() };
@@ -101,7 +107,6 @@ pub fn run(words: &[OsString]) -> Result<(), Box<dyn Error>> {
     let input = std::thread::Builder::new().name("input".into()).spawn({
         let (show, waker, board) = (Arc::clone(&show), desktop.waker(), Arc::clone(finder.board()));
         let (learned, failed) = (Arc::clone(&learned), Arc::clone(&failed));
-        let open = Arc::clone(&open);
         move || {
             let ran = catch_unwind(AssertUnwindSafe(|| {
                 let session = Session::new(WindowsOutlet::default(), settings, board, place_of);
@@ -119,8 +124,7 @@ pub fn run(words: &[OsString]) -> Result<(), Box<dyn Error>> {
                     heart,
                     show: &show,
                     learned: &learned,
-                    open: &open,
-                    steps,
+                    errands,
                     wake: &wake,
                     log,
                 };
@@ -148,7 +152,6 @@ pub fn run(words: &[OsString]) -> Result<(), Box<dyn Error>> {
         looked: Instant::now(),
         drawn: Instant::now(),
         menu,
-        asked,
         programs: Vec::new(),
         found: Arc::default(),
         panel,
@@ -160,6 +163,7 @@ pub fn run(words: &[OsString]) -> Result<(), Box<dyn Error>> {
         checker: Checker::start()?,
         speaking: Speaking::default(),
         own_voice,
+        reader,
         listens: None,
         said_where: false,
         shows: with_window,
@@ -182,12 +186,12 @@ pub fn run(words: &[OsString]) -> Result<(), Box<dyn Error>> {
     // Before the app's own window is in front.
     app.look_at_front();
     app.look_at_taste();
-    app.find_programs();
+    app.know_programs();
     if with_window {
         app.open_panel();
     }
     app.tell_wrong_lines();
-    let ended = app.run(&mut desktop, &show, &learned, &open);
+    let ended = app.run(&mut desktop, &show, &learned, &errand);
     // Hanging up ends the input thread, which lets go of everything.
     let (files, fresh) = (app.files.clone(), app.fresh);
     drop(app);
@@ -261,9 +265,7 @@ struct App {
     /// Draws the icon near the clock.
     icons: Floating,
     looked: Instant,
-    /// The quick menu, and what the input thread asked for.
     menu: Menu,
-    asked: Receiver<MenuStep>,
     /// The programs of the Start menu, and newer ones as they are found.
     programs: Vec<(String, PathBuf)>,
     found: Arc<Newest<Vec<(String, PathBuf)>>>,
@@ -278,6 +280,7 @@ struct App {
     checker: Checker,
     speaking: Speaking,
     own_voice: OwnVoice,
+    reader: Reader,
     /// What the session thinks about listening. `None` when nobody speaks.
     listens: Option<bool>,
     /// The person knows where the app is when its window is closed.
@@ -294,7 +297,7 @@ impl App {
         desktop: &mut Desktop,
         show: &Newest<Show>,
         learned: &Newest<Habits>,
-        open: &Newest<u8>,
+        errands: &Receiver<Wish>,
     ) -> Result<(), Box<dyn Error>> {
         loop {
             let moves = self.shelf.is_moving() || self.panel.is_moving();
@@ -316,11 +319,14 @@ impl App {
                     Some(true) => {}
                 }
             }
-            if let Some(which) = open.take() {
-                self.open_shortcut(which);
-            }
-            while let Ok(step) = self.asked.try_recv() {
-                self.menu_step(step);
+            while let Ok(errand) = errands.try_recv() {
+                match errand {
+                    Wish::Open(which) => self.open_shortcut(which),
+                    Wish::Command(heard) => self.command(&heard),
+                    Wish::Read => self.reader.toggle(),
+                    Wish::Menu(step) => self.menu_step(step),
+                    Wish::Ask(_) | Wish::Feel(..) | Wish::Log(_) => {}
+                }
             }
             if let Some(listens) = self.speaking.look() {
                 if matches!(self.shelf.mode(), Mode::Writing { .. }) {
@@ -345,7 +351,8 @@ impl App {
             let calm = self.around.calm || self.choices.usual.calm;
             let (here, own, windows, missing) =
                 (self.in_use.brain.own_voice, &self.own_voice, &self.speaking, self.missing);
-            let says = |button| if here { own.says(button) } else { windows.says(missing, button) };
+            let command = self.shelf.last().is_some_and(|now| now.commanding);
+            let says = |button| if here { own.says(button, command) } else { windows.says(missing, button) };
             self.shelf.draw(calm, &says, &self.choices, self.menu.view());
             self.draw_panel(desktop);
             desktop.hear_mouse(self.choices.usual.learn_mouse);
@@ -361,7 +368,7 @@ impl App {
         Some(match next {
             Happening::Woken => {
                 if let Some(now) = show.take() {
-                    self.follow_speaking(now.mode);
+                    self.follow_speaking(now.mode, now.commanding);
                     self.change_icon(&now, desktop);
                     self.shelf.put(now);
                 }
@@ -521,48 +528,34 @@ impl App {
     /// Follows the quick menu as the controller works it.
     fn menu_step(&mut self, step: MenuStep) {
         if step == MenuStep::Open {
-            // What was found last time is there at once; new programs show
-            // the next time.
-            if let Some(programs) = self.found.take() {
-                self.programs = programs;
-            }
+            self.know_programs();
             let names: Vec<String> = self.programs.iter().map(|(name, _)| name.clone()).collect();
             self.menu.open(desktop::open_windows(), &names, &self.in_use.brain);
-            self.find_programs();
         }
         let Some(chosen) = self.menu.step(step) else { return };
         self.files.keep_menu_used(&self.menu.used);
         match chosen {
             MenuItem::Window(_, window) => desktop::go_to_window(window),
+            // Only what was found in the Start menu is ever opened.
             MenuItem::Program(name) => {
-                self.open_program(&name);
+                if let Some((_, path)) = self.programs.iter().find(|(known, _)| *known == name) {
+                    desktop::open_file(path);
+                }
             }
             MenuItem::Action(does) => {
-                self.run_action(does);
+                self.tell(Told::Run(does));
             }
         }
     }
 
-    /// Looks through the Start menu on a thread of its own.
-    fn find_programs(&self) {
+    /// Takes the programs that were found last, and looks through the Start
+    /// menu again on a thread of its own. New ones show the next time.
+    fn know_programs(&mut self) {
+        if let Some(programs) = self.found.take() {
+            self.programs = programs;
+        }
         let found = Arc::clone(&self.found);
         std::thread::spawn(move || found.put(desktop::start_menu_apps()));
-    }
-
-    /// Does what a button can do, as chosen in the menu or said aloud. False
-    /// when nobody listens any more.
-    fn run_action(&self, does: Does) -> bool {
-        self.tell(Told::Run(does))
-    }
-
-    /// Opens a program of the Start menu by its name there, and nothing else:
-    /// only a path that was found in that menu is ever opened.
-    fn open_program(&mut self, name: &str) -> bool {
-        let found = self.programs.iter().find(|(known, _)| known == name);
-        if let Some((_, path)) = found {
-            desktop::open_file(path);
-        }
-        found.is_some()
     }
 
     /// Opens the address or the file of a shortcut. It is checked once more,
@@ -576,6 +569,27 @@ impl App {
                 self.tell(Told::Say(text, Mood::Warning));
             }
         }
+    }
+
+    /// Does what was meant by the words of a spoken command, when that is
+    /// sure, and shows what was understood.
+    fn command(&mut self, heard: &str) {
+        let names: Vec<&str> = self.programs.iter().map(|(name, _)| name.as_str()).collect();
+        let (says, mood) = match understand(heard, &names) {
+            Meant::Action(does) => {
+                self.tell(Told::Run(does));
+                (format!("{}.", does.name()), Mood::Moving)
+            }
+            Meant::Program(i) => {
+                let Some((name, path)) = self.programs.get(i) else { return };
+                desktop::open_file(path);
+                (format!("Opening {name}."), Mood::Moving)
+            }
+            Meant::Unsure => {
+                (format!("Not sure, so nothing was done. Heard: \"{}\"", heard.trim()), Mood::Warning)
+            }
+        };
+        self.tell(Told::Say(says, mood));
     }
 
     /// Tells the session what counts now, in this program.
@@ -725,9 +739,12 @@ impl App {
     }
 
     /// Watches whether Windows listens, from when the person asks for it.
-    fn follow_speaking(&mut self, mode: Mode) {
+    fn follow_speaking(&mut self, mode: Mode, commanding: bool) {
         let wants = if let Mode::Writing { listening } = mode { Some(listening) } else { None };
         let here = self.in_use.brain.own_voice;
+        if wants == Some(true) && self.listens != wants && here {
+            self.give_hint(commanding);
+        }
         self.own_voice.follow(wants.filter(|_| here), self.front.window);
         if wants == self.listens {
             return;
@@ -737,6 +754,17 @@ impl App {
             self.checker.ask();
         }
         self.speaking.want(wants == Some(true) && !here, desktop::who_listens());
+    }
+
+    /// Tells the voice typing which words to expect.
+    fn give_hint(&mut self, commanding: bool) {
+        if !commanding {
+            self.own_voice.words(&self.choices.words);
+            return;
+        }
+        self.know_programs();
+        let names: Vec<&str> = self.programs.iter().map(|(name, _)| name.as_str()).collect();
+        self.own_voice.words(&command_hint(&names));
     }
 
     /// Takes what the app's own voice typing has to tell.

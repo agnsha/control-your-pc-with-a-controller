@@ -231,9 +231,15 @@ pub mod signs {
     /// Windows does not stop.
     pub const STILL_LISTENS: &str =
         "Windows is still listening. Say \"stop listening\", or click its microphone.";
+    /// "Scratch that" with nothing of the app's own left to take back.
+    pub const NOTHING_TO_SCRATCH: &str = "There is nothing of mine to take back here.";
+    /// A command was asked for and only Windows listens.
+    pub const NO_COMMANDS: &str =
+        "Commands need speaking on this PC. Choose it under Settings, Speak to type.";
     /// All of them, to compare them with the list for people.
     #[cfg(test)]
-    pub const ALL: [&str; 6] = [GONE, WEAK, OUT_OF_REACH, MOVED, GAME, STILL_LISTENS];
+    pub const ALL: [&str; 8] =
+        [GONE, WEAK, OUT_OF_REACH, MOVED, GAME, STILL_LISTENS, NOTHING_TO_SCRATCH, NO_COMMANDS];
 }
 
 #[cfg(test)]

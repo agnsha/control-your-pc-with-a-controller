@@ -19,4 +19,4 @@ pub use engine::Model;
 #[cfg(windows)]
 pub use get::{Download, Progress, model_file};
 pub use round::{Phase, Round, Step};
-pub use text::{clean, loudness};
+pub use text::{clean, loudness, trimmed};

@@ -238,6 +238,14 @@ pub type Says<'a> = dyn Fn(&'static str) -> (String, Mood) + 'a;
 fn bar(now: &Show, speaking: &Says<'_>, choices: &Choices) -> Option<Float> {
     let of = |button| now.names.of(button);
     let (text, mood, hints) = match now.mode {
+        Mode::Writing { listening } if now.commanding => {
+            let asks = choices.usual.brain.layout.each().find(|(_, does)| *does == brain::Does::SayCommand);
+            let button = asks.map_or("Its button", |(button, _)| of(button));
+            let (text, mood) = speaking(button);
+            let close = if listening { "throw away" } else { "close" };
+            let hints = vec![(button, if listening { "stop" } else { "speak" }), (of(Button::Right), close)];
+            (text, mood, hints)
+        }
         Mode::Writing { listening } => {
             let button = speak_button(choices).unwrap_or(Button::Top);
             let (text, mood) = speaking(of(button));
