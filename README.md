@@ -7,7 +7,7 @@ A Windows app that lets you use your whole PC with a game controller: point, cli
 - A small push of the stick moves the pointer slowly and exactly; a push to the edge hurries.
 - Flick the stick towards a button and let go, and the pointer lands on it. It learns how your thumb does that.
 - Predicts your next click, shows it with a faint outline, and a right-stick press goes there.
-- Voice typing with Whisper that runs on your PC.
+- Speak to type. At first Windows' own voice typing does it. After one 190 MB download that you start yourself, Whisper does it on your PC, with no internet and no account, in English, Hindi and about 100 other languages. It needs a processor with AVX2 (most since 2013).
 - Hold actions: a button can do a second thing when it is held.
 - Your own keyboard shortcuts on buttons.
 - More actions to put on buttons, ready-made sets for browser, reading, slides and video, and other buttons for one program.
@@ -38,14 +38,15 @@ Tilt, touchpad and light need a controller that has them. Reports about other co
 
 ## Privacy
 
-- Nothing you do, type or say leaves your PC. Voice typing runs locally. The one download is the Whisper model (about 190 MB), once, and only when you start it yourself.
+- The app sends nothing anywhere. It goes online for one thing only: the voice model (190 MB from huggingface.co), once, and only when you click the button for it.
+- With that model your voice stays on your PC. Until then "Speak to type" uses Windows' own voice typing, and that sends your voice to Microsoft.
 - To find buttons, the app asks Windows what is on the screen (the same description screen readers get).
 - What it learns is a small file of numbers in your Documents, in the folder "Controller app". It holds no titles and no typed text. "Forget" in the settings deletes it.
 - Learning from the mouse is off until you switch it on.
 
 ## Build it from source (Windows)
 
-You need [Rust](https://rustup.rs) 1.100 or newer, CMake, and the Visual Studio C++ Build Tools. SDL is built from its source.
+You need [Rust](https://rustup.rs) 1.100 or newer, CMake, and the Visual Studio C++ Build Tools. SDL and whisper.cpp are built from source, so the first build takes some minutes.
 
     cargo build --release -p controller
 

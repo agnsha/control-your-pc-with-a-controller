@@ -12,6 +12,11 @@ const NOTHING: &str = "Nothing was heard.";
 const NO_MICROPHONE: &str = "The microphone can't be opened. Check Windows' settings for it.";
 const NO_MODEL: &str = "The voice model can't be read. Download it again in the app's window.";
 
+/// The engine is built for processors with AVX2 and stops the app on others.
+fn fast() -> bool {
+    std::arch::is_x86_feature_detected!("avx2")
+}
+
 /// The app's own voice typing.
 pub struct OwnVoice {
     /// Where the model belongs. `None` when Windows names no folder for it.
@@ -28,7 +33,7 @@ pub struct OwnVoice {
 
 impl OwnVoice {
     pub fn new() -> Self {
-        let (file, there) = model_file().map_or((None, false), |(file, there)| (Some(file), there));
+        let (file, there) = model_file().map_or((None, false), |(file, there)| (Some(file), there && fast()));
         let round = Round::default();
         Self { file, there, ears: None, round, download: None, percent: 0, failed: None }
     }
@@ -64,6 +69,10 @@ impl OwnVoice {
 
     pub fn download(&mut self) {
         let Some(file) = self.file.clone().filter(|_| self.download.is_none()) else { return };
+        if !fast() {
+            self.failed = Some("This PC's processor is too old for it.");
+            return;
+        }
         (self.percent, self.there) = (0, false);
         self.download = Download::start(file).ok();
         self.failed = self.download.is_none().then_some("The download could not be started.");
