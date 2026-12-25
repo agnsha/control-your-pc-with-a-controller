@@ -20,7 +20,7 @@ How far the pointer goes on a screen 1920 pixels wide, in simulation:
 
 ## Jumping
 
-A **flick** is out to at least 86 % of the way, fast, and back again within 0.23 seconds. Everything else is steering. Then:
+A **flick** is out quickly and let go at once: a light one within 0.13 seconds, a full one within 0.23. How far the stick went says how far the pointer goes, together with how fast it was: light is near, full is far. With nothing there, the pointer takes one small step. Everything slower is steering, and nothing pulls at that. Then:
 
 1. How hard and fast it was says how far: from 0.02 to 0.60 screen widths.
 2. Every thing on the screen gets a cost, and the cheapest wins. The parts add up, so it can always be said why something won:

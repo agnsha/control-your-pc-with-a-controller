@@ -141,10 +141,15 @@ struct Person {
 impl Person {
     fn new(dice: &mut Dice) -> Self {
         Self {
-            hardest: dice.between(0.35, 0.9),
+            hardest: dice.between(0.25, 0.9),
             lightest: dice.between(0.025, 0.06),
             bend: (dice.between(0.6, 1.6), dice.between(0.6, 1.6)),
-            tilt: (dice.between(0.9, 0.98), dice.between(0.97, 1.0)),
+            // Two in three push less far for something near. The others always
+            // push to the rim, and only faster or slower.
+            tilt: (
+                if dice.share() < 0.67 { dice.between(0.4, 0.8) } else { dice.between(0.9, 0.98) },
+                dice.between(0.95, 1.0),
+            ),
             rise_ms: (dice.between(48.0, 95.0), dice.between(14.0, 34.0)),
             slant: std::array::from_fn(|_| dice.bell() * 0.08),
             angle_noise: dice.between(0.05, 0.12),
@@ -246,6 +251,9 @@ struct Score {
     second: u32,
     flicks: u32,
     swipes: u32,
+    /// Tries and right first flicks for things nearer than 150 pixels, nearer
+    /// than 500, and further.
+    far: [(u32, u32); 3],
 }
 
 /// One person going from thing to thing on every screen. Counts only the
@@ -282,6 +290,8 @@ fn score(warm_up: u32, counted: u32, regular: bool) -> Vec<(&'static str, Score)
                 };
                 let count = turn >= warm_up;
                 let mut flicks = 0;
+                let far = wanted.area.middle().distance(from) * 1920.0 / screen.size.size().x;
+                let far = usize::from(far >= 150.0) + usize::from(far >= 500.0);
                 while flicks < 6 && !wanted.area.contains(run.pointer) {
                     let way = eye(wanted, run.pointer, &mut dice) - run.pointer;
                     for stick in person.flick(way, screen.size.size().x, &mut dice) {
@@ -289,7 +299,9 @@ fn score(warm_up: u32, counted: u32, regular: bool) -> Vec<(&'static str, Score)
                     }
                     flicks += 1;
                     if count {
-                        score.first += u32::from(flicks == 1 && smallest_is(screen, run.pointer, wanted));
+                        let right = u32::from(flicks == 1 && smallest_is(screen, run.pointer, wanted));
+                        score.first += right;
+                        score.far[far].1 += right;
                         score.second += u32::from(flicks <= 2 && wanted.area.contains(run.pointer));
                     }
                     // The eye needs a moment to see where it went.
@@ -297,6 +309,7 @@ fn score(warm_up: u32, counted: u32, regular: bool) -> Vec<(&'static str, Score)
                 }
                 if count {
                     score.tries += 1;
+                    score.far[far].0 += 1;
                     score.flicks += flicks;
                 }
                 if !wanted.area.contains(run.pointer) {
@@ -332,6 +345,7 @@ fn sum(all: &[(&'static str, Score)]) -> Score {
         second: a.second + b.second,
         flicks: a.flicks + b.flicks,
         swipes: a.swipes + b.swipes,
+        far: std::array::from_fn(|i| (a.far[i].0 + b.far[i].0, a.far[i].1 + b.far[i].1)),
     })
 }
 
@@ -340,8 +354,9 @@ fn show(name: &str, all: &[(&'static str, Score)]) -> f32 {
     let each: Vec<String> = all.iter().map(|(n, s)| format!("{n} {:.0}", of(s))).collect();
     let total = sum(all);
     println!(
-        "{name}: first flick {:.1} %, within two {:.1} %, {:.2} flicks each, {} swipes in {} ({})",
+        "{name}: first flick {:.1} % (near, middle and far {:.0?}), within two {:.1} %, {:.2} flicks each, {} swipes in {} ({})",
         of(&total),
+        total.far.map(|(tries, first)| 100.0 * first as f32 / tries.max(1) as f32),
         100.0 * total.second as f32 / total.tries as f32,
         total.flicks as f32 / total.tries as f32,
         total.swipes,
@@ -353,12 +368,18 @@ fn show(name: &str, all: &[(&'static str, Score)]) -> f32 {
 
 #[test]
 fn it_picks_the_meant_thing_and_more_often_once_it_knows_somebody() {
-    let new = show("nothing known", &score(0, 40, false));
+    let nothing = score(0, 40, false);
+    let new = show("nothing known", &nothing);
     show("after 20 clicks in usual places", &score(20, 40, true));
     let known = show("after 60 clicks in no order", &score(60, 40, false));
-    let usual = show("after 60 clicks in usual places", &score(60, 40, true));
+    let everything = score(60, 40, true);
+    let usual = show("after 60 clicks in usual places", &everything);
     println!("version 0.3.0: 19.8 with nothing known, 51.2 after 60 clicks in usual places; 1.0: 18.8, 61.7");
     assert!(new > 18.3, "nothing is known yet, and it is no worse: {new}");
+    // Version 1.0 had 14 and 26 with these people.
+    let near = |all: &[(&str, Score)]| sum(all).far[0];
+    let share = |(tries, first): (u32, u32)| 100.0 * first as f32 / tries as f32;
+    assert!(share(near(&nothing)) > 28.0 && share(near(&everything)) > 55.0, "near things");
     assert!(known > new - 2.0, "clicks in no order must not teach it wrong things");
     assert!(usual > known + 15.0);
 }
@@ -938,9 +959,9 @@ fn small_pushes_go_a_small_way() {
     let screen = &screens()[1];
     let mut table = Vec::new();
     for (most, ms) in [
-        (0.3, 100.0),
-        (0.5, 100.0),
-        (0.7, 100.0),
+        (0.3, 180.0),
+        (0.5, 180.0),
+        (0.7, 180.0),
         (0.3, 300.0),
         (0.5, 300.0),
         (0.7, 300.0),
@@ -963,7 +984,7 @@ fn small_pushes_go_a_small_way() {
         println!("pushed {most} for {ms} ms: {:.0} pixels, one in ten over {:.0}", all[100], all[180]);
         table.push((all[100], all[180]));
     }
-    assert!(table[0].0 < 4.0 && table[1].0 < 15.0 && table[2].1 < 45.0, "{table:?}");
+    assert!(table[0].0 < 6.0 && table[1].1 < 30.0 && table[2].1 < 75.0, "{table:?}");
     assert!(table[3].0 < 15.0 && table[4].1 < 70.0, "{table:?}");
     assert!((230.0..450.0).contains(&table[7].0), "{table:?}");
     assert!(table[8].0 > 800.0, "a full push that is held crosses the screen: {table:?}");
@@ -983,8 +1004,8 @@ fn a_light_push_is_never_pulled_at() {
         let from = Vec2::new(dice.between(100.0, 1_800.0), dice.between(100.0, 1_000.0));
         let (most, rise, hold) =
             (dice.between(0.15, 0.95), dice.between(25.0, 160.0), dice.between(20.0, 900.0));
-        // Out and back at once, all the way, is a flick and not a light push.
-        if most >= tune::FLICK_TILT - 0.04 && rise + hold < 260.0 {
+        // Out and back at once is a flick and not steering.
+        if most >= tune::FLICK_TILT && rise + hold < 260.0 {
             continue;
         }
         tries += 1;

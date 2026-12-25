@@ -347,12 +347,19 @@ pub mod moving {
 
 /// The pointer locking on to things.
 pub mod lock_on {
-    /// Stick travel, 0 to 1, that a flick has at least. A nudge has less.
-    pub const FLICK_TILT: f32 = 0.86;
-    /// Stick travel a second that a flick has at least.
+    /// Stick travel, 0 to 1, that a flick has at least. A worn stick rests
+    /// below this.
+    pub const FLICK_TILT: f32 = 0.3;
+    /// Times its own travel a second that a flick is fast, at least.
     pub const FLICK_SPEED: f32 = 12.0;
-    /// Microseconds. A stick that is out for longer is steering.
-    pub const FLICK_US: u64 = 230_000;
+    /// Microseconds until a flick is let go, for the lightest and for a full
+    /// one. A stick that is out for longer is steering.
+    pub const FLICK_US: (f32, f32) = (130_000.0, 230_000.0);
+    /// Times the distance asked for. Things further away than this are not
+    /// meant, so a light flick never goes far.
+    pub const FURTHEST: f32 = 2.3;
+    /// Screen widths that a flick goes at most when nothing is there.
+    pub const STEP: f32 = 0.04;
     /// Share of the furthest point. Back to this means that the stick is being
     /// let go.
     pub const FALLS_TO: f32 = 0.72;
@@ -390,12 +397,12 @@ pub mod lock_on {
     /// means a jump.
     pub const SPEEDS: (f32, f32) = (9.0, 62.0);
     /// Stick travel of the lightest and of the fullest jump.
-    pub const TILTS: (f32, f32) = (0.86, 1.0);
+    pub const TILTS: (f32, f32) = (0.3, 1.0);
     /// How much the speed says about the distance. The rest is said by how far
     /// the stick is pushed.
-    pub const SPEED_SHARE: f32 = 0.7;
+    pub const SPEED_SHARE: f32 = 0.5;
     /// Screen widths that the lightest and the hardest push ask for.
-    pub const REACH: (f32, f32) = (0.02, 0.60);
+    pub const REACH: (f32, f32) = (0.02, 0.45);
 
     /// Radians. How far off the direction of a flick usually is.
     pub const ANGLE_SPREAD: f32 = 0.13;

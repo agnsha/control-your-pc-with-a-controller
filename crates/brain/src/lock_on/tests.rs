@@ -99,7 +99,7 @@ fn the_harder_the_flick_the_further_the_target() {
         .collect();
     println!("flicks of 72, 56, 40, 28, 20 and 12 ms reach {reached:?}");
     assert!(reached.is_sorted(), "{reached:?}");
-    assert!(reached[0] <= 300.0, "a gentle flick stays near: {reached:?}");
+    assert!(reached[0] <= 400.0, "a gentle one goes less far, even at the rim: {reached:?}");
     assert!(reached[5] >= 900.0, "the hardest crosses most of the screen: {reached:?}");
 }
 
@@ -123,20 +123,71 @@ fn it_goes_where_the_stick_points_and_never_behind() {
     assert!(rig.pointer.x >= 500.0, "nothing that way, so no jump");
 }
 
+/// The owner of version 1.0: a slight push did nothing, and no flick went near.
 #[test]
-fn a_nudge_is_never_a_flick() {
-    // Quick and light, or all the way but slow.
+fn a_light_flick_goes_near_and_a_full_one_far() {
+    for (every_us, tilts) in [(1_000, [0.35, 0.6, 1.0]), (4_000, [0.35, 0.6, 1.0]), (8_000, [0.35, 0.6, 1.0])]
+    {
+        let far = tilts.map(|tilt| {
+            let targets: Vec<Target> = (1..=36).map(|i| button(i as f32 * 50.0, 500.0)).collect();
+            let mut rig = Rig::new(Vec2::new(50.0, 500.0), targets);
+            for ms in (0..400_000).step_by(every_us).map(|us| us as f32 / 1_000.0) {
+                let out = if ms < 80.0 { (ms / 40.0).min(1.0) } else { 0.0 };
+                rig.feed_every(RIGHT * tilt * out, every_us as u64);
+            }
+            assert_eq!(rig.landed, 1, "{tilt}");
+            rig.pointer.x - 50.0
+        });
+        println!("light, half and full, every {every_us} us: {far:?}");
+        assert!(
+            (50.0..=100.0).contains(&far[0]) && (100.0..=300.0).contains(&far[1]) && far[2] >= 350.0,
+            "{far:?}"
+        );
+    }
+}
+
+#[test]
+fn a_light_flick_never_goes_far_and_always_does_something() {
+    for targets in [vec![], vec![button(900.0, 500.0)]] {
+        let mut rig = Rig::new(Vec2::new(300.0, 500.0), targets);
+        rig.push(RIGHT * 0.4, 30, 40);
+        assert_eq!(rig.landed, 0);
+        assert!((325.0..400.0).contains(&rig.pointer.x), "{:?}", rig.pointer);
+    }
+}
+
+#[test]
+fn steering_is_never_a_flick() {
+    // Light and held for a moment, or all the way but slow.
     for (tilt, rise_ms, hold_ms) in
-        [(0.4, 20, 20), (0.6, 12, 30), (0.8, 16, 40), (1.0, 40, 220), (1.0, 160, 90)]
+        [(0.25, 20, 20), (0.4, 40, 130), (0.6, 40, 150), (0.8, 40, 200), (1.0, 40, 220), (1.0, 160, 90)]
     {
         let mut rig = Rig::new(Vec2::new(300.0, 520.0), toolbar());
         rig.wishes.magnet = 0.0;
         rig.push(RIGHT * tilt, rise_ms, hold_ms);
         assert_eq!(rig.landed, 0, "{tilt} in {rise_ms} ms, held for {hold_ms}");
         assert_eq!(rig.pointer.y, 520.0);
-        if tilt < 0.9 {
+        if tilt < 0.7 {
             assert!(rig.pointer.x < 335.0, "{tilt}: {:?}", rig.pointer);
         }
+    }
+}
+
+/// After steering, and after a flick.
+#[test]
+fn swinging_back_is_no_flick_the_other_way() {
+    for hold_ms in [20, 400] {
+        let mut rig = Rig::new(Vec2::new(300.0, 520.0), toolbar());
+        rig.wishes.magnet = 0.0;
+        (1..=10).for_each(|i| rig.feed(RIGHT * (i as f32 / 10.0)));
+        (0..hold_ms / 4).for_each(|_| rig.feed(RIGHT));
+        for tilt in [0.6, 0.1, -0.2, -0.38, -0.42, -0.38, -0.2, -0.05] {
+            rig.feed(RIGHT * tilt);
+        }
+        let went = rig.pointer.x;
+        (0..60).for_each(|_| rig.feed(Vec2::ZERO));
+        assert_eq!(rig.landed, u32::from(hold_ms == 20));
+        assert!(rig.pointer.x >= went, "{hold_ms}: {went} {:?}", rig.pointer);
     }
 }
 
@@ -194,7 +245,7 @@ fn without_targets_or_with_jumps_off_the_stick_just_moves_the_pointer() {
         rig.jumps = jumps;
         rig.push(RIGHT, 40, 20);
         assert_eq!(rig.landed, 0);
-        assert!((352.0..420.0).contains(&rig.pointer.x), "{:?}", rig.pointer);
+        assert!((352.0..430.0).contains(&rig.pointer.x), "{:?}", rig.pointer);
         assert_eq!(rig.pointer.y, 520.0);
     }
 }

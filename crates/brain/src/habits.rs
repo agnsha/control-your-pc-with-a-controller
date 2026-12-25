@@ -501,6 +501,12 @@ impl Habits {
         if version == 1 {
             all.programs.clear();
         }
+        if version < 3 {
+            // Since then how far a flick goes depends on how far the stick was
+            // pushed, so what was known about distances is wrong now.
+            let new = Self::default();
+            (all.gain, all.span, all.off.y, all.flicks) = (new.gain, new.span, new.off.y, new.flicks);
+        }
         // Version 1.0 learned the practice in the app's own window as a habit.
         all.programs.remove(&tune::OWN_BEFORE);
         Some(all)

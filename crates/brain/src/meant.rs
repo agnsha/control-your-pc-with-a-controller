@@ -81,11 +81,11 @@ fn cost(target: &Target, flick: &Flick, desk: &Desk<'_>, hand: Vec2) -> Option<f
     let at = landing(target, flick.from);
     let way = at - flick.from;
     let far = way.length();
-    if far < 1.0 {
-        return None;
-    }
     let zoom = (desk.screen.size().x / 1920.0).max(0.5);
     let near = tune::NEAR * zoom;
+    if far < 1.0 || far > flick.reach * tune::FURTHEST + near {
+        return None;
+    }
     // People look at any part of a big thing, so with those they are further
     // off its middle. Being off by a lot is also less telling there.
     let size = target.area.size();

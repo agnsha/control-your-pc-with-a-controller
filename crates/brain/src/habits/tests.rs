@@ -234,7 +234,8 @@ fn it_reads_back_as_written_and_a_damaged_file_does_not() {
 fn the_file_of_version_0_3_keeps_what_it_knows_about_the_hand() {
     let old = "habits 1\npushes 0.200 0.100 0.010 0.020 0.030 0.040 0.500\nprogram a\noften b 2.00\nnext b c 1.00\nnot d 1.00\n";
     let habits = Habits::from_text(old).unwrap();
-    assert!((habits.gain - 0.2).abs() < 1e-6 && (habits.fast - 0.5).abs() < 1e-6);
+    assert!((habits.turns[1] - 0.02).abs() < 1e-6 && (habits.fast - 0.5).abs() < 1e-6);
+    assert_eq!((habits.gain, habits.span), (0.0, 0.0), "distances are asked for another way now");
     assert!(habits.programs.is_empty(), "the marks are made another way now");
 }
 
@@ -244,7 +245,8 @@ fn the_file_of_version_1_0_keeps_all_but_the_practice() {
         program a\noften b 2.00\npart 21 2.00\nnext 0 b 1.00\nnext b c 1.00\nnot d 1.00\n\
         program cbf29ce484222325\noften e 9.00\nnext e e1 5.00\n";
     let habits = Habits::from_text(old).unwrap();
-    assert!((habits.gain + 0.6).abs() < 1e-6 && (habits.flicks - 313.5).abs() < 1e-3);
+    assert!((habits.turns[1] - 0.02).abs() < 1e-6 && (habits.off.x - 0.177).abs() < 1e-6);
+    assert_eq!((habits.gain, habits.span, habits.flicks), (0.0, 0.0, 0.0), "distances start anew");
     assert_eq!(habits.days, [Day { day: 20_812, meant: 319, first: 186 }]);
     assert_eq!(habits.programs.keys().copied().collect::<Vec<_>>(), [0xa]);
     assert_eq!(habits.programs[&0xa].next.len(), 2);
