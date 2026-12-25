@@ -605,6 +605,7 @@ impl Brain {
         match (does.way(), does) {
             (Way::Press(held, key), _) => chord(held, key, &mut out.actions),
             (Way::Shortcut(which), _) => shortcut(which, &self.preferences.shortcuts, &mut out.actions),
+            (Way::Special, Does::NextScreen) => out.actions.push(Action::NextScreen),
             (Way::Special, Does::Windows) => self.open_row(Row::Windows, out),
             (Way::Special, Does::Taskbar) => self.open_row(Row::Taskbar, out),
             (Way::Special, Does::Laser) => self.switch_laser(out),

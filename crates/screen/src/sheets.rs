@@ -6,7 +6,7 @@ use crate::motion::id;
 use crate::theme as t;
 use crate::ui::{Kind, Ui};
 use crate::window::{Sheet, Window, does_icon};
-use brain::Does;
+use brain::{Does, GROUPS};
 use model::{Area, Vec2};
 
 const fn at(x: f32, y: f32) -> Vec2 {
@@ -15,7 +15,7 @@ const fn at(x: f32, y: f32) -> Vec2 {
 
 pub(crate) const fn size(sheet: Sheet) -> Vec2 {
     match sheet {
-        Sheet::Button(_) => at(640.0, 600.0),
+        Sheet::Button(_) => at(640.0, 342.0),
         Sheet::Wheel(_) => at(720.0, 600.0),
         Sheet::ReadyMade => at(600.0, 474.0),
         Sheet::Shortcuts => at(600.0, 520.0),
@@ -36,10 +36,11 @@ pub(crate) fn draw(w: &mut Window, sheet: Sheet, area: Area, facts: &Facts) -> b
             let tabs = Area::new(area.max.x - 290.0, area.min.y + 20.0, area.max.x - 68.0, area.min.y + 56.0);
             if let Some(i) = w.ui.choices(id("press or hold", 0), tabs, &["Press", "Hold"], usize::from(held))
             {
-                w.held = i == 1;
+                (w.held, w.group) = (i == 1, None);
                 w.ui.m.keep_going();
             }
-            let picked = list(&mut w.ui, Area { min: area.min + at(20.0, 84.0), max: area.max }, now, 3);
+            let picked =
+                list(&mut w.ui, Area { min: area.min + at(20.0, 84.0), max: area.max }, now, &mut w.group);
             let want = if held { Want::Hold } else { Want::Button };
             w.wants.extend(picked.map(|does| want(button, does)));
             closed || picked.is_some()
@@ -59,12 +60,23 @@ fn head(ui: &mut Ui, area: Area, title: &str, under: &str) -> bool {
     ui.button(id("sheet close", 0), close, Some("x"), "", Kind::Quiet)
 }
 
-/// Everything that a button can do.
-fn list(ui: &mut Ui, area: Area, now: Option<Does>, columns: usize) -> Option<Does> {
+/// Everything that a button can do, one group at a time. It opens with the
+/// group of what the button does now.
+fn list(ui: &mut Ui, area: Area, now: Option<Does>, group: &mut Option<usize>) -> Option<Does> {
     let theme = ui.t;
+    let of_now = GROUPS.iter().position(|(_, all)| now.is_some_and(|d| all.contains(&d)));
+    let chosen = group.or(of_now).unwrap_or(0);
+    let names = GROUPS.map(|(name, _)| name);
+    let tabs = Area { min: area.min + at(4.0, 0.0), max: at(area.max.x - 24.0, area.min.y + 34.0) };
+    if let Some(i) = ui.choices(id("group", 0), tabs, &names, chosen) {
+        *group = Some(i);
+        ui.m.keep_going();
+    }
+    let area = Area { min: area.min + at(0.0, 46.0), ..area };
+    let columns = 3;
     let wide = (area.size().x - 20.0) / columns as f32;
     let mut picked = None;
-    for (i, does) in Does::ALL.into_iter().enumerate() {
+    for (i, does) in GROUPS.get(chosen).map_or(&[][..], |g| g.1).iter().copied().enumerate() {
         let min = area.min + at((i % columns) as f32 * wide, (i / columns) as f32 * 41.0);
         let place = Area { min, max: min + at(wide - 6.0, 37.0) };
         let touch = ui.touch(id("does", i), place);
@@ -132,6 +144,7 @@ fn wheel(w: &mut Window, slice: Option<usize>, area: Area, facts: &Facts) -> boo
             w.wants.push(Want::UsualWheel);
         }
         if open.is_some() {
+            w.group = None;
             w.sheet = Some((Sheet::Wheel(open), false));
             w.ui.m.keep_going();
         }
@@ -141,7 +154,7 @@ fn wheel(w: &mut Window, slice: Option<usize>, area: Area, facts: &Facts) -> boo
         ["Up", "Up and right", "Right", "Down and right", "Down", "Down and left", "Left", "Up and left"];
     let closed = head(&mut w.ui, area, sides.get(slice).copied().unwrap_or("Slice"), "On the quick wheel");
     let now = facts.wheel.get(slice).copied();
-    let picked = list(&mut w.ui, Area { min: area.min + at(20.0, 84.0), max: area.max }, now, 3);
+    let picked = list(&mut w.ui, Area { min: area.min + at(20.0, 84.0), max: area.max }, now, &mut w.group);
     if let Some(does) = picked {
         w.wants.push(Want::Wheel(slice, does));
     }

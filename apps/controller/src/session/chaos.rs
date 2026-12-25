@@ -64,12 +64,16 @@ impl Look for Rows {
 
 /// Two screens side by side, the left one enlarged.
 fn screens(at: Vec2) -> Option<Place> {
-    let place =
-        |all: Area, zoom| Place { all, free: Area { max: all.max - Vec2::new(0.0, 48.0), ..all }, zoom };
+    let place = |all: Area, zoom, next| Place {
+        all,
+        free: Area { max: all.max - Vec2::new(0.0, 48.0), ..all },
+        zoom,
+        next,
+    };
     Some(if at.x < 0.0 {
-        place(Area::new(-1280.0, 0.0, 0.0, 720.0), 1.5)
+        place(Area::new(-1280.0, 0.0, 0.0, 720.0), 1.5, Area::new(0.0, 0.0, 1920.0, 1080.0))
     } else {
-        place(Area::new(0.0, 0.0, 1920.0, 1080.0), 1.0)
+        place(Area::new(0.0, 0.0, 1920.0, 1080.0), 1.0, Area::new(-1280.0, 0.0, 0.0, 720.0))
     })
 }
 

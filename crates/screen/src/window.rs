@@ -78,6 +78,8 @@ pub struct Window {
     pub(crate) tries: u32,
     /// The sheet of a button shows what it does when held.
     pub(crate) held: bool,
+    /// The group of actions that is shown, once one was chosen.
+    pub(crate) group: Option<usize>,
     put_away: Vec<&'static str>,
     text_box: Option<Area>,
     pub(crate) wants: Vec<Want>,
@@ -101,6 +103,7 @@ impl Window {
             game: Game::default(),
             tries: 0,
             held: false,
+            group: None,
             put_away: Vec::new(),
             text_box: None,
             wants: Vec::new(),
@@ -145,7 +148,7 @@ impl Window {
 
     /// Opens a sheet, for tests and pictures.
     pub fn open_sheet(&mut self, sheet: Sheet) {
-        self.held = false;
+        (self.held, self.group) = (false, None);
         self.sheet = Some((sheet, false));
     }
 
@@ -426,6 +429,24 @@ pub(crate) const fn does_icon(does: Does) -> &'static str {
         Does::Carry => "move",
         Does::Mute => "volume-x",
         Does::Keyboard => "keyboard",
+        Does::NewTab => "plus",
+        Does::ReopenTab => "rotate-ccw",
+        Does::PreviousTab => "app-window-mac",
+        Does::SelectAll => "scan-search",
+        Does::Cut => "scissors",
+        Does::Redo => "redo-2",
+        Does::Save => "file-text",
+        Does::ClipboardHistory => "layers",
+        Does::Emoji => "smile",
+        Does::SnapLeft => "arrow-left",
+        Does::SnapRight => "arrow-right",
+        Does::Maximize => "maximize",
+        Does::Minimize => "minimize",
+        Does::NextScreen => "monitor-up",
+        Does::VolumeUp => "volume-2",
+        Does::VolumeDown => "volume-1",
+        Does::ZoomIn => "search",
+        Does::ZoomOut => "minus",
         Does::Shortcut1
         | Does::Shortcut2
         | Does::Shortcut3

@@ -195,6 +195,10 @@ impl Pc {
                     screen.contains(*at)
                 }
                 Action::Open(which) => *which < 8 && !matches!(mode, Mode::Off(_)),
+                Action::NextScreen => {
+                    self.pointer = screen.middle();
+                    !matches!(mode, Mode::Off(_))
+                }
                 Action::Scroll(by) => by.is_finite(),
                 Action::Window { by, grow } => by.is_finite() && grow.is_finite() && mode == Mode::Carrying,
                 Action::Feel(_) => continue,

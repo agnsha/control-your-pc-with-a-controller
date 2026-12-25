@@ -200,7 +200,12 @@ fn recording_to_play(words: &[OsString]) -> Result<Option<Vec<recorder::Entry>>,
 }
 
 fn place_of(at: Vec2) -> Option<Place> {
-    desktop::screen_at(at).map(|s| Place { all: s.all, free: s.free, zoom: s.zoom })
+    desktop::screen_at(at).map(|s| Place {
+        all: s.all,
+        free: s.free,
+        zoom: s.zoom,
+        next: desktop::screen_after(at).unwrap_or(s.all),
+    })
 }
 
 /// Notes how long looking takes and how much it finds, to find out later why

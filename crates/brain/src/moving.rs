@@ -393,6 +393,9 @@ impl Moving {
         } else if does == Does::Middle {
             self.lock.stop();
             out.push(Action::MoveTo(desk.screen.middle()));
+        } else if does == Does::NextScreen {
+            self.lock.stop();
+            out.push(Action::NextScreen);
         }
         [
             (Does::Speak, Asked::Speak),

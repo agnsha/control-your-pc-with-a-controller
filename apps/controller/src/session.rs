@@ -24,6 +24,8 @@ pub struct Place {
     pub free: Area,
     /// How much Windows enlarges things on it.
     pub zoom: f32,
+    /// All of the screen after this one; this one when there is no other.
+    pub next: Area,
 }
 
 /// What floats on the desktop right now.
@@ -237,7 +239,7 @@ impl<O: Outlet> Session<O> {
             before: None,
             board,
             when: When::default(),
-            place: screens(Vec2::ZERO).unwrap_or(Place { all: place, free: place, zoom: 1.0 }),
+            place: screens(Vec2::ZERO).unwrap_or(Place { all: place, free: place, zoom: 1.0, next: place }),
             screens: Box::new(screens),
             sign: None,
             waiting: VecDeque::new(),
@@ -637,7 +639,13 @@ impl<O: Outlet> Session<O> {
         self.at_top = self.sender.pointer().y > self.place.all.middle().y;
     }
 
-    fn carry_out(&mut self, decision: Decision, wishes: &mut Vec<Wish>) {
+    fn carry_out(&mut self, mut decision: Decision, wishes: &mut Vec<Wish>) {
+        // Only this side knows the other screens.
+        for action in &mut decision.actions {
+            if *action == Action::NextScreen {
+                *action = Action::MoveTo(self.place.next.middle());
+            }
+        }
         let mode = self.brain.mode();
         for action in &decision.actions {
             match action {
@@ -666,7 +674,7 @@ impl<O: Outlet> Session<O> {
                     self.when.changed(self.now_us);
                 }
                 Action::Open(which) => wishes.push(Wish::Open(*which)),
-                Action::Edit(_) | Action::MoveBy(_) | Action::MoveTo(_) => {}
+                Action::Edit(_) | Action::MoveBy(_) | Action::MoveTo(_) | Action::NextScreen => {}
             }
         }
         self.sender.carry_out(&decision.actions);

@@ -88,7 +88,7 @@ impl Rig {
         screen.0.borrow_mut().pointer = (400, 520);
         let finder = Finder::start(|| Some(OneButton)).unwrap();
         let area = Area::new(0.0, 0.0, 1920.0, 1080.0);
-        let place = Place { all: area, free: area, zoom: 1.0 };
+        let place = Place { all: area, free: area, zoom: 1.0, next: area };
         let board = Arc::clone(finder.board());
         let session = Session::new(screen.clone(), settings, board, move |_| Some(place));
         let mut rig = Self {
@@ -381,7 +381,7 @@ fn a_changed_screen_is_noticed_while_the_pointer_stays_on_it() {
         let size = Rc::clone(&size);
         move |_| {
             let area = Area::new(0.0, 0.0, size.get(), 1080.0);
-            Some(Place { all: area, free: area, zoom: 1.0 })
+            Some(Place { all: area, free: area, zoom: 1.0, next: area })
         }
     };
     let mut session = Session::new(Pretend::default(), Settings::default(), Arc::default(), screens);

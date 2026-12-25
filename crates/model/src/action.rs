@@ -19,6 +19,8 @@ pub enum Action {
     ReleaseAll,
     /// Open what the shortcut of this number, from 0, stands for.
     Open(u8),
+    /// Put the pointer in the middle of the next screen.
+    NextScreen,
     /// Move the window in front, and make it larger, both in pixels.
     Window {
         /// Right and down.

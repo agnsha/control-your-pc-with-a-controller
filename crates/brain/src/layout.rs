@@ -39,6 +39,24 @@ pub enum Does {
     Carry,
     Mute,
     Keyboard,
+    NewTab,
+    ReopenTab,
+    PreviousTab,
+    SelectAll,
+    Cut,
+    Redo,
+    Save,
+    ClipboardHistory,
+    Emoji,
+    SnapLeft,
+    SnapRight,
+    Maximize,
+    Minimize,
+    NextScreen,
+    VolumeUp,
+    VolumeDown,
+    ZoomIn,
+    ZoomOut,
     Shortcut1,
     Shortcut2,
     Shortcut3,
@@ -65,7 +83,7 @@ pub(crate) enum Way {
 
 impl Does {
     /// All of them, in the order of the list to pick from.
-    pub const ALL: [Self; 42] = [
+    pub const ALL: [Self; 60] = [
         Self::Click,
         Self::RightClick,
         Self::MiddleClick,
@@ -99,6 +117,24 @@ impl Does {
         Self::Carry,
         Self::Mute,
         Self::Keyboard,
+        Self::NewTab,
+        Self::ReopenTab,
+        Self::PreviousTab,
+        Self::SelectAll,
+        Self::Cut,
+        Self::Redo,
+        Self::Save,
+        Self::ClipboardHistory,
+        Self::Emoji,
+        Self::SnapLeft,
+        Self::SnapRight,
+        Self::Maximize,
+        Self::Minimize,
+        Self::NextScreen,
+        Self::VolumeUp,
+        Self::VolumeDown,
+        Self::ZoomIn,
+        Self::ZoomOut,
         Self::Shortcut1,
         Self::Shortcut2,
         Self::Shortcut3,
@@ -147,6 +183,24 @@ impl Does {
             Self::Carry => "Move the window",
             Self::Mute => "Mute",
             Self::Keyboard => "Controller keyboard",
+            Self::NewTab => "New tab",
+            Self::ReopenTab => "Reopen closed tab",
+            Self::PreviousTab => "Previous tab",
+            Self::SelectAll => "Select all",
+            Self::Cut => "Cut",
+            Self::Redo => "Redo",
+            Self::Save => "Save",
+            Self::ClipboardHistory => "Clipboard history",
+            Self::Emoji => "Emoji panel",
+            Self::SnapLeft => "Snap left",
+            Self::SnapRight => "Snap right",
+            Self::Maximize => "Maximize",
+            Self::Minimize => "Minimize",
+            Self::NextScreen => "Next screen",
+            Self::VolumeUp => "Volume up",
+            Self::VolumeDown => "Volume down",
+            Self::ZoomIn => "Zoom in",
+            Self::ZoomOut => "Zoom out",
             Self::Shortcut1 => "Shortcut 1",
             Self::Shortcut2 => "Shortcut 2",
             Self::Shortcut3 => "Shortcut 3",
@@ -192,6 +246,23 @@ impl Does {
             Self::NextSlide => Way::Press(&[], PcKey::PageDown),
             Self::PreviousSlide => Way::Press(&[], PcKey::PageUp),
             Self::Mute => Way::Press(&[], PcKey::Mute),
+            Self::NewTab => Way::Press(&[PcKey::Ctrl], PcKey::T),
+            Self::ReopenTab => Way::Press(&[PcKey::Ctrl, PcKey::Shift], PcKey::T),
+            Self::PreviousTab => Way::Press(&[PcKey::Ctrl, PcKey::Shift], PcKey::Tab),
+            Self::SelectAll => Way::Press(&[PcKey::Ctrl], PcKey::Vk(b'A')),
+            Self::Cut => Way::Press(&[PcKey::Ctrl], PcKey::Vk(b'X')),
+            Self::Redo => Way::Press(&[PcKey::Ctrl], PcKey::Vk(b'Y')),
+            Self::Save => Way::Press(&[PcKey::Ctrl], PcKey::Vk(b'S')),
+            Self::ClipboardHistory => Way::Press(&[PcKey::Windows], PcKey::V),
+            Self::Emoji => Way::Press(&[PcKey::Windows], PcKey::Period),
+            Self::SnapLeft => Way::Press(&[PcKey::Windows], PcKey::Left),
+            Self::SnapRight => Way::Press(&[PcKey::Windows], PcKey::Right),
+            Self::Maximize => Way::Press(&[PcKey::Windows], PcKey::Up),
+            Self::Minimize => Way::Press(&[PcKey::Windows], PcKey::Down),
+            Self::VolumeUp => Way::Press(&[], PcKey::VolumeUp),
+            Self::VolumeDown => Way::Press(&[], PcKey::VolumeDown),
+            Self::ZoomIn => Way::Press(&[PcKey::Ctrl], PcKey::Vk(0xBB)),
+            Self::ZoomOut => Way::Press(&[PcKey::Ctrl], PcKey::Vk(0xBD)),
             Self::Shortcut1 => Way::Shortcut(0),
             Self::Shortcut2 => Way::Shortcut(1),
             Self::Shortcut3 => Way::Shortcut(2),
@@ -209,10 +280,105 @@ impl Does {
             | Self::Laser
             | Self::Carry
             | Self::Keyboard
+            | Self::NextScreen
             | Self::Nothing => Way::Special,
         }
     }
 }
+
+/// The same actions in groups, for picking from. Each is in one of them.
+pub const GROUPS: [(&str, &[Does]); 6] = [
+    (
+        "Basics",
+        &[
+            Does::Click,
+            Does::RightClick,
+            Does::MiddleClick,
+            Does::Speak,
+            Does::Enter,
+            Does::Escape,
+            Does::Erase,
+            Does::Tab,
+            Does::Middle,
+            Does::NextScreen,
+            Does::Keyboard,
+            Does::Nothing,
+        ],
+    ),
+    (
+        "Editing",
+        &[
+            Does::Copy,
+            Does::Cut,
+            Does::Paste,
+            Does::Undo,
+            Does::Redo,
+            Does::SelectAll,
+            Does::Save,
+            Does::ClipboardHistory,
+            Does::Emoji,
+        ],
+    ),
+    (
+        "Windows",
+        &[
+            Does::StartMenu,
+            Does::Windows,
+            Does::Taskbar,
+            Does::Desktop,
+            Does::Screenshot,
+            Does::SnapLeft,
+            Does::SnapRight,
+            Does::Maximize,
+            Does::Minimize,
+            Does::Carry,
+            Does::Laser,
+        ],
+    ),
+    (
+        "Web",
+        &[
+            Does::NewTab,
+            Does::CloseTab,
+            Does::ReopenTab,
+            Does::PreviousTab,
+            Does::NextTab,
+            Does::Refresh,
+            Does::Back,
+            Does::Forward,
+            Does::ZoomIn,
+            Does::ZoomOut,
+            Does::FullScreen,
+        ],
+    ),
+    (
+        "Media",
+        &[
+            Does::PlayPause,
+            Does::PreviousTrack,
+            Does::NextTrack,
+            Does::VolumeDown,
+            Does::VolumeUp,
+            Does::Mute,
+            Does::VideoFullScreen,
+            Does::PreviousSlide,
+            Does::NextSlide,
+        ],
+    ),
+    (
+        "Yours",
+        &[
+            Does::Shortcut1,
+            Does::Shortcut2,
+            Does::Shortcut3,
+            Does::Shortcut4,
+            Does::Shortcut5,
+            Does::Shortcut6,
+            Does::Shortcut7,
+            Does::Shortcut8,
+        ],
+    ),
+];
 
 /// The quick wheel as it comes, clockwise from the top. What is used most is
 /// straight up, down, left and right.
@@ -359,6 +525,14 @@ fn put(jobs: &mut [Does; 9], button: Button, does: Does) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_action_is_in_one_group() {
+        for does in Does::ALL {
+            let found = GROUPS.iter().flat_map(|(_, all)| all.iter()).filter(|d| **d == does).count();
+            assert_eq!(found, 1, "{does:?}");
+        }
+    }
 
     #[test]
     fn every_name_finds_its_own_action() {

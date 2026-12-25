@@ -106,6 +106,7 @@ impl Pc {
                 Action::MoveBy(by) => self.pointer += by,
                 Action::MoveTo(at) => self.pointer = at,
                 Action::Open(which) => self.log.push(format!("open {which}")),
+                Action::NextScreen => self.log.push("next screen".to_owned()),
                 Action::Scroll(by) => self.wheel += by,
                 Action::Window { by, grow } => {
                     self.window.0 += by;
