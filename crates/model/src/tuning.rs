@@ -544,8 +544,9 @@ pub mod looking {
     /// Microseconds after the last bit of scrolling.
     pub const AFTER_SCROLL_US: u64 = 150_000;
     /// Microseconds between looks while the controller is in use, for things
-    /// that change by themselves.
-    pub const EVERY_US: u64 = 700_000;
+    /// that change by themselves. The next step is taken each time a look
+    /// finds what the one before found.
+    pub const EVERY_US: [u64; 3] = [700_000, 1_500_000, 3_000_000];
     /// Microseconds without a touch after which looking stops.
     pub const RESTS_AFTER_US: u64 = 3_000_000;
     /// After a look that took this long, the pause is at least twice as long,

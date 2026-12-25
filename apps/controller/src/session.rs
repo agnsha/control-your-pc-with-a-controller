@@ -377,6 +377,7 @@ impl<O: Outlet> Session<O> {
         self.sender.make_up();
         let moving = matches!(self.brain.mode(), Mode::Moving | Mode::Writing { .. });
         if self.settings.brain.lock_on && moving && self.when.due(now_us) {
+            self.when.found(self.board.targets());
             self.board.ask(self.place.all);
         }
     }
