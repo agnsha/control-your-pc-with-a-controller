@@ -94,7 +94,7 @@ fn floating_pictures_take_no_focus_no_clicks_and_no_memory() {
     let front = || unsafe { GetForegroundWindow() };
     let before = front();
     let mut layer = Layer::new().unwrap();
-    let mut show = |layer: &mut Layer, desktop: &mut Desktop, i: u32| {
+    let show = |layer: &mut Layer, desktop: &mut Desktop, i: u32| {
         layer.show(Vec2::new(60.0, 60.0), 200 + i % 3, 100, |pixels| pixels.fill(0xFF20_4060)).unwrap();
         desktop.tray.change(&ICON, "Changed");
     };

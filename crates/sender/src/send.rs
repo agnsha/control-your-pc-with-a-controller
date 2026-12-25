@@ -216,15 +216,12 @@ impl<O: Outlet> Sender<O> {
             let arrived = self.outlet.send(&self.batch);
             let mut never_down = BTreeSet::new();
             for stroke in self.batch.iter().skip(arrived) {
-                match *stroke {
-                    Stroke::Key(key, true) => {
-                        self.held.remove(&key);
-                        never_down.insert(key);
-                    }
-                    Stroke::Key(key, false) if !never_down.contains(&key) => {
-                        self.owed.insert(key);
-                    }
-                    _ => {}
+                let Stroke::Key(key, down) = *stroke else { continue };
+                if down {
+                    self.held.remove(&key);
+                    never_down.insert(key);
+                } else if !never_down.contains(&key) {
+                    self.owed.insert(key);
                 }
             }
             self.batch.clear();

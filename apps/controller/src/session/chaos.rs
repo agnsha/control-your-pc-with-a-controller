@@ -38,7 +38,7 @@ impl Outlet for Wire {
                 Stroke::Key(key, false) => {
                     self.0.down.borrow_mut().remove(&key);
                 }
-                _ => {}
+                Stroke::Letter(..) | Stroke::Backspace(_) | Stroke::Wheel(_) | Stroke::WheelSideways(_) => {}
             }
         }
         strokes.len()
@@ -257,9 +257,7 @@ impl Storm {
     /// Lets go of everything; then nothing may be down.
     fn calm(&mut self) {
         self.pc.0.deaf.set(false);
-        for id in 0..2 {
-            self.hands[id] = PadRecord::at_rest(PadId(id as u32), 0);
-        }
+        self.hands = [0, 1].map(|id| PadRecord::at_rest(PadId(id), 0));
         for _ in 0..3 {
             self.now_us += 4_000;
             self.read(0);
@@ -424,7 +422,7 @@ fn damaged_files_and_lines_are_only_refused() {
         if let Ok(entries) = recorder::read(&String::from_utf8(bytes).unwrap()) {
             assert_eq!(recorder::read(&recorder::write(&entries)).unwrap(), entries);
         }
-        let _ = recorder::read(&text);
+        assert!(recorder::read(&text).is_err(), "it has no first line");
     }
     for _ in 0..300 {
         let text = garbage(&mut chance);
