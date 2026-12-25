@@ -222,12 +222,14 @@ fn paste(w: &mut Window, area: Area, facts: &Facts) -> bool {
     let ui = &mut w.ui;
     let theme = ui.t;
     ui.c.text("Buttons from the clipboard", area.min + at(28.0, 46.0), t::HEAD, Align::Left, theme.text);
-    let (says, differs) = facts.offer.as_ref().map_or(("Reading the clipboard.", false), |(s, d)| (s.as_str(), *d));
+    let (says, differs) =
+        facts.offer.as_ref().map_or(("Reading the clipboard.", false), |(s, d)| (s.as_str(), *d));
     ui.c.paragraph(says, area.min + at(28.0, 76.0), t::BODY, area.size().x - 56.0, Align::Left, theme.soft);
     let y = area.max.y - 58.0;
     let keep = Area::new(area.max.x - 262.0, y, area.max.x - 142.0, y + 36.0);
     let take = Area::new(area.max.x - 134.0, y, area.max.x - 24.0, y + 36.0);
-    let kept = ui.button(id("paste", 0), keep, None, if differs { "Keep mine" } else { "Close" }, Kind::Plain);
+    let kept =
+        ui.button(id("paste", 0), keep, None, if differs { "Keep mine" } else { "Close" }, Kind::Plain);
     let used = differs && ui.button(id("paste", 1), take, None, "Use them", Kind::Main);
     if used {
         w.wants.push(Want::UseButtons);

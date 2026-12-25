@@ -1,6 +1,6 @@
 use super::*;
 use crate::{ButtonNames, Learned, Shown, Slide, Switch, WayOut};
-use brain::{Layout, WHEEL};
+use brain::{Does, Layout, WHEEL};
 use model::{ButtonSet, PadFamily};
 use pretend::Chance;
 
@@ -498,10 +498,16 @@ fn pictures() {
             now_s += 1.0 / 60.0;
             window.frame(now_s, 1040 * 3 / 2, 716 * 3 / 2, facts);
         }
-        std::fs::write(format!("/tmp/w-{name}.png"), window.canvas().png().unwrap()).unwrap();
+        let file = std::env::temp_dir().join(format!("w-{name}.png"));
+        std::fs::write(file, window.canvas().png().unwrap()).unwrap();
     };
     for (look, tag) in [(Look::Light, "light"), (Look::Dark, "dark")] {
         let mut now = Facts { look, ..facts() };
+        // Second jobs and shortcuts, to see that the longest words fit.
+        now.holds[3].1 = Does::ClipboardHistory;
+        now.holds[5].1 = Does::VideoFullScreen;
+        now.shortcuts[0] = "Ctrl+Shift+T".into();
+        now.shortcuts[1] = "open https://example.com/a/very/long/address/that/goes/on/and/on".into();
         for page in Page::ALL {
             window.go_to(page);
             now.pad.buttons = if page == Page::Home {

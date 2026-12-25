@@ -84,6 +84,7 @@ impl PcKey {
 
     /// A number for this key, to tell another process about it.
     #[must_use]
+    #[allow(clippy::wildcard_enum_match_arm)] // All others have their place in the list.
     pub fn number(self) -> u16 {
         match self {
             Self::Vk(code) => Self::OTHERS + u16::from(code),

@@ -473,7 +473,12 @@ impl Changes {
         if self.known == 0 {
             return "There are no buttons of this app on the clipboard.".to_owned();
         }
-        let kinds = [("button", "buttons"), ("held button", "held buttons"), ("wheel slice", "wheel slices"), ("shortcut", "shortcuts")];
+        let kinds = [
+            ("button", "buttons"),
+            ("held button", "held buttons"),
+            ("wheel slice", "wheel slices"),
+            ("shortcut", "shortcuts"),
+        ];
         let parts: Vec<String> = self
             .differ
             .into_iter()
@@ -497,7 +502,9 @@ impl Choices {
         let brain = &self.usual.brain;
         let mut lines = vec!["My buttons for the controller app.".to_owned()];
         lines.extend(brain.layout.each().map(|(b, does)| format!("{} = {}", place(b), does.name())));
-        lines.extend(brain.layout.each_held().map(|(b, does)| format!("{HOLD}{} = {}", place(b), does.name())));
+        lines.extend(
+            brain.layout.each_held().map(|(b, does)| format!("{HOLD}{} = {}", place(b), does.name())),
+        );
         lines.extend(SLICES.iter().zip(brain.slices).map(|(name, does)| format!("{name} = {}", does.name())));
         lines.extend(brain.shortcuts.iter().enumerate().filter_map(|(i, shortcut)| match shortcut {
             Shortcut::Keys(chord) => Some(format!("{SHORTCUT}{} = {}", i + 1, chord.name())),
@@ -520,7 +527,9 @@ impl Choices {
                 let which = number.trim().parse::<usize>().ok().and_then(|n| n.checked_sub(1));
                 match (which, Chord::parse(value)) {
                     (Some(which), Some(chord)) if which < all.opens.len() => {
-                        if let (Some(slot), Some(open)) = (brain.shortcuts.get_mut(which), all.opens.get_mut(which)) {
+                        if let (Some(slot), Some(open)) =
+                            (brain.shortcuts.get_mut(which), all.opens.get_mut(which))
+                        {
                             (*slot, *open) = (Shortcut::Keys(chord), None);
                         }
                         true
@@ -785,7 +794,8 @@ mod tests {
         assert_eq!(changes.differ, [1, 1, 1, 1]);
         assert_eq!(after.usual.brain.layout, theirs.usual.brain.layout);
         assert_eq!(after.shortcut(2), "open https://mine.example", "mine stays");
-        let (after, changes) = mine.with_shared("shortcut 1 = open https://evil.example\nrumble = off\nhello");
+        let (after, changes) =
+            mine.with_shared("shortcut 1 = open https://evil.example\nrumble = off\nhello");
         assert_eq!((after, changes.known), (mine, 0));
     }
 

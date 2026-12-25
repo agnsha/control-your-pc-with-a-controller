@@ -124,15 +124,16 @@ fn key_named(name: &str) -> Option<PcKey> {
     (1..=12).contains(&number).then(|| PcKey::Vk(F1 + number - 1))
 }
 
+#[allow(clippy::wildcard_enum_match_arm)] // Every other key has its name above.
 fn key_name(key: PcKey) -> String {
     if key == PcKey::Windows {
         return "Win".to_owned();
     }
     // Marks first, so that "=" is written as it was most likely typed.
-    if let PcKey::Vk(code) = key {
-        if let Some((mark, _)) = MARKS.iter().find(|(_, c)| *c == code) {
-            return mark.to_string();
-        }
+    if let PcKey::Vk(code) = key
+        && let Some((mark, _)) = MARKS.iter().find(|(_, c)| *c == code)
+    {
+        return mark.to_string();
     }
     if let Some((name, _)) = NAMED.iter().find(|(_, k)| *k == key) {
         return (*name).to_owned();

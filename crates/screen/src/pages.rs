@@ -70,7 +70,7 @@ pub(crate) fn home(w: &mut Window, facts: &Facts) {
         let (column, row) = (i % 3, i / 3);
         let wide = (RIGHT - LEFT - 24.0) / 3.0;
         let min = at(LEFT + column as f32 * (wide + 12.0), 444.0 + row as f32 * 64.0);
-        let area = Area { min, max: min + at(wide, 54.0) };
+        let area = Area { min, max: min + at(wide, 60.0) };
         let ui = &mut w.ui;
         ui.enters("home", 3 + row, |ui| {
             if button_row(ui, facts, button, does, area, i) {
@@ -176,10 +176,15 @@ fn button_row(ui: &mut Ui, facts: &Facts, button: Button, does: Does, area: Area
             name => name,
         };
         let room = area.size().x - 80.0;
-        ui.c.short(does.name(), at(area.min.x + 50.0, y - 2.0), t::NAME, room, Align::Left, theme.text);
         let second = facts.holds.iter().find(|(b, d)| *b == button && *d != Does::Nothing);
-        let under = second.map_or_else(|| name.to_owned(), |(_, d)| format!("{name}, hold: {}", d.name()));
-        ui.c.short(&under, at(area.min.x + 50.0, y + 15.0), t::SMALL, room, Align::Left, theme.soft);
+        // A second job gets a third line, and the others move up for it.
+        let up = if second.is_some() { 7.0 } else { 0.0 };
+        ui.c.short(does.name(), at(area.min.x + 50.0, y - 2.0 - up), t::NAME, room, Align::Left, theme.text);
+        ui.c.text(name, at(area.min.x + 50.0, y + 15.0 - up), t::SMALL, Align::Left, theme.soft);
+        if let Some((_, held)) = second {
+            let says = format!("Hold: {}", held.name());
+            ui.c.short(&says, at(area.min.x + 50.0, y + 23.0), t::SMALL, room, Align::Left, theme.accent);
+        }
         ui.c.icon("chevron-right", at(area.max.x - 20.0, y), 15.0, theme.faint.fade(0.5 + touch.over * 0.5));
     });
     touch.clicked

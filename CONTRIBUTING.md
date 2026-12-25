@@ -26,7 +26,7 @@ These press real keys and click, so leave the mouse alone for a minute.
 ## Useful
 
     cargo test -p screen --lib -- --ignored
-                 draws every page, light and dark, into /tmp
+                 draws every page, light and dark, into the temp folder
     cargo test -p brain measure -- --nocapture
                  how often a flick finds the right thing, for made-up people
     controller --play FILE

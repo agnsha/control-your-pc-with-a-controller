@@ -457,7 +457,8 @@ mod tests {
         for (name, what) in everything() {
             let mut floating = Floating::new().unwrap();
             show(&mut floating, 1.0, Some(&what));
-            std::fs::write(format!("/tmp/f-{name}.png"), floating.canvas().png().unwrap()).unwrap();
+            let file = std::env::temp_dir().join(format!("f-{name}.png"));
+            std::fs::write(file, floating.canvas().png().unwrap()).unwrap();
         }
     }
 }

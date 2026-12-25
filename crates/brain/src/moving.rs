@@ -275,7 +275,9 @@ impl Moving {
                     match two.hold.way() {
                         // Down until the button is let go.
                         Way::Hold(key) => self.click(place, Some(true), key, now, desk, habits, out),
-                        _ => asked = self.tap(two.hold, button, now, desk, habits, wishes, out).or(asked),
+                        Way::Press(..) | Way::Shortcut(_) | Way::Special => {
+                            asked = self.tap(two.hold, button, now, desk, habits, wishes, out).or(asked);
+                        }
                     }
                     out.push(Action::Feel(Feel::Tick));
                 }
