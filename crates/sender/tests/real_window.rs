@@ -6,6 +6,7 @@ use model::{Action, PcKey, TextEdit, Vec2};
 use sender::{Outlet, Sender, WindowsOutlet};
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::HWND;
+use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{PCWSTR, w};
 
@@ -73,4 +74,29 @@ fn a_click_types_scrolls_and_lands_on_the_right_pixel() {
     sender.carry_out(&[Action::Edit(TextEdit::Type("_".into()))]);
     let_windows_work();
     assert_eq!(text_of(edit), "Hél_lo");
+}
+
+#[test]
+fn every_key_goes_down_and_up_as_the_key_it_is() {
+    // The numbers Windows gives to keys, from its documentation.
+    let numbers = [
+        1, 2, 4, 0x0D, 0x1B, 0x09, 0x10, 0x11, 0x12, 0x5B, 0x26, 0x28, 0x25, 0x27, 0x2C, 0xA6, 0xAF, 0xAE,
+        0xAD, 0xB3, 0xBE, 0x48, 0x57,
+    ];
+    let is_down = |number: i32| {
+        let_windows_work();
+        // SAFETY: a plain question.
+        unsafe { GetAsyncKeyState(number) < 0 }
+    };
+    let mut sender = Sender::new(WindowsOutlet::default());
+    sender.carry_out(&[Action::MoveTo(Vec2::new(5.5, 5.5))]);
+    for (key, number) in PcKey::ALL.into_iter().zip(numbers) {
+        sender.carry_out(&[Action::Down(key)]);
+        assert!(is_down(number), "{key:?}");
+        sender.carry_out(&[Action::Up(key)]);
+        assert!(!is_down(number), "{key:?} stayed down");
+    }
+    sender.carry_out(&[Action::Down(PcKey::Alt), Action::Down(PcKey::Shift), Action::Down(PcKey::MouseLeft)]);
+    drop(sender);
+    assert!(![0x12, 0x10, 1].into_iter().any(is_down), "the end lets go of everything");
 }
