@@ -123,6 +123,7 @@ impl WindowsLook {
             details.AddProperty(UIA_ControlTypePropertyId)?;
             details.AddProperty(UIA_IsEnabledPropertyId)?;
             details.AddProperty(UIA_AutomationIdPropertyId)?;
+            details.AddProperty(UIA_IsValuePatternAvailablePropertyId)?;
             for (ability, _) in ABILITIES {
                 details.AddProperty(ability)?;
             }
@@ -162,7 +163,11 @@ impl WindowsLook {
                 let has = |what| {
                     thing.GetCachedPropertyValue(what).and_then(|v| bool::try_from(&v)).unwrap_or(false)
                 };
-                let can = ABILITIES.iter().filter(|(what, _)| has(*what));
+                // Windows says "read only" of everything that has no value at all.
+                let says = |what| {
+                    what != UIA_ValueIsReadOnlyPropertyId || has(UIA_IsValuePatternAvailablePropertyId)
+                };
+                let can = ABILITIES.iter().filter(|(what, _)| has(*what) && says(*what));
                 let can = can.fold(Can::default(), |all, (_, can)| all.and(*can));
                 // Only a number made from it is kept.
                 let name = thing.CachedAutomationId().map_or(0, |name| Target::mix(&name));

@@ -14,6 +14,7 @@ use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, SAFE
 use windows::Win32::System::Ole::{SafeArrayCreateVector, SafeArrayPutElement};
 use windows::Win32::System::Variant::{VARIANT, VT_I4};
 use windows::Win32::UI::Accessibility::*;
+use windows::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{IUnknown, Result, implement, w};
 
@@ -30,6 +31,9 @@ impl Drop for Other {
 
 #[test]
 fn only_things_that_can_be_used_are_found_and_where_they_are() {
+    // As the app does. Otherwise an enlarged screen has two sets of places.
+    // SAFETY: a plain call before any window is made.
+    unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) }.unwrap();
     if std::env::var_os(SHOW).is_some() {
         show_a_window();
         return;
@@ -188,7 +192,8 @@ fn show_a_window() {
             WNDCLASSW { lpfnWndProc: Some(answer), lpszClassName: w!("Things"), ..WNDCLASSW::default() };
         assert_ne!(RegisterClassW(&raw const class), 0);
         let style = WS_POPUP | WS_VISIBLE;
-        let place = WINDOW_EX_STYLE(0);
+        // A new program may not put its window in front, so it would be covered.
+        let place = WS_EX_TOPMOST;
         CreateWindowExW(place, w!("Things"), w!("Things"), style, 100, 100, 500, 300, None, None, None, None)
             .unwrap();
         let mut message = MSG::default();
