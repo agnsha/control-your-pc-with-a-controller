@@ -88,7 +88,7 @@ impl Menu {
         often.sort_by_key(|item| std::cmp::Reverse(self.used.of(item)));
         often.truncate(OFTEN);
         if !often.is_empty() {
-            groups.insert(0, ("Counts most", often));
+            groups.insert(0, ("Used most", often));
         }
         (self.groups, self.group, self.at, self.open) = (groups, 0, 0, true);
     }
@@ -180,7 +180,7 @@ mod tests {
         used.count(&MenuItem::Action(Does::Paste));
         let used = Counts::from_text(&used.to_text());
         let mut menu = menu(used);
-        assert_eq!(menu.view().unwrap().groups[1], "Counts most");
+        assert_eq!(menu.view().unwrap().groups[1], "Used most");
         assert_eq!(names(&menu), ["Word", "Paste"]);
         menu.step(MenuStep::GroupAfter);
         assert_eq!(names(&menu), ["Notes", "Mail"], "windows stay as Windows has them");
