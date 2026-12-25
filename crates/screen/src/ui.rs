@@ -6,7 +6,7 @@
 
 use crate::canvas::{Align, Canvas, Moved};
 use crate::motion::{Motion, id};
-use crate::theme::{self as t, Ink, Theme};
+use crate::theme::{self as t, Theme};
 use model::{Area, TargetKind, Vec2};
 use std::collections::VecDeque;
 
@@ -355,20 +355,6 @@ impl Ui {
             }
         }
         picked
-    }
-
-    /// The name of a button on the controller, as printed on it.
-    pub(crate) fn key(&mut self, says: &str, left: f32, middle: f32, lit: f32) -> f32 {
-        let theme = self.t;
-        let wide = (self.c.width(says, t::LABEL) + 16.0).max(26.0);
-        let area = Area::new(left, middle - 12.0, left + wide, middle + 12.0);
-        self.c.fill(area, 7.0, theme.raised.mix(theme.accent, lit));
-        self.c.text(says, Vec2::new(left + wide / 2.0, middle + 4.5), t::LABEL, Align::Center, theme.text.mix(theme.on_accent, lit));
-        wide
-    }
-
-    pub(crate) fn ink_for(&self, on: bool) -> Ink {
-        if on { self.t.text } else { self.t.soft }
     }
 }
 

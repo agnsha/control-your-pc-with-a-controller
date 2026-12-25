@@ -32,8 +32,6 @@ pub(crate) enum What {
     /// Letters and drawn shapes.
     /// `below` is the colour at the lower end.
     Mask { mask: Arc<Mask>, x: i32, y: i32, below: Ink },
-    /// Everything below, blurred, as if seen through frosted glass.
-    Frost { area: Area, corner: Corner },
 }
 
 /// Round corners. Flat boxes get corners that begin softly instead of a plain
@@ -186,7 +184,7 @@ impl Rows<'_> {
         self.pixels.get_mut(start + left as usize..start + right.max(left) as usize).unwrap_or_default()
     }
 
-    fn draw(&mut self, shape: &Shape, frost: Option<&Frosted>) {
+    fn draw(&mut self, shape: &Shape) {
         let part = Part::around(&shape.clip).within(self.part);
         let ink = shape.ink;
         match &shape.what {
@@ -207,19 +205,6 @@ impl Rows<'_> {
             What::Glow { area } => self.glow(part, area, ink),
             What::Mask { mask, x, y, below } => {
                 self.mask(part, mask, x + mask.left, y + mask.top, (ink, *below));
-            }
-            What::Frost { area, corner } => {
-                let Some(frost) = frost else { return };
-                let inside = part.within(Part::around(area));
-                for y in inside.top..inside.bottom {
-                    for (x, to) in (inside.left..).zip(self.row(y, inside.left, inside.right)) {
-                        let share = cover(x, y, area, *corner);
-                        if share > 0.0 {
-                            let seen = frost.at(x, y);
-                            *to = over(*to, thinner(seen, (share * 255.0 + 0.5) as u32));
-                        }
-                    }
-                }
             }
         }
     }
@@ -358,80 +343,6 @@ impl Rows<'_> {
     }
 }
 
-/// How much smaller the blurred picture is.
-const SMALLER: usize = 4;
-
-/// A blurred picture of everything below a sheet of frosted glass.
-#[derive(Debug)]
-struct Frosted {
-    of: u64,
-    width: usize,
-    height: usize,
-    pixels: Vec<u32>,
-}
-
-impl Frosted {
-    fn new(of: u64, whole: &[u32], width: usize) -> Self {
-        let height = whole.len() / width.max(1);
-        let (small, low) = (width.div_ceil(SMALLER).max(1), height.div_ceil(SMALLER).max(1));
-        let mut parts = vec![[0_f32; 4]; small * low];
-        for (row, to) in parts.chunks_exact_mut(small).enumerate() {
-            for (column, to) in to.iter_mut().enumerate() {
-                let mut count = 0.0;
-                for y in (row * SMALLER..(row + 1) * SMALLER).step_by(2).filter(|y| *y < height) {
-                    for x in (column * SMALLER..(column + 1) * SMALLER).step_by(2).filter(|x| *x < width) {
-                        let from = whole.get(y * width + x).copied().unwrap_or(0).to_be_bytes();
-                        to.iter_mut().zip(from).for_each(|(to, from)| *to += f32::from(from));
-                        count += 1.0;
-                    }
-                }
-                to.iter_mut().for_each(|v| *v /= f32::max(count, 1.0));
-            }
-        }
-        // Three plain means one after the other are nearly a bell curve.
-        for _ in 0..3 {
-            parts = mean_along(&parts, small, low);
-            parts = mean_along(&parts, low, small);
-        }
-        let pixels = parts.iter().map(|p| u32::from_be_bytes(p.map(|v| (v + 0.5) as u8))).collect();
-        Self { of, width: small, height: low, pixels }
-    }
-
-    fn at(&self, x: i32, y: i32) -> u32 {
-        let place = |v: i32, most: usize| {
-            let v = ((v as f32 + 0.5) / SMALLER as f32 - 0.5).max(0.0);
-            let low = (v as usize).min(most.saturating_sub(1));
-            (low, (low + 1).min(most.saturating_sub(1)), ((v - low as f32).clamp(0.0, 1.0) * 255.0) as u32)
-        };
-        let ((x0, x1, tx), (y0, y1, ty)) = (place(x, self.width), place(y, self.height));
-        let get = |x: usize, y: usize| self.pixels.get(y * self.width + x).copied().unwrap_or(0);
-        let mix = |a: u32, b: u32, t: u32| thinner(a, 255 - t) + thinner(b, t);
-        mix(mix(get(x0, y0), get(x1, y0), tx), mix(get(x0, y1), get(x1, y1), tx), ty)
-    }
-}
-
-/// The mean over a few neighbours in each row, with rows and columns swapped
-/// in the answer.
-fn mean_along(from: &[[f32; 4]], width: usize, height: usize) -> Vec<[f32; 4]> {
-    const REACH: usize = 5;
-    let mut to = vec![[0.0; 4]; from.len()];
-    for (y, row) in from.chunks_exact(width).enumerate() {
-        let at = |x: isize| row.get(x.clamp(0, width as isize - 1) as usize).copied().unwrap_or_default();
-        let mut sum = [0.0; 4];
-        for x in -(REACH as isize)..=REACH as isize {
-            sum.iter_mut().zip(at(x)).for_each(|(s, v)| *s += v);
-        }
-        for x in 0..width {
-            if let Some(to) = to.get_mut(x * height + y) {
-                *to = sum.map(|v| v / (2 * REACH + 1) as f32);
-            }
-            let (new, old) = (at((x + REACH + 1) as isize), at(x as isize - REACH as isize));
-            sum.iter_mut().zip(new).zip(old).for_each(|((s, new), old)| *s += new - old);
-        }
-    }
-    to
-}
-
 /// A picture, and what is on it.
 #[derive(Debug, Default)]
 pub(crate) struct Picture {
@@ -441,7 +352,6 @@ pub(crate) struct Picture {
     back: u32,
     /// Every shape that is on it, by its number, with how often and where.
     on_it: HashMap<u64, (u32, Part)>,
-    frosted: Option<Frosted>,
 }
 
 /// More pixels than this are shared between threads.
@@ -457,7 +367,6 @@ impl Picture {
         let back = premultiplied(back, 1.0);
         let anew = (self.width, self.height, self.back) != (width, height, back) || self.pixels.is_empty();
         let numbers: Vec<u64> = shapes.iter().map(number).collect();
-        let frost = shapes.iter().position(|s| matches!(s.what, What::Frost { .. }));
         let mut now: HashMap<u64, (u32, Part)> = HashMap::with_capacity(shapes.len());
         for (shape, number) in shapes.iter().zip(&numbers) {
             now.entry(*number).or_insert_with(|| (0, bounds(shape).within(whole))).0 += 1;
@@ -475,20 +384,9 @@ impl Picture {
                 }
             }
         }
-        if let Some(at) = frost {
-            let of = numbers.iter().take(at).fold(1, |all, n| mixed(all, *n));
-            if self.frosted.as_ref().is_none_or(|f| f.of != of) {
-                let mut below = vec![back; self.pixels.len()];
-                draw_part(&mut below, width, whole, back, shapes.get(..at).unwrap_or_default(), None);
-                self.frosted = Some(Frosted::new(of, &below, width as usize));
-                for shape in shapes.iter().filter(|s| matches!(s.what, What::Frost { .. })) {
-                    add(&mut changed, bounds(shape).within(whole));
-                }
-            }
-        }
         changed.retain(|part| !part.is_empty());
         for part in &changed {
-            draw_part(&mut self.pixels, width, *part, back, shapes, self.frosted.as_ref());
+            draw_part(&mut self.pixels, width, *part, back, shapes);
         }
         self.on_it = now;
         changed
@@ -514,7 +412,7 @@ fn add(all: &mut Vec<Part>, mut part: Part) {
     }
 }
 
-fn draw_part(pixels: &mut [u32], width: u32, part: Part, back: u32, shapes: &[Shape], frost: Option<&Frosted>) {
+fn draw_part(pixels: &mut [u32], width: u32, part: Part, back: u32, shapes: &[Shape]) {
     let row = width as usize;
     let start = part.top as usize * row;
     let end = part.bottom as usize * row;
@@ -528,7 +426,7 @@ fn draw_part(pixels: &mut [u32], width: u32, part: Part, back: u32, shapes: &[Sh
         for y in part.top..part.bottom {
             some.row(y, part.left, part.right).fill(back);
         }
-        near.iter().for_each(|shape| some.draw(shape, frost));
+        near.iter().for_each(|shape| some.draw(shape));
     };
     let threads = if part.pixels() > ENOUGH_TO_SHARE {
         std::thread::available_parallelism().map_or(1, usize::from).clamp(1, 4)
@@ -557,7 +455,7 @@ fn draw_part(pixels: &mut [u32], width: u32, part: Part, back: u32, shapes: &[Sh
 /// Everything that a shape can touch.
 fn bounds(shape: &Shape) -> Part {
     let part = match &shape.what {
-        What::Box { area, .. } | What::Edge { area, .. } | What::Glow { area } | What::Frost { area, .. } => {
+        What::Box { area, .. } | What::Edge { area, .. } | What::Glow { area } => {
             Part::around(area)
         }
         What::Shadow { area, soft, .. } => {
@@ -594,6 +492,5 @@ fn number(shape: &Shape) -> u64 {
         What::Mask { mask, x, y, below } => {
             mixed(mixed(mixed(all, 5 + ink(*below) * 8), mask.id), u64::from(*x as u32) << 32 | u64::from(*y as u32))
         }
-        What::Frost { area, corner: c } => corner(place(mixed(all, 6), area), c),
     }
 }

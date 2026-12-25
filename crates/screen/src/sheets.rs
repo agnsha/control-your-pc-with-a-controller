@@ -1,0 +1,180 @@
+//! What opens in front of a page.
+
+use crate::canvas::Align;
+use crate::facts::{Facts, ReadyMade, Want};
+use crate::motion::id;
+use crate::theme as t;
+use crate::ui::{Kind, Ui};
+use crate::window::{Sheet, Window, does_icon};
+use brain::Does;
+use model::{Area, Vec2};
+
+const fn at(x: f32, y: f32) -> Vec2 {
+    Vec2::new(x, y)
+}
+
+pub(crate) const fn size(sheet: Sheet) -> Vec2 {
+    match sheet {
+        Sheet::Button(_) => at(640.0, 600.0),
+        Sheet::Wheel(_) => at(720.0, 600.0),
+        Sheet::ReadyMade => at(600.0, 418.0),
+        Sheet::Forget => at(420.0, 214.0),
+    }
+}
+
+/// Draws it, and answers whether it is done.
+pub(crate) fn draw(w: &mut Window, sheet: Sheet, area: Area, facts: &Facts) -> bool {
+    match sheet {
+        Sheet::Button(button) => {
+            let now = facts.layout.iter().find(|(b, _)| *b == button).map(|(_, does)| *does);
+            let whose = facts.program.and_then(|i| facts.programs.get(i));
+            let under = whose.map_or_else(|| "In every program".to_owned(), |name| format!("Only in {name}"));
+            let closed = head(&mut w.ui, area, facts.names.of(button), &under);
+            let picked = list(&mut w.ui, Area { min: area.min + at(20.0, 84.0), max: area.max }, now, 3);
+            w.wants.extend(picked.map(|does| Want::Button(button, does)));
+            closed || picked.is_some()
+        }
+        Sheet::Wheel(slice) => wheel(w, slice, area, facts),
+        Sheet::ReadyMade => ready_made(w, area, facts),
+        Sheet::Forget => forget(w, area),
+    }
+}
+
+fn head(ui: &mut Ui, area: Area, title: &str, under: &str) -> bool {
+    let theme = ui.t;
+    ui.c.text(title, area.min + at(28.0, 42.0), t::HEAD, Align::Left, theme.text);
+    ui.c.text(under, area.min + at(28.0, 63.0), t::SMALL, Align::Left, theme.soft);
+    let close = Area::new(area.max.x - 52.0, area.min.y + 22.0, area.max.x - 20.0, area.min.y + 54.0);
+    ui.button(id("sheet close", 0), close, Some("x"), "", Kind::Quiet)
+}
+
+/// Everything that a button can do.
+fn list(ui: &mut Ui, area: Area, now: Option<Does>, columns: usize) -> Option<Does> {
+    let theme = ui.t;
+    let wide = (area.size().x - 20.0) / columns as f32;
+    let mut picked = None;
+    for (i, does) in Does::ALL.into_iter().enumerate() {
+        let min = area.min + at((i % columns) as f32 * wide, (i / columns) as f32 * 41.0);
+        let place = Area { min, max: min + at(wide - 6.0, 37.0) };
+        let touch = ui.touch(id("does", i), place);
+        let on = now == Some(does);
+        ui.giving(touch, place, |ui| {
+            ui.c.fill(place, 10.0, if on { theme.tint } else { theme.text.fade(touch.over * 0.07) });
+            let ink = if on { theme.accent } else { theme.soft };
+            ui.c.icon(does_icon(does), min + at(20.0, 18.5), 16.0, ink);
+            let ink = if on { theme.accent } else { theme.text };
+            ui.c.short(does.name(), min + at(40.0, 23.5), t::Type { size: 14.0, ..t::NAME }, wide - 50.0, Align::Left, ink);
+        });
+        if touch.clicked {
+            picked = Some(does);
+        }
+    }
+    picked
+}
+
+/// The place of a slice of the wheel around its middle, counted clockwise from
+/// the top.
+pub(crate) fn slice_place(slice: usize, far: f32) -> Vec2 {
+    let turn = slice as f32 / 8.0 * std::f32::consts::TAU;
+    at(turn.sin() * far, -turn.cos() * far)
+}
+
+fn wheel(w: &mut Window, slice: Option<usize>, area: Area, facts: &Facts) -> bool {
+    let theme = w.ui.t;
+    let Some(slice) = slice else {
+        let mut open = None;
+        let ui = &mut w.ui;
+        let l1 = facts.names.of(model::Button::L1);
+        let closed = head(ui, area, "Quick wheel", &format!("Hold {l1} and point with the right stick. Click a slice to change it."));
+        let middle = at(area.middle().x, area.min.y + 312.0);
+        ui.c.ring(middle, 66.0, 1.5, theme.line);
+        ui.c.icon("joystick", middle, 26.0, theme.faint);
+        for (i, does) in facts.wheel.into_iter().enumerate() {
+            let by = slice_place(i, 172.0);
+            // Wider than high, because words are.
+            let place = middle + at(by.x * 1.24, by.y);
+            let box_ = Area { min: place - at(64.0, 39.0), max: place + at(64.0, 39.0) };
+            let touch = ui.touch(id("slice", i), box_);
+            ui.giving(touch, box_, |ui| {
+                ui.c.fill(box_, 16.0, theme.raised.mix(theme.raised_over, touch.over));
+                ui.c.icon(does_icon(does), place - at(0.0, 10.0), 22.0, theme.accent);
+                ui.c.short(does.name(), place + at(0.0, 22.0), t::SMALL, 120.0, Align::Center, theme.text);
+            });
+            if touch.clicked {
+                open = Some(i);
+            }
+        }
+        let place = Area::new(area.min.x + 24.0, area.max.y - 54.0, area.min.x + 184.0, area.max.y - 20.0);
+        if ui.button(id("usual wheel", 0), place, Some("rotate-ccw"), "Usual slices", Kind::Quiet) {
+            w.wants.push(Want::UsualWheel);
+        }
+        if open.is_some() {
+            w.sheet = Some((Sheet::Wheel(open), false));
+            w.ui.m.keep_going();
+        }
+        return closed;
+    };
+    let sides = ["Up", "Up and right", "Right", "Down and right", "Down", "Down and left", "Left", "Up and left"];
+    let closed = head(&mut w.ui, area, sides.get(slice).copied().unwrap_or("Slice"), "On the quick wheel");
+    let now = facts.wheel.get(slice).copied();
+    let picked = list(&mut w.ui, Area { min: area.min + at(20.0, 84.0), max: area.max }, now, 3);
+    if let Some(does) = picked {
+        w.wants.push(Want::Wheel(slice, does));
+    }
+    if picked.is_some() {
+        // Back to the wheel, to see it there.
+        w.sheet = Some((Sheet::Wheel(None), false));
+        w.ui.m.keep_going();
+    }
+    closed
+}
+
+fn ready_made(w: &mut Window, area: Area, facts: &Facts) -> bool {
+    let whose = facts.program.and_then(|i| facts.programs.get(i));
+    let under = whose.map_or_else(|| "For every program".to_owned(), |name| format!("Only for {name}"));
+    let closed = head(&mut w.ui, area, "Ready-made buttons", &under);
+    let kinds = [
+        (ReadyMade::Browser, "globe", "Browser", "Back, next tab, close tab and refresh"),
+        (ReadyMade::Reading, "book-open", "Reading", "Page down, page up and full screen"),
+        (ReadyMade::Slides, "presentation", "Slides", "Next, previous, a laser dot and the end"),
+        (ReadyMade::Video, "clapperboard", "Video", "Play, full screen and the next one"),
+        (ReadyMade::Usual, "rotate-ccw", "As usual", "Every button does what it did at first"),
+    ];
+    let mut picked = None;
+    for (i, (kind, icon, name, says)) in kinds.into_iter().enumerate() {
+        let ui = &mut w.ui;
+        let theme = ui.t;
+        let top = area.min.y + 84.0 + i as f32 * 63.0;
+        let place = Area::new(area.min.x + 20.0, top, area.max.x - 20.0, top + 57.0);
+        let touch = ui.touch(id("kind", i), place);
+        ui.giving(touch, place, |ui| {
+            ui.c.fill(place, 14.0, theme.raised.fade(0.7).mix(theme.raised_over, touch.over));
+            let y = place.middle().y;
+            ui.c.icon(icon, at(place.min.x + 30.0, y), 20.0, theme.accent);
+            ui.c.text(name, at(place.min.x + 58.0, y - 2.0), t::NAME, Align::Left, theme.text);
+            ui.c.text(says, at(place.min.x + 58.0, y + 16.0), t::SMALL, Align::Left, theme.soft);
+        });
+        if touch.clicked {
+            picked = Some(kind);
+        }
+    }
+    w.wants.extend(picked.map(Want::ReadyMade));
+    closed || picked.is_some()
+}
+
+fn forget(w: &mut Window, area: Area) -> bool {
+    let ui = &mut w.ui;
+    let theme = ui.t;
+    ui.c.text("Forget what it learned?", area.min + at(28.0, 46.0), t::HEAD, Align::Left, theme.text);
+    let says = "The app starts over and learns your aim again. This can't be undone.";
+    ui.c.paragraph(says, area.min + at(28.0, 76.0), t::BODY, area.size().x - 56.0, Align::Left, theme.soft);
+    let y = area.max.y - 58.0;
+    let keep = Area::new(area.max.x - 262.0, y, area.max.x - 142.0, y + 36.0);
+    let forget = Area::new(area.max.x - 134.0, y, area.max.x - 24.0, y + 36.0);
+    let kept = ui.button(id("forget", 0), keep, None, "Keep it", Kind::Plain);
+    let gone = ui.button(id("forget", 1), forget, None, "Forget", Kind::Danger);
+    if gone {
+        w.wants.push(Want::Forget);
+    }
+    kept || gone
+}

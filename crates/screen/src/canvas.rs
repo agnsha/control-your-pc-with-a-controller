@@ -169,6 +169,11 @@ impl Canvas {
         };
     }
 
+    /// Pixels for one unit.
+    pub(crate) const fn placed_scale(&self) -> f32 {
+        self.placed.scale
+    }
+
     /// Turns a place in pixels into units.
     pub(crate) fn to_units(&self, at: Vec2) -> Vec2 {
         (at - self.placed.offset) * (1.0 / self.placed.scale)
@@ -260,6 +265,27 @@ impl Canvas {
         self.put(What::Edge { area, corner, thick: thick * self.placed.scale }, ink);
     }
 
+    /// Part of a ring, clockwise from the top, with round ends.
+    pub(crate) fn arc(&mut self, middle: Vec2, radius: f32, thick: f32, share: f32, ink: Ink) {
+        let share = share.clamp(0.0, 1.0);
+        if share < 0.004 {
+            return;
+        }
+        // Steps too small to be seen, so that a still one is drawn once.
+        let steps = (share * 720.0).round().max(1.0);
+        let whose = mixed(name_number("arc"), mixed(u64::from(radius.to_bits()), steps as u64));
+        let line = || {
+            let mut path = PathBuilder::new();
+            for i in 0..=steps as u32 {
+                let turn = i as f32 / 720.0 * std::f32::consts::TAU;
+                let at = Vec2::new(turn.sin(), -turn.cos()) * (radius - thick / 2.0);
+                if i == 0 { path.move_to(at.x, at.y) } else { path.line_to(at.x, at.y) }
+            }
+            path.finish()
+        };
+        self.stroke(whose, line, middle, 1.0, thick, ink);
+    }
+
     /// A soft shadow below a box, `soft` units wide and `down` units lower.
     pub(crate) fn shadow(&mut self, area: Area, radius: f32, soft: f32, down: f32, ink: Ink) {
         let by = Vec2::new(0.0, down);
@@ -272,13 +298,6 @@ impl Canvas {
     pub(crate) fn glow(&mut self, middle: Vec2, size: Vec2, ink: Ink) {
         let area = self.to_pixels_area(Area { min: middle - size * 0.5, max: middle + size * 0.5 });
         self.put(What::Glow { area }, ink);
-    }
-
-    /// What is below, blurred.
-    pub(crate) fn frost(&mut self, area: Area, radius: f32) {
-        let area = self.place(area);
-        let corner = Corner::new(radius * self.placed.scale, area);
-        self.put(What::Frost { area, corner }, Ink { r: 0, g: 0, b: 0, a: 255 });
     }
 
     /// Writes one line; `at` is on the line that letters stand on. Returns its

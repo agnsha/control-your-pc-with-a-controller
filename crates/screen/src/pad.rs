@@ -16,6 +16,8 @@ pub(crate) enum Spot {
     RightStick,
     RightTrigger,
     Key(Button),
+    /// Share and Options.
+    Both,
 }
 
 const LEFT_STICK: Vec2 = Vec2::new(-57.0, 34.0);
@@ -89,13 +91,15 @@ fn parts(ui: &mut Ui, pad: &Shown, points_at: Option<Spot>) {
     let [top, below] = theme.pad;
     let lit = |ui: &mut Ui, button: Button| ui.m.fade(id("pad key", button as usize), pad.buttons.has(button));
     // Light under it, and its shadow.
-    ui.c.shadow(area(Vec2::new(0.0, 70.0), 330.0, 70.0), 35.0, 34.0, 26.0, theme.shadow.fade(0.7));
+    ui.c.shadow(area(Vec2::new(0.0, 70.0), 330.0, 70.0), 35.0, 34.0, 26.0, theme.shadow.fade(0.4));
 
     for (side, trigger, shoulder) in [(-1.0, pad.triggers[0], Button::L1), (1.0, pad.triggers[1], Button::R1)] {
         let trigger = trigger.clamp(0.0, 1.0);
         // The trigger goes in as it is pulled.
         let place = area(Vec2::new(side * 122.0, -102.0 + trigger * 7.0), 58.0, 32.0);
-        ui.c.fade_down(place, 13.0, below.mix(theme.pad_key, 0.15), below.mix(theme.pad_key, 0.5));
+        let (light, deep) = if theme.dark { (top, below) } else { (below.mix(theme.pad_key, 0.15), below.mix(theme.pad_key, 0.5)) };
+        ui.c.fade_down(place, 13.0, light, deep);
+        ui.c.edge(place, 13.0, 1.0, theme.line);
         ui.c.fill(place, 13.0, theme.accent.fade(trigger));
         let down = lit(ui, shoulder);
         let place = area(Vec2::new(side * 122.0, -82.0 + down * 2.0), 74.0, 24.0);
@@ -173,6 +177,10 @@ fn point(ui: &mut Ui, spot: Spot) {
         Spot::RightStick => (101, (RIGHT_STICK, 30.0)),
         Spot::RightTrigger => (102, (Vec2::new(122.0, -102.0), 24.0)),
         Spot::Key(button) => (button as usize, key_place(button)),
+        Spot::Both => {
+            point(ui, Spot::Key(Button::Share));
+            return point(ui, Spot::Key(Button::Options));
+        }
     };
     let ink = ui.t.accent;
     ui.c.ring(place, size + 5.0, 2.0, ink);

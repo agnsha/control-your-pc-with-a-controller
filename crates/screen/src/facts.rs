@@ -159,6 +159,8 @@ pub struct Facts {
     pub speak: Option<Button>,
     /// Windows types what the person says at the moment.
     pub speaking: bool,
+    /// Something was typed into the box of the guide.
+    pub heard: bool,
     /// Light or dark, as chosen.
     pub look: Look,
     /// Windows is set to dark.

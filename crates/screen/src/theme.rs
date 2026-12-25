@@ -171,4 +171,3 @@ pub(crate) const STRONG: Type = face(15.0, Weight::Bold, -0.006);
 pub(crate) const BODY: Type = face(15.0, Weight::Regular, -0.006);
 pub(crate) const SMALL: Type = face(13.0, Weight::Regular, 0.0);
 pub(crate) const LABEL: Type = face(13.0, Weight::Medium, 0.0);
-pub(crate) const TINY: Type = face(11.5, Weight::Medium, 0.01);
