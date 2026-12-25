@@ -191,7 +191,7 @@ impl Does {
             Self::Copy => "Copy",
             Self::Paste => "Paste",
             Self::Undo => "Undo",
-            Self::Middle => "Next move, or the middle",
+            Self::Middle => "Next move",
             Self::StartMenu => "Start menu",
             Self::Windows => "Open windows",
             Self::Taskbar => "Taskbar",
@@ -350,17 +350,6 @@ impl Does {
 /// The same actions in groups, for picking from. Each is in one of them.
 pub const GROUPS: [(&str, &[Does]); 8] = [
     (
-        "Helpers",
-        &[
-            Does::QuickMenu,
-            Does::SlowPointer,
-            Does::DragLock,
-            Does::MagnifyIn,
-            Does::MagnifyOut,
-            Does::MagnifyOff,
-        ],
-    ),
-    (
         "Basics",
         &[
             Does::Click,
@@ -377,6 +366,17 @@ pub const GROUPS: [(&str, &[Does]); 8] = [
             Does::NextScreen,
             Does::Keyboard,
             Does::Nothing,
+        ],
+    ),
+    (
+        "Helpers",
+        &[
+            Does::QuickMenu,
+            Does::SlowPointer,
+            Does::DragLock,
+            Does::MagnifyIn,
+            Does::MagnifyOut,
+            Does::MagnifyOff,
         ],
     ),
     (

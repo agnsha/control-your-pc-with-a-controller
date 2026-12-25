@@ -339,7 +339,7 @@ impl Window {
         let whole = Area::new(-400.0, -400.0, WINDOW.0 + 400.0, WINDOW.1 + 400.0);
         let away = self.ui.touch(id("sheet", 1), whole).clicked;
         self.ui.c.fill(whole, 0.0, theme.dim.fade(there));
-        let size = sheets::size(sheet);
+        let size = sheets::size(sheet, facts.speak_here);
         let middle = at(SIDE / 2.0 + WINDOW.0 / 2.0, WINDOW.1 / 2.0);
         let area = Area { min: middle - size * 0.5, max: middle + size * 0.5 };
         let zoom = if self.ui.m.calm { 1.0 } else { 0.96 + 0.04 * there };

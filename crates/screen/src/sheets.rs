@@ -14,14 +14,15 @@ const fn at(x: f32, y: f32) -> Vec2 {
     Vec2::new(x, y)
 }
 
-pub(crate) const fn size(sheet: Sheet) -> Vec2 {
+pub(crate) const fn size(sheet: Sheet, speak_here: bool) -> Vec2 {
     match sheet {
         Sheet::Button(_) => at(640.0, 342.0),
         Sheet::Wheel(_) => at(720.0, 600.0),
         Sheet::ReadyMade => at(600.0, 474.0),
         Sheet::Shortcuts => at(600.0, 484.0),
         Sheet::Paste | Sheet::Forget => at(420.0, 214.0),
-        Sheet::Speak => at(480.0, 440.0),
+        Sheet::Speak if speak_here => at(480.0, 440.0),
+        Sheet::Speak => at(480.0, 312.0),
     }
 }
 
