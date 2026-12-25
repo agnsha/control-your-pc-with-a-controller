@@ -35,13 +35,16 @@ SWITCH IT OFF AT ANY MOMENT
 THE FIRST FIVE MINUTES
 
   Right stick     Push it a little and the pointer goes slowly. Flick it
-                  towards a button, let go, and the pointer jumps there.
+                  towards a button, let go, and the pointer jumps there:
+                  lightly for something near, all the way for far.
+                  Press it to go to what you will probably click next.
   Cross or R2     Click
   Square          Right click
   Left stick      Scroll
   Hold L2, tilt   Aim exactly
   Triangle        Speak, and it is typed. Click into a text box first.
                   Triangle again stops.
+  PS or Home      A menu to switch windows, open programs and do the rest.
 
 Everything else is off. Look at the page "Extras" when you want more.
 
