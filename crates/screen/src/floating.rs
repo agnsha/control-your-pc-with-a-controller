@@ -65,7 +65,7 @@ pub enum Float {
 }
 
 /// Space around a picture for its shadow and its way in.
-const AROUND: f32 = 26.0;
+pub const AROUND: f32 = 26.0;
 /// The keyboard is laid out this wide.
 const KEYBOARD: f32 = 900.0;
 const EDGE: f32 = 18.0;
@@ -153,7 +153,8 @@ impl Floating {
 
     /// Something that comes in from below, or fades only.
     fn coming(&mut self, middle: Vec2, there: f32, by: f32) {
-        let (zoom, by) = if self.motion.calm { (1.0, 0.0) } else { (0.96 + 0.04 * there, by * (1.0 - there)) };
+        let (zoom, by) =
+            if self.motion.calm { (1.0, 0.0) } else { (0.96 + 0.04 * there, by * (1.0 - there)) };
         self.canvas.go(Moved { zoom, about: middle, by: at(0.0, by), fade: there });
     }
 
@@ -224,7 +225,14 @@ impl Floating {
         self.end();
     }
 
-    fn wheel(&mut self, slices: &[Does; 8], names: ButtonNames, chosen: Option<usize>, zoom: f32, there: f32) {
+    fn wheel(
+        &mut self,
+        slices: &[Does; 8],
+        names: ButtonNames,
+        chosen: Option<usize>,
+        zoom: f32,
+        there: f32,
+    ) {
         const FAR: f32 = 138.0;
         let whole = at(440.0 + 2.0 * AROUND, 474.0 + 2.0 * AROUND);
         self.begin(whole, zoom);
@@ -383,7 +391,10 @@ mod tests {
             assert!(all.iter().any(|p| p >> 24 > 90), "{name} can be seen");
             assert_eq!(all[0], 0, "{name}: the corner lets everything through");
             // Windows shows wrong colours if one is stronger than its share.
-            assert!(all.iter().all(|p| p.to_be_bytes()[1..].iter().all(|c| *c <= p.to_be_bytes()[0])), "{name}");
+            assert!(
+                all.iter().all(|p| p.to_be_bytes()[1..].iter().all(|c| *c <= p.to_be_bytes()[0])),
+                "{name}"
+            );
             if name != "found" {
                 let frames = show(&mut floating, 2.0, None);
                 assert!((1..18).contains(&frames), "{name} took {frames} pictures to go");
@@ -394,7 +405,8 @@ mod tests {
     #[test]
     fn the_ring_goes_by_itself() {
         let mut floating = Floating::new().unwrap();
-        let shown = (0..120).filter(|i| floating.draw(f64::from(*i) / 60.0, false, 1.0, Some(&Float::Found))).count();
+        let shown =
+            (0..120).filter(|i| floating.draw(f64::from(*i) / 60.0, false, 1.0, Some(&Float::Found))).count();
         assert!((40..70).contains(&shown), "{shown}");
         floating.again();
         assert!(floating.draw(3.0, false, 1.0, Some(&Float::Found)), "and comes again");
@@ -423,7 +435,8 @@ mod tests {
             floating.canvas().size()
         };
         let (narrow, low) = size("Short");
-        let (wide, high) = size("This window runs as administrator, and Windows blocks the controller there.");
+        let (wide, high) =
+            size("This window runs as administrator, and Windows blocks the controller there.");
         assert!(wide > narrow && wide < 1000 && high > low, "{wide} by {high}");
     }
 

@@ -235,6 +235,12 @@ pub mod trial {
 
 /// Showing pictures.
 pub mod showing {
+    /// Microseconds that the ring around the pointer is there.
+    pub const FOUND_US: u64 = 1_000_000;
+    /// Microseconds without a hand after which the light goes out.
+    pub const SLEEPS_AFTER_US: u64 = 45_000_000;
+    /// Degrees a second. A controller on a table seems to turn a little.
+    pub const PICKED_UP: f32 = 12.0;
     /// Microseconds from a click until what was learned is written down.
     pub const KEEP_LEARNED_US: u64 = 20_000_000;
     /// Pixels, before enlarging. A real mouse that moves this far while typing

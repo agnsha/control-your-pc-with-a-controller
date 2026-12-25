@@ -9,8 +9,10 @@
 
 mod files;
 mod input;
+mod panel;
 mod session;
 mod settings;
+mod troubles;
 #[cfg(windows)]
 mod windows;
 

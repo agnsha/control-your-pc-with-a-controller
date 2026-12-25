@@ -1,4 +1,4 @@
-use super::{Tray, Used, either_way, tray};
+use super::{Tray, Used, either_way, panel, tray};
 use std::cell::RefCell;
 use std::sync::Arc;
 use std::time::Duration;
@@ -16,10 +16,10 @@ use windows::Win32::UI::WindowsAndMessaging::{
     ASFW_ANY, AllowSetForegroundWindow, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW,
     EVENT_SYSTEM_FOREGROUND, MSG, MWMO_INPUTAVAILABLE, MsgWaitForMultipleObjectsEx, PBT_APMRESUMEAUTOMATIC,
     PBT_APMRESUMESUSPEND, PBT_APMSUSPEND, PM_REMOVE, PeekMessageW, QS_ALLINPUT, RegisterClassW,
-    RegisterWindowMessageW, SPI_SETWORKAREA, UnregisterClassW, WINDOW_EX_STYLE, WINEVENT_OUTOFCONTEXT,
-    WM_CLOSE, WM_CONTEXTMENU, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_ENDSESSION, WM_HOTKEY, WM_LBUTTONUP,
-    WM_POWERBROADCAST, WM_RBUTTONUP, WM_SETTINGCHANGE, WM_WTSSESSION_CHANGE, WNDCLASSW, WS_POPUP,
-    WTS_SESSION_LOCK, WTS_SESSION_UNLOCK,
+    RegisterWindowMessageW, SPI_SETWORKAREA, TranslateMessage, UnregisterClassW, WINDOW_EX_STYLE,
+    WINEVENT_OUTOFCONTEXT, WM_CLOSE, WM_CONTEXTMENU, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_ENDSESSION,
+    WM_HOTKEY, WM_LBUTTONUP, WM_POWERBROADCAST, WM_RBUTTONUP, WM_SETTINGCHANGE, WM_WTSSESSION_CHANGE,
+    WNDCLASSW, WS_POPUP, WTS_SESSION_LOCK, WTS_SESSION_UNLOCK,
 };
 use windows::core::{Error, PCWSTR, Result, w};
 
@@ -84,6 +84,10 @@ thread_local! {
 
 pub(super) fn note(happening: Happening) {
     HEARD.with_borrow_mut(|heard| match (heard.last_mut(), happening) {
+        // Several notches at once are one longer turn.
+        (Some(Happening::Panel(Used::Wheel(all))), Happening::Panel(Used::Wheel(more))) => {
+            *all = all.saturating_add(more);
+        }
         // Only where the mouse is now counts.
         (Some(last @ Happening::Panel(Used::Over(..))), Happening::Panel(Used::Over(..))) => {
             *last = happening;
@@ -251,7 +255,11 @@ impl Desktop {
         // SAFETY: `message` is valid for writing and then holds a message.
         unsafe {
             while PeekMessageW(&raw mut message, None, 0, 0, PM_REMOVE).as_bool() {
-                DispatchMessageW(&raw const message);
+                if !panel::leaves_the_box(&message) {
+                    // Only a real text box cares about the letters of it.
+                    either_way(TranslateMessage(&raw const message));
+                    DispatchMessageW(&raw const message);
+                }
             }
         }
     }

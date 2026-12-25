@@ -273,7 +273,8 @@ impl Moving {
             // An arrow that is still down from a hop is not a key all at once.
             return held.is_some() && self.lock.has_hopped(now.record.time_us);
         }
-        let due = self.hop.step(held.map(|h| h.0), now.record.time_us, tune::HOP_AFTER_US, tune::HOP_EVERY_US);
+        let due =
+            self.hop.step(held.map(|h| h.0), now.record.time_us, tune::HOP_AFTER_US, tune::HOP_EVERY_US);
         if let (Some(_), Some((_, side))) = (due, held) {
             self.lock.hop(side, now.record.time_us, desk);
         }

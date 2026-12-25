@@ -29,6 +29,8 @@ pub trait Outlet {
     fn send(&mut self, strokes: &[Stroke]) -> usize;
     /// Where the pointer is, in pixels of the desktop.
     fn pointer(&self) -> Option<(i32, i32)>;
+    /// Moves the window in front and makes it larger, both in pixels.
+    fn carry_window(&mut self, by: (i32, i32), grow: (i32, i32));
 }
 
 /// Carries out decisions and remembers what is down.
@@ -115,6 +117,10 @@ impl<O: Outlet> Sender<O> {
                 }
                 Action::ReleaseAll => self.let_go(),
                 // The reader does this one.
+                Action::Window { by, grow } => {
+                    let whole = |v: Vec2| (v.x as i32, v.y as i32);
+                    self.outlet.carry_window(whole(*by), whole(*grow));
+                }
                 Action::Feel(_) => {}
             }
         }
@@ -270,6 +276,7 @@ mod tests {
         batches: usize,
         locked: bool,
         pointer: (i32, i32),
+        carried: Vec<((i32, i32), (i32, i32))>,
     }
 
     #[derive(Clone, Default)]
@@ -290,6 +297,9 @@ mod tests {
                 }
             }
             strokes.len()
+        }
+        fn carry_window(&mut self, by: (i32, i32), grow: (i32, i32)) {
+            self.0.borrow_mut().carried.push((by, grow));
         }
         fn pointer(&self) -> Option<(i32, i32)> {
             Some(self.0.borrow().pointer)
@@ -335,6 +345,13 @@ mod tests {
         desk.0.borrow_mut().pointer = (40, 7);
         sender.carry_out(&[Action::MoveBy(Vec2::new(1.0, 0.0))]);
         assert_eq!(desk.0.borrow().pointer, (41, 7));
+    }
+
+    #[test]
+    fn a_window_is_carried_in_whole_pixels() {
+        let (mut sender, desk) = rig();
+        sender.carry_out(&[Action::Window { by: Vec2::new(3.0, -2.0), grow: Vec2::ZERO }]);
+        assert_eq!(desk.0.borrow().carried, [((3, -2), (0, 0))]);
     }
 
     #[test]

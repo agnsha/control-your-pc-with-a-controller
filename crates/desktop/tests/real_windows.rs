@@ -2,12 +2,14 @@
 #![cfg(windows)]
 #![allow(unsafe_code, clippy::unwrap_used)]
 
-use desktop::{Desktop, Happening, Layer, PanelKey, PanelWindow, Used, Waker};
+use desktop::{Desktop, Happening, Layer, PanelKey, PanelWindow, TextBox, Used, Waker};
 use model::{Area, Vec2};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{HWND, LPARAM, POINT, WPARAM};
-use windows::Win32::System::Registry::{HKEY_CURRENT_USER, REG_QWORD, RegDeleteTreeW, RegSetKeyValueW};
+use windows::Win32::System::Registry::{
+    HKEY_CURRENT_USER, REG_DWORD, REG_QWORD, RegDeleteTreeW, RegSetKeyValueW,
+};
 use windows::Win32::System::Threading::GetCurrentProcess;
 use windows::Win32::System::Threading::{GR_GDIOBJECTS, GR_USEROBJECTS, GetGuiResources};
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -17,6 +19,12 @@ use windows::core::{PCWSTR, w};
 static ALONE: Mutex<()> = Mutex::new(());
 
 const ICON: [u32; 256] = [0xFF33_66CC; 256];
+
+/// The same without waiting for more.
+fn all_that_happens_at_once(desktop: &mut Desktop) -> Vec<Happening> {
+    std::iter::from_fn(|| Some(desktop.next(Duration::ZERO)).filter(|next| *next != Happening::Quiet))
+        .collect()
+}
 
 fn all_that_happens(desktop: &mut Desktop) -> Vec<Happening> {
     let until = Instant::now() + Duration::from_millis(60);
@@ -149,7 +157,20 @@ fn the_window_shows_its_picture_and_tells_what_is_done_with_it() {
     assert!(!panel.is_open());
     panel.open(Area::new(0.0, 0.0, 1200.0, 780.0), 400, 300, 1.0);
     assert!(panel.is_open());
-    panel.show(|pixels| pixels.fill(0x0022_4466)).unwrap();
+    let mut was_new = Vec::new();
+    for _ in 0..2 {
+        panel
+            .show(|pixels, new| {
+                was_new.push(new);
+                pixels.fill(0x0022_4466);
+                vec![[0, 0, 400, 300]]
+            })
+            .unwrap();
+    }
+    assert_eq!(was_new, [true, false]);
+    for (dark, back) in [(true, [20, 20, 22]), (false, [240, 240, 244])] {
+        panel.colour(dark, back);
+    }
     all_that_happens(&mut desktop);
     let window = HWND(std::ptr::with_exposed_provenance_mut(panel.id()));
     let mut inside = windows::Win32::Foundation::RECT::default();
@@ -165,6 +186,8 @@ fn the_window_shows_its_picture_and_tells_what_is_done_with_it() {
         (WM_LBUTTONUP, 0, at(31, 41), Used::Up(31, 41)),
         (WM_KEYDOWN, 0x09, 0, Used::Key(PanelKey::Next)),
         (WM_KEYDOWN, 0x0D, 0, Used::Key(PanelKey::Press)),
+        (WM_MOUSEWHEEL, (120 << 16) as usize, at(10, 20), Used::Wheel(120)),
+        (WM_MOUSEWHEEL, 0xFF88_0000, at(10, 20), Used::Wheel(-120)),
         (WM_CLOSE, 0, 0, Used::Closed),
     ] {
         // SAFETY: the window is alive, and these messages carry only numbers.
@@ -175,6 +198,75 @@ fn the_window_shows_its_picture_and_tells_what_is_done_with_it() {
     assert!(!panel.is_open(), "closing hides it");
     panel.open(Area::new(0.0, 0.0, 1200.0, 780.0), 400, 300, 1.0);
     assert!(panel.is_open(), "and it can come back");
+}
+
+#[test]
+fn a_real_text_box_comes_takes_words_and_goes() {
+    let _alone = ALONE.lock();
+    let mut desktop = Desktop::open(&ICON, "Test").unwrap();
+    let mut panel = PanelWindow::new("Box test", &ICON).unwrap();
+    panel.open(Area::new(0.0, 0.0, 1200.0, 780.0), 400, 300, 1.0);
+    let window = HWND(std::ptr::with_exposed_provenance_mut(panel.id()));
+    // SAFETY: a plain question with a constant name.
+    let inside = || unsafe { FindWindowExW(Some(window), None, w!("Edit"), None) }.ok();
+    let about = TextBox {
+        area: Area::new(20.0, 30.0, 220.0, 90.0),
+        text: [255, 255, 255],
+        back: [28, 28, 30],
+        line: 24.0,
+    };
+    for round in 0..50 {
+        panel.text_box(Some(about));
+        let there = inside().unwrap();
+        panel.text_box(Some(TextBox { area: Area::new(22.0, 30.0, 222.0, 90.0), ..about }));
+        assert_eq!(inside(), Some(there), "it moves and keeps its words");
+        all_that_happens_at_once(&mut desktop);
+        // This is how words get in from the keyboard and from speaking.
+        // SAFETY: the box is alive, and the text is a constant.
+        unsafe { SendMessageW(there, 0x00C2, Some(WPARAM(0)), Some(LPARAM(w!("hello").as_ptr() as isize))) };
+        let heard = all_that_happens_at_once(&mut desktop);
+        assert!(heard.contains(&Happening::Panel(Used::Typed)), "{round}: {heard:?}");
+        panel.empty_text_box();
+        assert!(!all_that_happens_at_once(&mut desktop).contains(&Happening::Panel(Used::Typed)));
+        // Escape belongs to the window.
+        // SAFETY: the box is alive, and the message carries only numbers.
+        unsafe { PostMessageW(Some(there), WM_KEYDOWN, WPARAM(0x1B), LPARAM(0)) }.unwrap();
+        let heard = all_that_happens_at_once(&mut desktop);
+        assert!(heard.contains(&Happening::Panel(Used::Key(PanelKey::Escape))), "{heard:?}");
+        panel.text_box(None);
+        assert_eq!(inside(), None);
+    }
+}
+
+#[test]
+fn moving_pictures_keep_a_steady_pace() {
+    let _alone = ALONE.lock();
+    let began = Instant::now();
+    let mut last = Instant::now();
+    for _ in 0..30 {
+        desktop::wait_for_picture(last);
+        last = Instant::now();
+    }
+    let took = began.elapsed().as_millis();
+    assert!((250..1_200).contains(&took), "30 pictures took {took} ms");
+}
+
+#[test]
+fn windows_tells_the_day_and_how_it_should_look() {
+    let seconds = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+    let there = (seconds / 86_400) as u32;
+    assert!((there - 1..=there + 1).contains(&desktop::today()), "{} is not {there}", desktop::today());
+    let (key, name) =
+        (w!("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize"), w!("AppsUseLightTheme"));
+    for light in [0_u32, 1] {
+        // SAFETY: names that end with a zero, and a local of the size given.
+        unsafe {
+            RegSetKeyValueW(HKEY_CURRENT_USER, key, name, REG_DWORD.0, Some((&raw const light).cast()), 4)
+        }
+        .ok()
+        .unwrap();
+        assert_eq!(desktop::taste().dark, light == 0);
+    }
 }
 
 #[test]

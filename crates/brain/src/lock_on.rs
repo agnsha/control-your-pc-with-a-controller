@@ -179,7 +179,8 @@ impl LockOn {
         let across = Vec2::new(-side.y, side.x);
         let cost = |t: &Target| {
             let near = t.area.keep_inside(here.middle());
-            let ahead = (near - here.middle()).dot(side) - here.size().dot(Vec2::new(side.x.abs(), side.y.abs())) / 2.0;
+            let ahead = (near - here.middle()).dot(side)
+                - here.size().dot(Vec2::new(side.x.abs(), side.y.abs())) / 2.0;
             let beside = (near - here.middle()).dot(across).abs();
             let on_that_side = (t.area.middle() - here.middle()).dot(side) > 2.0 && ahead > -4.0;
             on_that_side.then_some(ahead.max(0.0) + beside * tune::HOP_ACROSS)

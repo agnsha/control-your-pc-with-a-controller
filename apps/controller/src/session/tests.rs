@@ -38,6 +38,7 @@ impl Outlet for Pretend {
         }
         strokes.len()
     }
+    fn carry_window(&mut self, _: (i32, i32), _: (i32, i32)) {}
     fn pointer(&self) -> Option<(i32, i32)> {
         Some(self.0.borrow().pointer)
     }
@@ -282,9 +283,15 @@ fn switching_rumble_off_keeps_the_light() {
     assert!(!felt.is_empty() && felt.iter().all(|f| matches!(f, Feel::Light(..))), "{felt:?}");
 }
 
+fn with_wheel() -> Settings {
+    let mut settings = Settings::default();
+    settings.brain.wheel = true;
+    settings
+}
+
 #[test]
 fn the_list_of_quick_actions_waits_for_a_long_hold() {
-    let mut rig = Rig::with_pad();
+    let mut rig = Rig::with_pad_and(with_wheel());
     rig.play(|s| s.down(Button::L1).wait_ms(200));
     assert!(!rig.show().quick);
     rig.play(|s| s.wait_ms(200));
@@ -546,7 +553,7 @@ fn the_frame_can_be_switched_off() {
 
 #[test]
 fn the_light_turns_orange_when_the_battery_is_nearly_empty() {
-    let mut rig = Rig::with_pad();
+    let mut rig = Rig::with_pad_and(with_wheel());
     let pad = rig.session.active.unwrap();
     let mut lights = |percent, charging| {
         rig.wishes.clear();
@@ -561,4 +568,53 @@ fn the_light_turns_orange_when_the_battery_is_nearly_empty() {
     rig.wishes.clear();
     rig.play(|s| s.down(Button::L1));
     assert!(rig.wishes.contains(&Wish::Feel(pad, LOW_LIGHT)), "also when the mode changes");
+}
+
+#[test]
+fn the_light_sleeps_with_the_controller_on_the_table_and_wakes_in_the_hand() {
+    let mut desk = Rig::with_pad_and(Settings { sleep_light: true, ..Settings::default() });
+    let lights = |desk: &mut Rig| {
+        let all = std::mem::take(&mut desk.wishes);
+        let lights = all.into_iter().filter_map(|w| match w {
+            Wish::Feel(_, Feel::Light(r, g, b)) => Some([r, g, b]),
+            Wish::Ask(_) | Wish::Feel(..) | Wish::Log(_) => None,
+        });
+        lights.collect::<Vec<_>>()
+    };
+    desk.play(|s| s.wait_ms(1_000));
+    lights(&mut desk);
+    desk.play(|s| s.wait_ms(43_000));
+    assert_eq!(lights(&mut desk), Vec::<[u8; 3]>::new(), "not yet");
+    desk.play(|s| s.wait_ms(3_000));
+    assert_eq!(lights(&mut desk), [[0, 0, 0]], "it goes out once");
+    desk.play(|s| s.tap(Button::Right).wait_ms(100));
+    assert_eq!(lights(&mut desk).len(), 1, "and comes back once");
+    desk.tell(Told::Settings(Settings::default()));
+    desk.play(|s| s.wait_ms(60_000));
+    assert!(lights(&mut desk).iter().all(|light| *light != [0, 0, 0]), "only for those who want it");
+}
+
+#[test]
+fn the_window_learns_how_well_it_knows_somebody() {
+    let mut desk = Rig::with_pad();
+    assert_eq!(desk.show().learned, None);
+    desk.tell(Told::Day(20_000)).tell(Told::Window(true));
+    assert_eq!(desk.show().learned.unwrap().known, 0.0);
+    desk.finder.board().ask(Area::new(0.0, 0.0, 1920.0, 1080.0));
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    desk.play(|s| s.sticks(Vec2::ZERO, Vec2::new(1.0, 0.0)).sticks(Vec2::ZERO, Vec2::ZERO).wait_ms(200));
+    desk.play(|s| s.tap(Button::Bottom).wait_ms(50));
+    let learned = desk.show().learned.unwrap();
+    assert_eq!(learned.days.len(), 1, "{learned:?}");
+}
+
+#[test]
+fn the_dot_follows_the_pointer_while_it_is_on() {
+    let mut settings = Settings::default();
+    settings.brain.layout = brain::Layout::for_slides();
+    let mut desk = Rig::with_pad_and(settings);
+    assert_eq!((desk.show().laser, desk.show().pointer), (false, None));
+    desk.play(|s| s.tap(Button::R1));
+    let show = desk.show();
+    assert!(show.laser && show.pointer.is_some());
 }

@@ -3,6 +3,7 @@
 mod app;
 mod guarding;
 mod panel;
+mod shelf;
 mod speaking;
 
 use std::io::Write;

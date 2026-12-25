@@ -63,7 +63,14 @@ fn list(ui: &mut Ui, area: Area, now: Option<Does>, columns: usize) -> Option<Do
             let ink = if on { theme.accent } else { theme.soft };
             ui.c.icon(does_icon(does), min + at(20.0, 18.5), 16.0, ink);
             let ink = if on { theme.accent } else { theme.text };
-            ui.c.short(does.name(), min + at(40.0, 23.5), t::Type { size: 14.0, ..t::NAME }, wide - 50.0, Align::Left, ink);
+            ui.c.short(
+                does.name(),
+                min + at(40.0, 23.5),
+                t::Type { size: 14.0, ..t::NAME },
+                wide - 50.0,
+                Align::Left,
+                ink,
+            );
         });
         if touch.clicked {
             picked = Some(does);
@@ -85,7 +92,12 @@ fn wheel(w: &mut Window, slice: Option<usize>, area: Area, facts: &Facts) -> boo
         let mut open = None;
         let ui = &mut w.ui;
         let l1 = facts.names.of(model::Button::L1);
-        let closed = head(ui, area, "Quick wheel", &format!("Hold {l1} and point with the right stick. Click a slice to change it."));
+        let closed = head(
+            ui,
+            area,
+            "Quick wheel",
+            &format!("Hold {l1} and point with the right stick. Click a slice to change it."),
+        );
         let middle = at(area.middle().x, area.min.y + 312.0);
         ui.c.ring(middle, 66.0, 1.5, theme.line);
         ui.c.icon("joystick", middle, 26.0, theme.faint);
@@ -114,7 +126,8 @@ fn wheel(w: &mut Window, slice: Option<usize>, area: Area, facts: &Facts) -> boo
         }
         return closed;
     };
-    let sides = ["Up", "Up and right", "Right", "Down and right", "Down", "Down and left", "Left", "Up and left"];
+    let sides =
+        ["Up", "Up and right", "Right", "Down and right", "Down", "Down and left", "Left", "Up and left"];
     let closed = head(&mut w.ui, area, sides.get(slice).copied().unwrap_or("Slice"), "On the quick wheel");
     let now = facts.wheel.get(slice).copied();
     let picked = list(&mut w.ui, Area { min: area.min + at(20.0, 84.0), max: area.max }, now, 3);

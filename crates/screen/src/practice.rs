@@ -142,7 +142,13 @@ fn round(ui: &mut Ui, game: &mut Game, left: f32) {
         None => {}
     }
     let low = FIELD.max.y - 26.0;
-    ui.c.text(&format!("{}", game.hits), at(FIELD.min.x + 24.0, low + 6.0), t::TITLE, Align::Left, theme.text);
+    ui.c.text(
+        &format!("{}", game.hits),
+        at(FIELD.min.x + 24.0, low + 6.0),
+        t::TITLE,
+        Align::Left,
+        theme.text,
+    );
     // Time runs out along a line.
     let line = Area::new(FIELD.min.x + 84.0, low - 6.0, FIELD.max.x - 70.0, low - 2.0);
     let share = (left / ROUND as f32).clamp(0.0, 1.0);
@@ -172,7 +178,9 @@ fn before(ui: &mut Ui, game: &mut Game, facts: &Facts) {
             });
             (format!("{} hits", result.hits), format!("{name}.{first}"))
         }
-        None => ("Thirty seconds".to_owned(), "Hit the dot that lights up. Flick to jump, then click.".to_owned()),
+        None => {
+            ("Thirty seconds".to_owned(), "Hit the dot that lights up. Flick to jump, then click.".to_owned())
+        }
     };
     ui.c.text(&says, middle + at(0.0, -26.0), t::HUGE, Align::Center, theme.text);
     ui.c.text(&under, middle + at(0.0, 6.0), t::BODY, Align::Center, theme.soft);
@@ -191,7 +199,13 @@ fn known(ui: &mut Ui, facts: &Facts, area: Area) {
     let middle = at(area.min.x + 72.0, area.min.y + 84.0);
     ui.c.ring(middle, 42.0, 8.0, theme.groove);
     ui.c.arc(middle, 42.0, 8.0, share, theme.accent);
-    ui.c.text(&format!("{}", (share * 100.0).round()), middle + at(0.0, 7.0), t::HEAD, Align::Center, theme.text);
+    ui.c.text(
+        &format!("{}", (share * 100.0).round()),
+        middle + at(0.0, 7.0),
+        t::HEAD,
+        Align::Center,
+        theme.text,
+    );
     let x = area.min.x + 134.0;
     ui.c.text("Knows you", at(x, area.min.y + 72.0), t::STRONG, Align::Left, theme.text);
     let says = match facts.learned.known {

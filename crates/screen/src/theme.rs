@@ -38,6 +38,11 @@ impl Ink {
         }
     }
 
+    /// Red, green and blue.
+    pub(crate) const fn rgb(self) -> [u8; 3] {
+        [self.r, self.g, self.b]
+    }
+
     /// Dark letters look thinner than light ones and get a little more.
     pub(crate) fn is_dark(self) -> bool {
         u32::from(self.r) * 3 + u32::from(self.g) * 6 + u32::from(self.b) < 1_100

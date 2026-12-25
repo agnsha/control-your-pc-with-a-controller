@@ -21,10 +21,8 @@ mod ui;
 mod window;
 
 pub use canvas::Canvas;
-pub use facts::{
-    Facts, Learned, Look, Notice, ReadyMade, Shown, Slide, Switch, Want, WayOut,
-};
-pub use floating::{Float, Floating, LINE_ROOM, Mood};
+pub use facts::{Facts, Learned, Look, Notice, ReadyMade, Shown, Slide, Switch, Want, WayOut};
+pub use floating::{AROUND, Float, Floating, LINE_ROOM, Mood};
 pub use names::ButtonNames;
 pub use ui::Input;
 pub use window::{Page, Sheet, WINDOW, Window};

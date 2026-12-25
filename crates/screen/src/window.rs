@@ -172,6 +172,14 @@ impl Window {
         }
     }
 
+    /// The colours around the picture: of the title bar, and of the real text
+    /// box, first its letters and then what is behind them.
+    #[must_use]
+    pub const fn colours(facts: &Facts) -> [[u8; 3]; 3] {
+        let theme = if Self::is_dark(facts) { DARK } else { LIGHT };
+        [theme.side.rgb(), theme.text.rgb(), theme.card.rgb()]
+    }
+
     /// Draws everything, and tells what the person wants. `now_s` is any
     /// clock in seconds.
     pub fn frame(&mut self, now_s: f64, width: u32, height: u32, facts: &Facts) -> Vec<Want> {
@@ -219,7 +227,13 @@ impl Window {
             let (name, icon) = page.name();
             let ink = theme.soft.mix(theme.text, touch.over.max(chosen));
             ui.c.icon(icon, at(32.0, top + 19.0), 18.0, ink.mix(theme.accent, chosen));
-            ui.c.text(name, at(52.0, top + 24.0), if page == self.page { t::STRONG } else { t::NAME }, Align::Left, ink);
+            ui.c.text(
+                name,
+                at(52.0, top + 24.0),
+                if page == self.page { t::STRONG } else { t::NAME },
+                Align::Left,
+                ink,
+            );
             if touch.clicked && page != self.page {
                 self.page = page;
                 ui.m.keep_going();
@@ -241,7 +255,13 @@ impl Window {
             ui.c.text(says, at(40.0, y + 32.0), t::SMALL, Align::Left, theme.soft);
             if let Some((percent, charging)) = facts.pad.battery {
                 let low = percent <= 20 && !charging;
-                let icon = if charging { "battery-charging" } else if low { "battery-low" } else { "battery" };
+                let icon = if charging {
+                    "battery-charging"
+                } else if low {
+                    "battery-low"
+                } else {
+                    "battery"
+                };
                 let ink = if low { theme.amber } else { theme.soft };
                 let words = format!("{percent} %");
                 let wide = ui.c.text(&words, at(SIDE - 18.0, y + 32.0), t::SMALL, Align::Right, ink);
@@ -263,7 +283,9 @@ impl Window {
     /// The first thing that is wrong and was not put away, at the foot.
     fn draw_notice(&mut self, facts: &Facts) {
         self.put_away.retain(|code| facts.notices.iter().any(|n| n.code == *code));
-        let Some(notice) = facts.notices.iter().find(|n| !self.put_away.contains(&n.code)).copied() else { return };
+        let Some(notice) = facts.notices.iter().find(|n| !self.put_away.contains(&n.code)).copied() else {
+            return;
+        };
         let ui = &mut self.ui;
         let theme = ui.t;
         let whose = id(notice.code, 7);

@@ -44,6 +44,7 @@ impl Outlet for Wire {
         }
         strokes.len()
     }
+    fn carry_window(&mut self, _: (i32, i32), _: (i32, i32)) {}
     fn pointer(&self) -> Option<(i32, i32)> {
         (!self.0.deaf.get()).then(|| self.0.pointer.get())
     }
@@ -181,7 +182,7 @@ impl Storm {
 
     fn surprise(&mut self) {
         let id = self.chance.below(2);
-        let told = match self.chance.below(18) {
+        let told = match self.chance.below(19) {
             0 => Told::Pad(PadEvent::Lost(PadId(id as u32))),
             1 | 2 => return self.connect(id),
             3 => Told::News(News::Locked(self.one_in(3))),
@@ -202,7 +203,13 @@ impl Storm {
                 }
                 let brain = brain::Preferences {
                     layout,
-                    stickiness: self.chance.unit(),
+                    magnet: self.chance.unit(),
+                    slices: std::array::from_fn(|_| {
+                        brain::Does::ALL[self.chance.below(brain::Does::ALL.len())]
+                    }),
+                    hop: self.one_in(2),
+                    glide: self.one_in(2),
+                    find: self.one_in(2),
                     reach: 0.2 + self.chance.unit() * 4.8,
                     swipes: self.one_in(2),
                     swipe_speed: 0.2 + self.chance.unit() * 4.8,
@@ -213,7 +220,8 @@ impl Storm {
                     pointer_speed: 0.2 + self.chance.unit() * 4.8,
                     scroll_speed: 0.2 + self.chance.unit() * 4.8,
                 };
-                Told::Settings(Settings { brain, frame: self.one_in(2), ..Settings::default() })
+                let (frame, sleep_light) = (self.one_in(2), self.one_in(2));
+                Told::Settings(Settings { brain, frame, sleep_light, ..Settings::default() })
             }
             11 => {
                 let percent = self.chance.below(101) as u8;
@@ -223,6 +231,7 @@ impl Storm {
             13 => Told::News(News::Listening(self.one_in(2))),
             14 => Told::Program(self.chance.below(5) as u64),
             15 => Told::Window(self.one_in(2)),
+            17 => Told::Day(self.chance.below(40_000) as u32),
             16 => {
                 let habits = self.session.learned(self.now_us, true).unwrap_or_default();
                 assert_eq!(brain::Habits::from_text(&habits.to_text()).unwrap().to_text(), habits.to_text());

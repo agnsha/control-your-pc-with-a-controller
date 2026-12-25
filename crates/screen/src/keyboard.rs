@@ -64,7 +64,8 @@ fn one_key(c: &mut Canvas, theme: &Theme, view: &View, k: Key, middle: Vec2, key
 }
 
 fn picks(c: &mut Canvas, theme: &Theme, view: &View, names: ButtonNames, at: Vec2, width: f32, key: f32) {
-    let slots = [(Slot::Left, Button::DpadLeft), (Slot::Middle, Button::Up), (Slot::Right, Button::DpadRight)];
+    let slots =
+        [(Slot::Left, Button::DpadLeft), (Slot::Middle, Button::Up), (Slot::Right, Button::DpadRight)];
     let space = key * 0.12;
     let size = Vec2::new((width - 2.0 * space) / 3.0, key * PICK_HEIGHT);
     for (i, (slot, button)) in slots.into_iter().enumerate() {
@@ -80,7 +81,13 @@ fn picks(c: &mut Canvas, theme: &Theme, view: &View, names: ButtonNames, at: Vec
             c.edge(area, key * 0.14, 1.5, theme.accent);
         }
         let base = area.middle().y + 6.0;
-        c.text(&word, Vec2::new(area.middle().x, base), t::Type { size: 18.0, ..t::STRONG }, Align::Center, theme.text);
+        c.text(
+            &word,
+            Vec2::new(area.middle().x, base),
+            t::Type { size: 18.0, ..t::STRONG },
+            Align::Center,
+            theme.text,
+        );
         let note = if typed { "typed" } else { names.of(button) };
         c.text(note, Vec2::new(min.x + 14.0, base), t::SMALL, Align::Left, theme.faint);
     }

@@ -439,7 +439,8 @@ impl Brain {
             Mode::Carrying => self.carry(&now, desk, &mut out),
             Mode::Quick => {
                 if now.let_go.has(Button::L1) {
-                    let picked = self.quick.slice().and_then(|slice| self.preferences.slices.get(slice)).copied();
+                    let picked =
+                        self.quick.slice().and_then(|slice| self.preferences.slices.get(slice)).copied();
                     self.enter(Mode::Moving, &mut out);
                     if let Some(does) = picked {
                         self.perform(does, &mut out);

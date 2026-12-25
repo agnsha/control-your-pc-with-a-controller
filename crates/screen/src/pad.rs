@@ -89,15 +89,21 @@ fn area(middle: Vec2, wide: f32, high: f32) -> Area {
 fn parts(ui: &mut Ui, pad: &Shown, points_at: Option<Spot>) {
     let theme = ui.t;
     let [top, below] = theme.pad;
-    let lit = |ui: &mut Ui, button: Button| ui.m.fade(id("pad key", button as usize), pad.buttons.has(button));
+    let lit =
+        |ui: &mut Ui, button: Button| ui.m.fade(id("pad key", button as usize), pad.buttons.has(button));
     // Light under it, and its shadow.
     ui.c.shadow(area(Vec2::new(0.0, 70.0), 330.0, 70.0), 35.0, 34.0, 26.0, theme.shadow.fade(0.4));
 
-    for (side, trigger, shoulder) in [(-1.0, pad.triggers[0], Button::L1), (1.0, pad.triggers[1], Button::R1)] {
+    for (side, trigger, shoulder) in [(-1.0, pad.triggers[0], Button::L1), (1.0, pad.triggers[1], Button::R1)]
+    {
         let trigger = trigger.clamp(0.0, 1.0);
         // The trigger goes in as it is pulled.
         let place = area(Vec2::new(side * 122.0, -102.0 + trigger * 7.0), 58.0, 32.0);
-        let (light, deep) = if theme.dark { (top, below) } else { (below.mix(theme.pad_key, 0.15), below.mix(theme.pad_key, 0.5)) };
+        let (light, deep) = if theme.dark {
+            (top, below)
+        } else {
+            (below.mix(theme.pad_key, 0.15), below.mix(theme.pad_key, 0.5))
+        };
         ui.c.fade_down(place, 13.0, light, deep);
         ui.c.edge(place, 13.0, 1.0, theme.line);
         ui.c.fill(place, 13.0, theme.accent.fade(trigger));
@@ -108,7 +114,14 @@ fn parts(ui: &mut Ui, pad: &Shown, points_at: Option<Spot>) {
     }
 
     ui.c.path_down(id("pad body", 0), Vec2::ZERO, 1.0, (top, below), body);
-    ui.c.stroke(id("pad edge", 0), body, Vec2::ZERO, 1.0, 1.2, if theme.dark { theme.shine } else { theme.line });
+    ui.c.stroke(
+        id("pad edge", 0),
+        body,
+        Vec2::ZERO,
+        1.0,
+        1.2,
+        if theme.dark { theme.shine } else { theme.line },
+    );
 
     // The touchpad, with the fingers on it.
     let down = lit(ui, Button::Touchpad);
@@ -129,17 +142,16 @@ fn parts(ui: &mut Ui, pad: &Shown, points_at: Option<Spot>) {
     let home = lit(ui, Button::Home);
     ui.c.dot(key_place(Button::Home).0, 7.0, theme.pad_key.mix(theme.accent, home));
 
-    for button in [Button::Up, Button::Down, Button::DpadLeft, Button::DpadRight] {
+    for (button, turn) in [
+        (Button::Up, "chevron-up"),
+        (Button::Down, "chevron-down"),
+        (Button::DpadLeft, "chevron-left"),
+        (Button::DpadRight, "chevron-right"),
+    ] {
         let down = lit(ui, button);
         let (place, _) = key_place(button);
         let ink = theme.pad_key.mix(theme.accent, down);
         ui.c.fill(area(place, 18.0, 18.0), 5.0, ink);
-        let turn = match button {
-            Button::Up => "chevron-up",
-            Button::Down => "chevron-down",
-            Button::DpadLeft => "chevron-left",
-            _ => "chevron-right",
-        };
         ui.c.icon(turn, place, 11.0, Ink { a: 150, ..theme.on_accent });
     }
     // Four signs that no maker owns: a dot in the place of each button.

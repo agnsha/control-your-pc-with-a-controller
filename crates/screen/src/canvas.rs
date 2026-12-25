@@ -207,7 +207,7 @@ impl Canvas {
         let what = match what {
             What::Box { area, corner, below } => What::Box { area, corner, below: below.fade(fade) },
             What::Mask { mask, x, y, below } => What::Mask { mask, x, y, below: below.fade(fade) },
-            other => other,
+            What::Edge { .. } | What::Shadow { .. } | What::Glow { .. } => what,
         };
         let ink = ink.fade(fade);
         let seen = ink.a > 0 || matches!(what, What::Box { below, .. } if below.a > 0);
@@ -325,7 +325,15 @@ impl Canvas {
     }
 
     /// Writes one line and ends it with dots where there is no more room.
-    pub(crate) fn short(&mut self, text: &str, at: Vec2, face: Type, room: f32, align: Align, ink: Ink) -> f32 {
+    pub(crate) fn short(
+        &mut self,
+        text: &str,
+        at: Vec2,
+        face: Type,
+        room: f32,
+        align: Align,
+        ink: Ink,
+    ) -> f32 {
         if self.width(text, face) <= room {
             return self.text(text, at, face, align, ink);
         }
@@ -354,7 +362,15 @@ impl Canvas {
     }
 
     /// Writes several lines. Returns how high they are.
-    pub(crate) fn paragraph(&mut self, text: &str, at: Vec2, face: Type, room: f32, align: Align, ink: Ink) -> f32 {
+    pub(crate) fn paragraph(
+        &mut self,
+        text: &str,
+        at: Vec2,
+        face: Type,
+        room: f32,
+        align: Align,
+        ink: Ink,
+    ) -> f32 {
         let high = face.size * 1.45;
         let lines = self.wrap(text, room, face);
         for (i, line) in lines.iter().enumerate() {
@@ -388,8 +404,12 @@ impl Canvas {
         ink: Ink,
     ) {
         self.path(mixed(whose, u64::from(thick.to_bits())), at, zoom, ink, || {
-            let stroke =
-                Stroke { width: thick, line_cap: LineCap::Round, line_join: LineJoin::Round, ..Stroke::default() };
+            let stroke = Stroke {
+                width: thick,
+                line_cap: LineCap::Round,
+                line_join: LineJoin::Round,
+                ..Stroke::default()
+            };
             path()?.stroke(&stroke, 4.0)
         });
     }
@@ -432,8 +452,12 @@ impl Canvas {
                 Some(Arc::clone(mask))
             }
             None => {
-                let shift = Transform::from_row(scale, 0.0, 0.0, scale, right as f32 / 4.0, down as f32 / 4.0);
-                path().and_then(|path| path.transform(shift)).and_then(|path| mask_of(id, &path)).map(Arc::new)
+                let shift =
+                    Transform::from_row(scale, 0.0, 0.0, scale, right as f32 / 4.0, down as f32 / 4.0);
+                path()
+                    .and_then(|path| path.transform(shift))
+                    .and_then(|path| mask_of(id, &path))
+                    .map(Arc::new)
             }
         };
         let Some(mask) = mask else { return };
@@ -448,7 +472,14 @@ fn mask_of(id: u64, path: &Path) -> Option<Mask> {
     let (width, height) = (bounds.right().ceil() - left + 1.0, bounds.bottom().ceil() - top + 1.0);
     let mut mask = tiny_skia::Mask::new(width as u32, height as u32)?;
     mask.fill_path(path, FillRule::Winding, true, Transform::from_translate(-left, -top));
-    Some(Mask { id, left: left as i32, top: top as i32, width: width as usize, cover: mask.data().to_vec(), is_letter: false })
+    Some(Mask {
+        id,
+        left: left as i32,
+        top: top as i32,
+        width: width as usize,
+        cover: mask.data().to_vec(),
+        is_letter: false,
+    })
 }
 
 pub(crate) fn name_number(name: &str) -> u64 {

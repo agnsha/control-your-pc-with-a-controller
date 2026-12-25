@@ -81,13 +81,15 @@ fn every_key_goes_down_and_up_as_the_key_it_is() {
     // The numbers Windows gives to keys, from its documentation.
     let numbers = [
         1, 2, 4, 0x0D, 0x1B, 0x09, 0x10, 0x11, 0x12, 0x5B, 0x26, 0x28, 0x25, 0x27, 0x2C, 0xA6, 0xAF, 0xAE,
-        0xAD, 0xB3, 0xBE, 0x48, 0x57,
+        0xAD, 0xB3, 0xBE, 0x48, 0x57, 0x08, 0x43, 0x44, 0x54, 0x56, 0x5A, 0x74, 0x7A, 0xB0, 0xB1, 0xA7, 0x46,
+        0x21, 0x22,
     ];
     let is_down = |number: i32| {
         let_windows_work();
         // SAFETY: a plain question.
         unsafe { GetAsyncKeyState(number) < 0 }
     };
+    assert_eq!(numbers.len(), PcKey::ALL.len());
     let mut sender = Sender::new(WindowsOutlet::default());
     sender.carry_out(&[Action::MoveTo(Vec2::new(5.5, 5.5))]);
     for (key, number) in PcKey::ALL.into_iter().zip(numbers) {

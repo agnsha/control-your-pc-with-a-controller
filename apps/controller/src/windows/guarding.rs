@@ -36,6 +36,7 @@ pub fn run(words: &[OsString]) -> Result<(), Box<dyn Error>> {
         match judge(heard.ending, code, restarted, began.elapsed()) {
             Next::Stop => return Ok(()),
             Next::StartAgain => restarted = true,
+            Next::StartFresh => restarted = false,
             Next::GiveUp => {
                 desktop::say(
                     NAME,

@@ -20,7 +20,10 @@ pub(crate) struct Mask {
 
 impl Mask {
     pub(crate) const fn height(&self) -> usize {
-        if self.width == 0 { 0 } else { self.cover.len() / self.width }
+        match self.cover.len().checked_div(self.width) {
+            Some(height) => height,
+            None => 0,
+        }
     }
 }
 
@@ -69,7 +72,8 @@ macro_rules! cut {
 
 impl Letters {
     pub(crate) fn new() -> Result<Self, &'static str> {
-        let cuts = [cut!("Inter-Regular"), cut!("Inter-Medium"), cut!("Inter-SemiBold"), cut!("InterDisplay-Bold")];
+        let cuts =
+            [cut!("Inter-Regular"), cut!("Inter-Medium"), cut!("Inter-SemiBold"), cut!("InterDisplay-Bold")];
         Ok(Self { cuts, ready: HashMap::new() })
     }
 
@@ -154,7 +158,8 @@ impl Letters {
                     *to = (share.clamp(0.0, 1.0) * 255.0).round() as u8;
                 }
             });
-            let whose = u64::from(id.0) << 40 | u64::from(eighths) << 8 | u64::from(right) << 4 | u64::from(down);
+            let whose =
+                u64::from(id.0) << 40 | u64::from(eighths) << 8 | u64::from(right) << 4 | u64::from(down);
             let (left, top) = (bounds.min.x as i32, bounds.min.y as i32);
             Arc::new(Mask { id: whose << 2 | weight as u64, left, top, width, cover, is_letter: true })
         });

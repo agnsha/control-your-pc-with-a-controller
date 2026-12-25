@@ -3,6 +3,7 @@
 
 use crate::board::Look;
 use crate::judge::{Can, Control, Thing, usable};
+use crate::likely;
 use crate::own::OwnWindow;
 use crate::sort::{Found, Frame, tidy, worth_looking};
 use model::tuning::looking as tune;

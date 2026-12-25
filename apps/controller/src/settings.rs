@@ -3,6 +3,7 @@
 use brain::{Does, Layout, Preferences};
 use model::Button;
 use model::tuning::typing;
+use screen::Look;
 use std::collections::BTreeMap;
 use support::Flip;
 
@@ -23,6 +24,14 @@ pub struct Settings {
     pub video: bool,
     /// The light on the controller has the colour of the mode.
     pub light: bool,
+    /// The light goes out while the controller lies still.
+    pub sleep_light: bool,
+    /// The app's window is light or dark.
+    pub look: Look,
+    /// Things fade and do not slide.
+    pub calm: bool,
+    /// The guide of the first start was seen.
+    pub guide_seen: bool,
 }
 
 impl Default for Settings {
@@ -33,8 +42,12 @@ impl Default for Settings {
             rumble: true,
             leave_games_alone: true,
             frame: true,
-            video: true,
+            video: false,
             light: true,
+            sleep_light: false,
+            look: Look::Auto,
+            calm: false,
+            guide_seen: false,
         }
     }
 }
@@ -57,12 +70,50 @@ pub struct Own {
     pub buttons: Vec<(Button, Does)>,
 }
 
+/// In the file since version 1. Files from before get the calm start too.
+const MADE_FOR: &str = "made for version";
+
 /// Slowest and fastest that can be set, times the usual speed.
 pub const SPEEDS: std::ops::RangeInclusive<f32> = 0.2..=5.0;
 /// Least and most that can be set, in percent.
 pub const PERCENT: std::ops::RangeInclusive<f32> = 0.0..=100.0;
 /// Programs that can have their own settings.
 const PROGRAMS: usize = 200;
+
+/// What the slices of the quick wheel are called in the file, from the top.
+const SLICES: [&str; 8] = [
+    "wheel up",
+    "wheel up right",
+    "wheel right",
+    "wheel down right",
+    "wheel down",
+    "wheel down left",
+    "wheel left",
+    "wheel up left",
+];
+
+/// What does not count in a file from before version 1.
+const BEGINS_ANEW: [&str; 9] = [
+    "stickiness",
+    "jump distance",
+    "pointer speed",
+    "speed of a very fast flick",
+    "fast flicks up and down",
+    "quick wheel",
+    "touchpad gestures",
+    "video controls",
+    "scroll speed",
+];
+
+const LOOKS: [Look; 3] = [Look::Auto, Look::Light, Look::Dark];
+
+const fn look_name(look: Look) -> &'static str {
+    match look {
+        Look::Auto => "like windows",
+        Look::Light => "light",
+        Look::Dark => "dark",
+    }
+}
 
 /// What a button is called in the file, whatever is printed on it.
 const fn place(button: Button) -> &'static str {
@@ -149,17 +200,24 @@ impl Choices {
         let mut lines = vec![
             "Settings of the controller app. The app's window changes them too.".to_owned(),
             "Save this file and they count at once.".to_owned(),
+            format!("{MADE_FOR} = 1"),
             String::new(),
             format!("lock on to buttons = {}", on(brain.lock_on)),
             format!("frame around the button = {}", on(all.frame)),
+            String::new(),
+            "Extras. All of them can stay off.".to_owned(),
+            format!("arrows hop between buttons = {}", on(brain.hop)),
+            format!("gliding pages = {}", on(brain.glide)),
+            format!("shake to find the pointer = {}", on(brain.find)),
             format!("fast flicks up and down = {}", on(brain.swipes)),
             format!("quick wheel = {}", on(brain.wheel)),
             format!("touchpad gestures = {}", on(brain.gestures)),
             format!("video controls = {}", on(all.video)),
+            format!("light sleeps = {}", on(all.sleep_light)),
             format!("light shows the mode = {}", on(all.light)),
             String::new(),
-            "From 0 to 100. More holds on more firmly.".to_owned(),
-            format!("stickiness = {}", percent(brain.stickiness)),
+            "From 0 to 100. More helps earlier when the pointer stops beside a button.".to_owned(),
+            format!("magnet = {}", percent(brain.magnet)),
             String::new(),
             "1 is the usual speed or distance, 2 is twice as much.".to_owned(),
             format!("jump distance = {}", brain.reach),
@@ -170,11 +228,19 @@ impl Choices {
             format!("rumble = {}", on(all.rumble)),
             format!("leave games alone = {}", on(all.leave_games_alone)),
             String::new(),
+            "The window: like windows, light or dark.".to_owned(),
+            format!("look = {}", look_name(all.look)),
+            format!("less movement = {}", on(all.calm)),
+            format!("guide seen = {}", on(all.guide_seen)),
+            String::new(),
             "What the buttons do. Any of these:".to_owned(),
         ];
         let names: Vec<&str> = Does::ALL.iter().map(|d| d.name()).collect();
         lines.extend(names.chunks(6).map(|some| format!("  {}", some.join("; "))));
         lines.extend(brain.layout.each().map(|(b, does)| format!("{} = {}", place(b), does.name())));
+        lines.push(String::new());
+        lines.push("The slices of the quick wheel, clockwise.".to_owned());
+        lines.extend(SLICES.iter().zip(brain.slices).map(|(name, does)| format!("{name} = {}", does.name())));
         lines.extend([
             String::new(),
             "For one program only, begin the line with its name, like \"in chrome.exe:\".".to_owned(),
@@ -203,6 +269,9 @@ impl Choices {
     #[must_use]
     pub fn from_text(text: &str, last_good: &Self) -> (Self, Vec<usize>) {
         let mut all = Self { usual: last_good.usual, programs: BTreeMap::new() };
+        let is_line = |line: &str| line.trim_start().to_lowercase().starts_with(MADE_FOR);
+        let old =
+            !text.lines().any(is_line) && text.to_lowercase().lines().any(|l| l.contains("stickiness ="));
         let wrong = text
             .to_lowercase()
             .lines()
@@ -211,6 +280,9 @@ impl Choices {
             .filter(|(_, name, value)| {
                 match name.strip_prefix("in ").and_then(|rest| rest.split_once(':')) {
                     Some((program, name)) => all.take_own(program.trim(), name.trim(), value),
+                    // Version 1 moves the pointer in another way and starts
+                    // out calm, so these begin anew.
+                    None if old && BEGINS_ANEW.contains(name) => Some(()),
                     None => all.usual.take(name, value),
                 }
                 .is_none()
@@ -218,6 +290,13 @@ impl Choices {
             .map(|(i, ..)| i + 1)
             .collect();
         (all, wrong)
+    }
+
+    /// Changes a slice of the quick wheel.
+    pub fn set_slice(&mut self, slice: usize, does: Does) {
+        if let Some(place) = self.usual.brain.slices.get_mut(slice) {
+            *place = does;
+        }
     }
 
     fn take_own(&mut self, program: &str, name: &str, value: &str) -> Option<()> {
@@ -247,7 +326,15 @@ impl Settings {
             "touchpad gestures" => self.brain.gestures = switch(value)?,
             "video controls" => self.video = switch(value)?,
             "light shows the mode" => self.light = switch(value)?,
-            "stickiness" => self.brain.stickiness = number(value, PERCENT)? / 100.0,
+            "light sleeps" => self.sleep_light = switch(value)?,
+            "arrows hop between buttons" => self.brain.hop = switch(value)?,
+            "gliding pages" => self.brain.glide = switch(value)?,
+            "shake to find the pointer" => self.brain.find = switch(value)?,
+            "look" => self.look = LOOKS.into_iter().find(|l| look_name(*l) == value)?,
+            "less movement" => self.calm = switch(value)?,
+            "guide seen" => self.guide_seen = switch(value)?,
+            "made for version" => number(value, 1.0..=1_000.0).map(drop)?,
+            "magnet" => self.brain.magnet = number(value, PERCENT)? / 100.0,
             "jump distance" => self.brain.reach = number(value, SPEEDS)?,
             "speed of a very fast flick" => self.brain.swipe_speed = number(value, SPEEDS)?,
             "pointer speed" => self.brain.pointer_speed = number(value, SPEEDS)?,
@@ -259,7 +346,14 @@ impl Settings {
             "flip aiming" => self.flip = Flip::ALL.into_iter().find(|f| f.name() == value)?,
             "rumble" => self.rumble = switch(value)?,
             "leave games alone" => self.leave_games_alone = switch(value)?,
-            _ => self.brain.layout.set(button_at(name)?, Does::named(value)?),
+            _ => {
+                let does = Does::named(value);
+                if let Some(slice) = SLICES.iter().position(|slice| *slice == name) {
+                    *self.brain.slices.get_mut(slice)? = does?;
+                } else {
+                    self.brain.layout.set(button_at(name)?, does?);
+                }
+            }
         }
         Some(())
     }
@@ -284,20 +378,37 @@ mod tests {
                 lock_on: false,
                 pointer_speed: 1.25,
                 scroll_speed: 0.5,
-                stickiness: 0.35,
+                magnet: 0.35,
                 reach: 1.5,
-                swipes: false,
+                swipes: true,
                 swipe_speed: 0.7,
-                wheel: false,
-                gestures: false,
+                wheel: true,
+                slices: [
+                    Does::Laser,
+                    Does::Copy,
+                    Does::Paste,
+                    Does::Undo,
+                    Does::Carry,
+                    Does::Tab,
+                    Does::Mute,
+                    Does::Nothing,
+                ],
+                gestures: true,
+                hop: true,
+                glide: true,
+                find: true,
                 layout,
             },
             flip: Flip::Both,
             rumble: false,
             leave_games_alone: false,
             frame: false,
-            video: false,
+            video: true,
             light: false,
+            sleep_light: true,
+            look: Look::Dark,
+            calm: true,
+            guide_seen: true,
         };
         let mut choices = Choices { usual, programs: BTreeMap::new() };
         choices.set_button(Some("chrome.exe"), Button::Top, Does::Refresh);
@@ -321,6 +432,29 @@ mod tests {
     }
 
     #[test]
+    fn a_file_of_version_0_3_keeps_its_buttons_and_starts_calm() {
+        let text = "lock on to buttons = on\r\nframe around the button = off\r\nfast flicks up and down = on\r\n\
+            quick wheel = on\r\ntouchpad gestures = on\r\nvideo controls = on\r\nstickiness = 50\r\n\
+            jump distance = 3\r\npointer speed = 0.4\r\nrumble = off\r\ntop button = Paste\r\n\
+            in chrome.exe: top button = Refresh\r\n";
+        let (choices, wrong) = read(text);
+        assert_eq!(wrong, Vec::<usize>::new());
+        let (all, brain) = (&choices.usual, &choices.usual.brain);
+        assert!(!brain.swipes && !brain.wheel && !brain.gestures && !all.video, "calm");
+        assert_eq!(
+            (brain.reach, brain.pointer_speed, brain.magnet),
+            (1.0, 1.0, Preferences::default().magnet)
+        );
+        assert!(!all.frame && !all.rumble && !all.guide_seen);
+        assert_eq!(brain.layout.of(Button::Top), Does::Paste);
+        assert_eq!(choices.within("chrome.exe", false).brain.layout.of(Button::Top), Does::Refresh);
+        // Written once, it is a file of this version.
+        let mut chosen = choices;
+        chosen.usual.brain.wheel = true;
+        assert!(read(&chosen.to_text()).0.usual.brain.wheel);
+    }
+
+    #[test]
     fn a_program_changes_only_what_is_its_own() {
         let (choices, wrong) =
             read("rumble = off\nIn Chrome.exe: Top button = Enter\nin chrome.exe: lock on to buttons = off");
@@ -335,7 +469,7 @@ mod tests {
 
     #[test]
     fn a_video_has_its_own_buttons_unless_the_program_says_otherwise() {
-        let (mut choices, _) = read("in vlc.exe: bottom button = click");
+        let (mut choices, _) = read("video controls = on\nin vlc.exe: bottom button = click");
         let play = |c: &Choices, program: &str| c.within(program, true).brain.layout.of(Button::Bottom);
         assert_eq!(play(&choices, "chrome.exe"), Does::PlayPause);
         assert_eq!(play(&choices, "vlc.exe"), Does::Click);

@@ -1,15 +1,18 @@
-use super::wide;
+use super::{registry, wide};
 use std::path::PathBuf;
-use windows::Win32::Foundation::{CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HANDLE};
+use windows::Win32::Foundation::{CloseHandle, ERROR_ALREADY_EXISTS, FILETIME, GetLastError, HANDLE};
+use windows::Win32::Storage::FileSystem::FileTimeToLocalFileTime;
 use windows::Win32::System::Com::CoTaskMemFree;
 use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
 };
+use windows::Win32::System::SystemInformation::GetSystemTimeAsFileTime;
 use windows::Win32::System::Threading::CreateMutexW;
 use windows::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext};
 use windows::Win32::UI::Shell::{FOLDERID_Documents, KF_FLAG_DEFAULT, SHGetKnownFolderPath, ShellExecuteW};
 use windows::Win32::UI::WindowsAndMessaging::{
-    MB_ICONINFORMATION, MB_OK, MB_SETFOREGROUND, MessageBoxW, SW_SHOWNORMAL,
+    MB_ICONINFORMATION, MB_OK, MB_SETFOREGROUND, MessageBoxW, SPI_GETCLIENTAREAANIMATION, SW_SHOWNORMAL,
+    SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW,
 };
 use windows::core::{PCWSTR, w};
 
@@ -47,6 +50,8 @@ pub fn open_file(path: &std::path::Path) {
 /// A page of Windows' own settings.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SettingsPage {
+    /// Connecting a controller.
+    Bluetooth,
     /// Recognizing speech over the internet.
     Speech,
     /// Which programs may use the microphone.
@@ -56,11 +61,58 @@ pub enum SettingsPage {
 /// Opens one of them.
 pub fn open_settings(page: SettingsPage) {
     let address = match page {
+        SettingsPage::Bluetooth => w!("ms-settings:bluetooth"),
         SettingsPage::Speech => w!("ms-settings:privacy-speech"),
         SettingsPage::Microphone => w!("ms-settings:privacy-microphone"),
     };
     // SAFETY: constant names of pages inside Windows.
     unsafe { ShellExecuteW(None, w!("open"), address, None, None, SW_SHOWNORMAL) };
+}
+
+/// How Windows is set to look.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Taste {
+    /// Programs should be dark.
+    pub dark: bool,
+    /// Things should not move about.
+    pub calm: bool,
+}
+
+/// Asks Windows for it.
+#[must_use]
+pub fn taste() -> Taste {
+    const LOOKS: &str = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
+    let light = registry::number(registry::Of::Person, LOOKS, "AppsUseLightTheme");
+    let mut moves = windows::core::BOOL::from(true);
+    // SAFETY: the answer goes to a local of the size that this question has.
+    let asked = unsafe {
+        SystemParametersInfoW(
+            SPI_GETCLIENTAREAANIMATION,
+            0,
+            Some((&raw mut moves).cast()),
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+        )
+    };
+    Taste { dark: light == Some(0), calm: asked.is_ok() && !moves.as_bool() }
+}
+
+/// Which day it is where the PC is, counted since 1970.
+#[must_use]
+pub fn today() -> u32 {
+    const A_DAY: u64 = 24 * 60 * 60 * 10_000_000;
+    // Windows counts from the year 1601.
+    const DAYS_BEFORE: u64 = 134_774;
+    let mut there = FILETIME::default();
+    // SAFETY: a plain question, and an answer that goes to a local.
+    let known = unsafe {
+        let now = GetSystemTimeAsFileTime();
+        FileTimeToLocalFileTime(&raw const now, &raw mut there)
+    };
+    if known.is_err() {
+        return 0;
+    }
+    let since = (u64::from(there.dwHighDateTime) << 32) | u64::from(there.dwLowDateTime);
+    u32::try_from((since / A_DAY).saturating_sub(DAYS_BEFORE)).unwrap_or_default()
 }
 
 /// The files of all programs that run now.

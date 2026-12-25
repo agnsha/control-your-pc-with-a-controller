@@ -1,16 +1,37 @@
 use super::either_way;
 use model::Vec2;
+use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{COLORREF, HWND, POINT, SIZE};
+use windows::Win32::Graphics::Dwm::DwmFlush;
 use windows::Win32::Graphics::Gdi::{
     AC_SRC_ALPHA, AC_SRC_OVER, BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BLENDFUNCTION, CreateCompatibleDC,
     CreateDIBSection, DIB_RGB_COLORS, DeleteDC, DeleteObject, HBITMAP, HDC, HGDIOBJ, SelectObject,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DestroyWindow, HWND_TOPMOST, SW_HIDE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-    SetWindowPos, ShowWindow, ULW_ALPHA, UpdateLayeredWindow, WS_EX_LAYERED, WS_EX_NOACTIVATE,
-    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
+    CreateWindowExW, DestroyWindow, HWND_TOPMOST, SW_HIDE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOREDRAW,
+    SWP_NOSIZE, SWP_NOZORDER, SetWindowPos, ShowWindow, ULW_ALPHA, UpdateLayeredWindow, WS_EX_LAYERED,
+    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
 };
 use windows::core::{Result, w};
+
+/// Waits until the screen can take the next picture of something that moves.
+/// `last` is when the one before was begun.
+pub fn wait_for_picture(last: Instant) {
+    // On a fast screen every second picture is left out. That still looks
+    // smooth and costs half as much.
+    const LEAST: Duration = Duration::from_millis(11);
+    const USUAL: Duration = Duration::from_millis(15);
+    for _ in 0..4 {
+        // SAFETY: a plain call. It comes back with the next picture.
+        if last.elapsed() >= LEAST || unsafe { DwmFlush() }.is_err() {
+            break;
+        }
+    }
+    if last.elapsed() < LEAST {
+        // Nobody keeps time on this PC, as over a remote connection.
+        std::thread::sleep(USUAL.saturating_sub(last.elapsed()));
+    }
+}
 
 /// A see-through picture that floats over all windows.
 ///
@@ -99,6 +120,21 @@ impl Layer {
             unsafe { SetWindowPos(self.window, Some(HWND_TOPMOST), 0, 0, 0, 0, flags)? };
         }
         Ok(())
+    }
+
+    /// Moves it, with the picture that it shows.
+    pub fn move_to(&self, at: Vec2) {
+        let flags = SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOREDRAW;
+        // SAFETY: the window is alive.
+        if unsafe { SetWindowPos(self.window, None, at.x as i32, at.y as i32, 0, 0, flags) }.is_err() {
+            // The next picture is shown in its own place anyway.
+        }
+    }
+
+    /// Is there something to see?
+    #[must_use]
+    pub const fn is_shown(&self) -> bool {
+        self.shown
     }
 
     /// Hides it.

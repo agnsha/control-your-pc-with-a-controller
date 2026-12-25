@@ -88,15 +88,23 @@ pub enum Next {
     Stop,
     /// It crashed; start it once more.
     StartAgain,
+    /// The person asked for a fresh start.
+    StartFresh,
     /// It crashed again right away. Starting it would only repeat that.
     GiveUp,
 }
+
+/// What the app ends with when the person wants it to start again.
+pub const FRESH: i32 = 64;
 
 /// Decides from the app's exit code. `restarted` says whether this was a
 /// second start, and `ran` how long it lasted.
 #[must_use]
 pub fn judge(ending: Ending, code: Option<i32>, restarted: bool, ran: Duration) -> Next {
     // Task Manager ends programs with 1, and whoever uses it means it.
+    if ending == Ending::Gone && code == Some(FRESH) {
+        return Next::StartFresh;
+    }
     let closed = ending == Ending::Gone && matches!(code, Some(0 | 1));
     match (closed, restarted && ran < Duration::from_secs(tune::RAN_WELL_S)) {
         (true, _) => Next::Stop,

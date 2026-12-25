@@ -65,7 +65,11 @@ impl Corner {
         let reach = self.reach.max(0.001);
         let sum = (x / reach).powf(self.power) + (y / reach).powf(self.power);
         // Far inside or outside, the exact number does not matter.
-        if (0.6..1.6).contains(&sum) { (sum.powf(1.0 / self.power) - 1.0) * reach } else { (sum - 1.0) * reach }
+        if (0.6..1.6).contains(&sum) {
+            (sum.powf(1.0 / self.power) - 1.0) * reach
+        } else {
+            (sum - 1.0) * reach
+        }
     }
 }
 
@@ -217,7 +221,8 @@ impl Rows<'_> {
         let from = ((area.min.x + ends).ceil() as i32).clamp(inside.left, inside.right);
         let to = ((area.max.x - ends).floor() as i32).clamp(from, inside.right);
         let row = self.row(y, inside.left, inside.right);
-        let (mut slow, mut fast) = (premultiplied(ink, 1.0), premultiplied(ink, between(y, area.min.y, area.max.y)));
+        let (mut slow, mut fast) =
+            (premultiplied(ink, 1.0), premultiplied(ink, between(y, area.min.y, area.max.y)));
         if ink.a == 0 {
             (slow, fast) = (0, 0);
         }
@@ -230,7 +235,8 @@ impl Rows<'_> {
                 *pixel = over(*pixel, thinner(slow, (share * 255.0 + 0.5) as u32));
             }
         }
-        let middle = row.get_mut((from - inside.left) as usize..(to - inside.left) as usize).unwrap_or_default();
+        let middle =
+            row.get_mut((from - inside.left) as usize..(to - inside.left) as usize).unwrap_or_default();
         if fast >> 24 == 255 {
             middle.fill(fast);
         } else {
@@ -314,8 +320,7 @@ impl Rows<'_> {
         if mask.width == 0 {
             return;
         }
-        let whole =
-            Part { left, top, right: left + mask.width as i32, bottom: top + mask.height() as i32 };
+        let whole = Part { left, top, right: left + mask.width as i32, bottom: top + mask.height() as i32 };
         let inside = part.within(whole);
         if inside.is_empty() {
             return;
@@ -377,7 +382,8 @@ impl Picture {
             self.pixels = vec![back; width as usize * height as usize];
             changed.push(whole);
         } else {
-            let times = |all: &HashMap<u64, (u32, Part)>, number| all.get(number).map_or(0, |(times, _)| *times);
+            let times =
+                |all: &HashMap<u64, (u32, Part)>, number| all.get(number).map_or(0, |(times, _)| *times);
             for (number, (count, part)) in now.iter().chain(&self.on_it) {
                 if times(&now, number) != times(&self.on_it, number) || *count == 0 {
                     add(&mut changed, *part);
@@ -455,9 +461,7 @@ fn draw_part(pixels: &mut [u32], width: u32, part: Part, back: u32, shapes: &[Sh
 /// Everything that a shape can touch.
 fn bounds(shape: &Shape) -> Part {
     let part = match &shape.what {
-        What::Box { area, .. } | What::Edge { area, .. } | What::Glow { area } => {
-            Part::around(area)
-        }
+        What::Box { area, .. } | What::Edge { area, .. } | What::Glow { area } => Part::around(area),
         What::Shadow { area, soft, .. } => {
             let grow = model::Vec2::new(*soft, *soft);
             Part::around(&Area { min: area.min - grow, max: area.max + grow })
@@ -479,7 +483,9 @@ pub(crate) const fn mixed(all: u64, next: u64) -> u64 {
 fn number(shape: &Shape) -> u64 {
     let ink = |i: Ink| u64::from(u32::from_be_bytes([i.a, i.r, i.g, i.b]));
     let place = |all, a: &Area| {
-        [a.min.x, a.min.y, a.max.x, a.max.y].into_iter().fold(all, |all, v| mixed(all, u64::from(v.to_bits())))
+        [a.min.x, a.min.y, a.max.x, a.max.y]
+            .into_iter()
+            .fold(all, |all, v| mixed(all, u64::from(v.to_bits())))
     };
     let float = |all, v: f32| mixed(all, u64::from(v.to_bits()));
     let corner = |all, c: &Corner| float(float(all, c.reach), c.power);
@@ -489,8 +495,9 @@ fn number(shape: &Shape) -> u64 {
         What::Edge { area, corner: c, thick } => corner(float(place(mixed(all, 2), area), *thick), c),
         What::Shadow { area, radius, soft } => float(float(place(mixed(all, 3), area), *radius), *soft),
         What::Glow { area } => place(mixed(all, 4), area),
-        What::Mask { mask, x, y, below } => {
-            mixed(mixed(mixed(all, 5 + ink(*below) * 8), mask.id), u64::from(*x as u32) << 32 | u64::from(*y as u32))
-        }
+        What::Mask { mask, x, y, below } => mixed(
+            mixed(mixed(all, 5 + ink(*below) * 8), mask.id),
+            u64::from(*x as u32) << 32 | u64::from(*y as u32),
+        ),
     }
 }

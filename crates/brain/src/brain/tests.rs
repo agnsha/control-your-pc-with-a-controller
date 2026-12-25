@@ -675,7 +675,8 @@ fn every_button_can_do_everything_and_lets_go_again() {
             wishes.layout.set(button, does);
             pc.brain.set_preferences(wishes);
             let keys = pc.pressed(|s| s.tap(button).wait_ms(50));
-            let quiet = matches!(does, Does::Nothing | Does::Middle | Does::Keyboard | Does::Laser | Does::Carry);
+            let quiet =
+                matches!(does, Does::Nothing | Does::Middle | Does::Keyboard | Does::Laser | Does::Carry);
             // The log leaves out the Windows key when it is alone.
             let quiet = quiet || does == Does::StartMenu;
             assert_eq!(keys.is_empty(), quiet, "{button:?} {does:?} {keys:?}");
@@ -922,7 +923,9 @@ fn a_page_glides_on_after_the_stick_is_let_go_and_any_button_stops_it() {
     let glided = |wishes: Preferences, then: Option<Button>| {
         let mut pc = Pc::with(SONY);
         pc.brain.set_preferences(wishes);
-        pc.play(|s| s.sticks(Vec2::new(0.0, 1.0), Vec2::ZERO).wait_ms(150).sticks(Vec2::ZERO, Vec2::ZERO).wait_ms(10));
+        pc.play(|s| {
+            s.sticks(Vec2::new(0.0, 1.0), Vec2::ZERO).wait_ms(150).sticks(Vec2::ZERO, Vec2::ZERO).wait_ms(10)
+        });
         let at = pc.wheel.y;
         if let Some(button) = then {
             pc.play(|s| s.tap(button));
@@ -975,8 +978,12 @@ fn the_sticks_carry_a_window_until_a_button_puts_it_down() {
     pc.play(|s| s.tap(Button::Top).wait_ms(20));
     assert_eq!(pc.brain.mode(), Mode::Carrying);
     let pointer = pc.pointer;
-    pc.play(|s| s.sticks(Vec2::ZERO, Vec2::new(1.0, 0.0)).wait_ms(500).sticks(Vec2::ZERO, Vec2::ZERO).wait_ms(10));
-    pc.play(|s| s.sticks(Vec2::new(0.0, -0.8), Vec2::ZERO).wait_ms(200).sticks(Vec2::ZERO, Vec2::ZERO).wait_ms(10));
+    pc.play(|s| {
+        s.sticks(Vec2::ZERO, Vec2::new(1.0, 0.0)).wait_ms(500).sticks(Vec2::ZERO, Vec2::ZERO).wait_ms(10)
+    });
+    pc.play(|s| {
+        s.sticks(Vec2::new(0.0, -0.8), Vec2::ZERO).wait_ms(200).sticks(Vec2::ZERO, Vec2::ZERO).wait_ms(10)
+    });
     let (by, grow) = pc.window;
     assert!((by.x / (0.5 * tune::CARRY_SPEED * 1_920.0) - 1.0).abs() < 0.08 && by.y == 0.0, "{by:?}");
     assert!(grow.y < -20.0 && grow.x == 0.0, "{grow:?}");
@@ -1012,7 +1019,12 @@ fn the_wheel_does_what_was_put_on_it() {
     wishes.slices[2] = Does::Paste;
     pc.brain.set_preferences(wishes);
     let right = |s: &mut PadScript| {
-        s.down(Button::L1).wait_ms(50).sticks(Vec2::ZERO, Vec2::new(1.0, 0.0)).wait_ms(50).up(Button::L1).wait_ms(20);
+        s.down(Button::L1)
+            .wait_ms(50)
+            .sticks(Vec2::ZERO, Vec2::new(1.0, 0.0))
+            .wait_ms(50)
+            .up(Button::L1)
+            .wait_ms(20);
     };
     let keys = pc.pressed(|s| {
         right(s);

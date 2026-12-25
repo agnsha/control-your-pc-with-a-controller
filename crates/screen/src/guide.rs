@@ -171,7 +171,9 @@ impl Guide {
 
         let mut over = false;
         let skip = Area::new(24.0, WINDOW.1 - 62.0, 128.0, WINDOW.1 - 26.0);
-        if self.step != Step::Done && ui.button(id("guide skip", 0), skip, None, "Skip all", Kind::Quiet) || ui.escape {
+        if self.step != Step::Done && ui.button(id("guide skip", 0), skip, None, "Skip all", Kind::Quiet)
+            || ui.escape
+        {
             over = true;
         }
         let y = WINDOW.1 - 64.0;
@@ -185,10 +187,10 @@ impl Guide {
         }
         let next = Area::new(884.0, y, 1_010.0, y + 40.0);
         let is_plain = matches!(self.step, Step::More | Step::Done) || self.done_s.is_some();
-        let (says, kind) = match self.step {
-            Step::Done => ("Start", Kind::Main),
-            _ if is_plain => ("Next", Kind::Main),
-            _ => ("Skip this", Kind::Plain),
+        let (says, kind) = match (self.step == Step::Done, is_plain) {
+            (true, _) => ("Start", Kind::Main),
+            (false, true) => ("Next", Kind::Main),
+            (false, false) => ("Skip this", Kind::Plain),
         };
         let clicked = ui.button(id("guide next", 0), next, None, says, kind);
         let waited = self.done_s.is_some_and(|done| now_s - done > ENJOYS);
@@ -242,7 +244,11 @@ impl Guide {
                 if self.was && facts.on {
                     self.done(now_s);
                 }
-                let says = if self.was && !facts.on { "Quiet now. Once more, please." } else { "Waiting for both buttons" };
+                let says = if self.was && !facts.on {
+                    "Quiet now. Once more, please."
+                } else {
+                    "Waiting for both buttons"
+                };
                 self.tell(ui, area.min + at(0.0, 60.0), says);
             }
             Step::More => more(ui, wants, facts, area),
@@ -281,7 +287,8 @@ impl Guide {
         }
         self.tell(ui, area.min + at(0.0, 60.0), "Looking for a controller");
         let place = Area { min: area.min + at(0.0, 96.0), max: area.min + at(236.0, 136.0) };
-        if ui.button(id("guide bluetooth", 0), place, Some("bluetooth"), "Bluetooth in Windows", Kind::Plain) {
+        if ui.button(id("guide bluetooth", 0), place, Some("bluetooth"), "Bluetooth in Windows", Kind::Plain)
+        {
             wants.push(Want::WayOut(WayOut::Bluetooth));
         }
     }
@@ -300,7 +307,11 @@ impl Guide {
         ui.c.ring(goal, 34.0, 2.0, theme.accent.mix(theme.good, on));
         // A way to the circle.
         for i in 0..7 {
-            ui.c.dot(field.min + at(70.0 + i as f32 * 30.0, 110.0), 2.5, theme.faint.fade(0.25 + i as f32 * 0.08));
+            ui.c.dot(
+                field.min + at(70.0 + i as f32 * 30.0, 110.0),
+                2.5,
+                theme.faint.fade(0.25 + i as f32 * 0.08),
+            );
         }
         self.tell(ui, at(area.min.x, field.max.y + 40.0), "Bring the pointer into the circle");
     }

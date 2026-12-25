@@ -133,6 +133,7 @@ mod tests {
             self.0.lock().unwrap().extend_from_slice(strokes);
             strokes.len()
         }
+        fn carry_window(&mut self, _: (i32, i32), _: (i32, i32)) {}
         fn pointer(&self) -> Option<(i32, i32)> {
             Some((10, 10))
         }

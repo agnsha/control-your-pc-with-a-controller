@@ -1,10 +1,11 @@
 //! The app's folder: settings, notes and the list of buttons.
 
 use crate::settings::Choices;
+use crate::troubles::Trouble;
 use brain::Habits;
 use std::fs;
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 const FOLDER: &str = "Controller app";
@@ -61,11 +62,25 @@ impl Files {
         self.folder.join("what it learned.txt")
     }
 
-    /// Reads it. Nothing, when there is none or it is damaged.
+    /// Reads it. A damaged one is put aside and learning begins again.
     #[must_use]
-    pub fn habits(&self) -> Habits {
-        let text = fs::read_to_string(self.learned()).unwrap_or_default();
-        Habits::from_text(&text).unwrap_or_default()
+    pub fn habits(&self) -> (Habits, Option<Trouble>) {
+        let bytes = match fs::read(self.learned()) {
+            Ok(bytes) => bytes,
+            // The first start, or somebody deleted it.
+            Err(_) => return (Habits::default(), None),
+        };
+        if let Some(habits) = std::str::from_utf8(&bytes).ok().and_then(Habits::from_text) {
+            return (habits, None);
+        }
+        put_aside(&self.learned());
+        (Habits::default(), Some(Trouble::LearnedDamaged))
+    }
+
+    /// Where all of it is.
+    #[must_use]
+    pub fn folder(&self) -> &Path {
+        &self.folder
     }
 
     /// Writes it, or removes the file when there is nothing to know.
@@ -94,9 +109,9 @@ impl Files {
         self.folder.join("crash.txt")
     }
 
-    /// The settings, if they changed since the last time, and something to
-    /// tell the person when a line makes no sense.
-    pub fn new_settings(&mut self) -> Option<(Choices, Option<String>)> {
+    /// The settings, if they changed since the last time, and what is wrong
+    /// with the file.
+    pub fn new_settings(&mut self) -> Option<(Choices, Option<Trouble>)> {
         let from = fs::metadata(self.settings()).and_then(|about| about.modified()).ok()?;
         if self.settings_from.replace(from) == Some(from) {
             return None;
@@ -107,17 +122,20 @@ impl Files {
             return None;
         };
         let Some(text) = as_text(&bytes) else {
-            return Some((
-                self.last_good.clone(),
-                Some("settings.txt can't be read, so nothing has changed.".into()),
-            ));
+            return Some((self.last_good.clone(), Some(Trouble::SettingsUnreadable)));
         };
         let (settings, wrong) = Choices::from_text(&text, &self.last_good);
         self.last_good.clone_from(&settings);
-        let complaint = wrong.first().map(|line| {
-            format!("Line {line} of settings.txt makes no sense, so its last good value counts.")
-        });
-        Some((settings, complaint))
+        Some((settings, (!wrong.is_empty()).then_some(Trouble::SettingsLine)))
+    }
+
+    /// Puts a file that is no text aside, and writes a new one.
+    ///
+    /// # Errors
+    /// If the file can't be written.
+    pub fn renew_settings(&mut self, settings: &Choices) -> io::Result<()> {
+        put_aside(&self.settings());
+        self.keep_settings(settings)
     }
 
     /// Writes changed settings.
@@ -129,6 +147,15 @@ impl Files {
         support::replace_file(&self.settings(), &settings.to_text())?;
         self.settings_from = fs::metadata(self.settings())?.modified().ok();
         Ok(())
+    }
+}
+
+/// Keeps a damaged file beside the new one, for whoever wants to save
+/// something out of it.
+fn put_aside(file: &Path) {
+    let name = file.file_stem().unwrap_or_default().to_string_lossy();
+    if fs::rename(file, file.with_file_name(format!("{name} (damaged).txt"))).is_err() {
+        // The new one is written over it.
     }
 }
 
@@ -148,7 +175,6 @@ fn as_text(bytes: &[u8]) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::Path;
 
     /// Keeps others from reading the file, until the answer is dropped.
     #[cfg(windows)]
@@ -195,7 +221,7 @@ mod tests {
         fs::File::options().write(true).open(files.settings()).unwrap().set_modified(later).unwrap();
         let (settings, complaint) = files.new_settings().unwrap();
         assert_eq!(settings.usual.brain.scroll_speed, 2.0);
-        assert!(complaint.unwrap().contains("Line 1"));
+        assert_eq!(complaint, Some(Trouble::SettingsLine));
 
         // Whatever kind of text an editor makes of it.
         let write = |bytes: &[u8], seconds| {
@@ -219,7 +245,10 @@ mod tests {
         write(&[0x80, 0xFE, 0x00, 0x9F], 10);
         let (settings, complaint) = files.new_settings().unwrap();
         assert_eq!(settings.usual.brain.scroll_speed, 4.0, "garbage changes nothing");
-        assert!(complaint.is_some());
+        assert_eq!(complaint, Some(Trouble::SettingsUnreadable));
+        files.renew_settings(&settings).unwrap();
+        assert!(folder.join("settings (damaged).txt").exists(), "nothing of the person's is thrown away");
+        assert_eq!(files.new_settings(), None);
         write(b"rumble = maybe", 15);
 
         // Another program can hold the file for a moment.
@@ -230,15 +259,19 @@ mod tests {
         assert!(files.new_settings().is_some(), "it is read as soon as that works");
 
         // What was learned comes and goes.
-        assert!(files.habits().is_empty());
-        let learned = Habits::from_text("habits 1\npushes 0.5 0 0 0 0 0 0\nprogram a\noften b 2\n").unwrap();
+        assert_eq!(files.habits(), (Habits::default(), None));
+        let learned = Habits::from_text("habits 1\npushes 0.5 0 0 0 0 0 0\n").unwrap();
         files.keep_habits(&learned).unwrap();
-        assert_eq!(files.habits(), learned);
+        assert_eq!(files.habits(), (learned, None));
         files.keep_habits(&Habits::default()).unwrap();
         files.keep_habits(&Habits::default()).unwrap();
         assert!(!files.learned().exists());
-        fs::write(files.learned(), "garbage").unwrap();
-        assert!(files.habits().is_empty());
+        for garbage in [&b"garbage"[..], &[0xFF, 0xFE, 0x00], b""] {
+            fs::write(files.learned(), garbage).unwrap();
+            assert_eq!(files.habits(), (Habits::default(), Some(Trouble::LearnedDamaged)));
+            assert_eq!(files.habits(), (Habits::default(), None), "it is told once");
+        }
+        assert_eq!(fs::read(folder.join("what it learned (damaged).txt")).unwrap(), b"");
 
         // A second start leaves the person's settings alone.
         drop(Files::at(folder.clone()));

@@ -195,9 +195,7 @@ impl Pc {
                     screen.contains(*at)
                 }
                 Action::Scroll(by) => by.is_finite(),
-                Action::Window { by, grow } => {
-                    by.is_finite() && grow.is_finite() && mode == Mode::Carrying
-                }
+                Action::Window { by, grow } => by.is_finite() && grow.is_finite() && mode == Mode::Carrying,
                 Action::Feel(_) => continue,
                 Action::Edit(_) => mode == Mode::Typing,
             };

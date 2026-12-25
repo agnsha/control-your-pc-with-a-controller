@@ -164,7 +164,12 @@ impl Ui {
             && let Some(hit) = self.hits.iter().find(|hit| hit.id == focus)
         {
             let grow = Vec2::new(3.0, 3.0);
-            self.c.edge_in_pixels(Area { min: hit.area.min - grow, max: hit.area.max + grow }, 12.0, 2.0, self.t.accent);
+            self.c.edge_in_pixels(
+                Area { min: hit.area.min - grow, max: hit.area.max + grow },
+                12.0,
+                2.0,
+                self.t.accent,
+            );
         }
         self.c.finish(self.t.back);
         std::mem::swap(&mut self.seen, &mut self.hits);
@@ -195,7 +200,8 @@ impl Ui {
         if let Some(area) = on_screen {
             self.hits.push(Hit { id, area, kind: TargetKind::Click });
         }
-        let over = self.at.is_some_and(|at| on_screen.is_some_and(|a| a.contains(at)) && self.under(at) == Some(id));
+        let over =
+            self.at.is_some_and(|at| on_screen.is_some_and(|a| a.contains(at)) && self.under(at) == Some(id));
         let down = self.held == Some(id) && over;
         Touch {
             over: self.m.fade(id ^ 1, over && self.held.is_none_or(|held| held == id)),
@@ -265,7 +271,12 @@ impl Ui {
             let mut x = area.middle().x;
             if let Some(icon) = icon {
                 let whole = wide + if says.is_empty() { 0.0 } else { 23.0 };
-                ui.c.icon(icon, Vec2::new(x - whole / 2.0 + if says.is_empty() { 0.0 } else { 8.0 }, area.middle().y), 16.0, ink);
+                ui.c.icon(
+                    icon,
+                    Vec2::new(x - whole / 2.0 + if says.is_empty() { 0.0 } else { 8.0 }, area.middle().y),
+                    16.0,
+                    ink,
+                );
                 x += 11.5;
             }
             ui.c.text(says, Vec2::new(x, area.middle().y + 5.0), face, Align::Center, ink);
@@ -309,7 +320,8 @@ impl Ui {
             .then(|| self.mouse())
             .flatten()
             .map(|at| ((at.x - left) / (right - left)).clamp(0.0, 1.0));
-        let pushed = self.pushed.filter(|(whose, _)| *whose == id).map(|(_, by)| (share + by).clamp(0.0, 1.0));
+        let pushed =
+            self.pushed.filter(|(whose, _)| *whose == id).map(|(_, by)| (share + by).clamp(0.0, 1.0));
         // Under the hand it is where the hand is, and else it glides.
         let share = dragged.or(pushed).unwrap_or(share);
         let shown = if dragged.is_some() {
@@ -342,7 +354,11 @@ impl Ui {
         let left = area.min.x + place * each + 3.0;
         let thumb = Area::new(left, area.min.y + 3.0, left + each - 6.0, area.max.y - 3.0);
         self.c.shadow(thumb, radius, 4.0, 1.0, theme.shadow.fade(0.6));
-        self.c.glide(thumb, radius - 3.0, if theme.dark { theme.raised_over.mix(theme.text, 0.12) } else { theme.card });
+        self.c.glide(
+            thumb,
+            radius - 3.0,
+            if theme.dark { theme.raised_over.mix(theme.text, 0.12) } else { theme.card },
+        );
         let mut picked = None;
         for (i, name) in names.iter().enumerate() {
             let x = area.min.x + each * i as f32;

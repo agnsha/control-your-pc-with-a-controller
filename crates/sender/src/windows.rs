@@ -3,7 +3,8 @@
 
 use crate::send::{Outlet, Stroke, as_set_up, share_of};
 use model::PcKey;
-use windows::Win32::Foundation::POINT;
+use std::time::{Duration, Instant};
+use windows::Win32::Foundation::{HWND, POINT, RECT};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY,
     KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, MAPVK_VK_TO_VSC, MOUSE_EVENT_FLAGS, MOUSEEVENTF_ABSOLUTE,
@@ -11,13 +12,15 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     MOUSEEVENTF_MIDDLEUP, MOUSEEVENTF_MOVE, MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP,
     MOUSEEVENTF_VIRTUALDESK, MOUSEEVENTF_WHEEL, MOUSEINPUT, MapVirtualKeyW, SendInput, VIRTUAL_KEY, VK_BACK,
     VK_BROWSER_BACK, VK_BROWSER_FORWARD, VK_C, VK_CONTROL, VK_D, VK_DOWN, VK_ESCAPE, VK_F, VK_F5, VK_F11,
-    VK_H, VK_LEFT, VK_LWIN, VK_MEDIA_NEXT_TRACK, VK_MEDIA_PLAY_PAUSE, VK_MEDIA_PREV_TRACK, VK_MENU,
-    VK_OEM_PERIOD, VK_RETURN, VK_RIGHT, VK_SHIFT, VK_SNAPSHOT, VK_T, VK_TAB, VK_UP, VK_V, VK_VOLUME_DOWN,
-    VK_VOLUME_MUTE, VK_VOLUME_UP, VK_W, VK_Z,
+    VK_H, VK_LEFT, VK_LWIN, VK_MEDIA_NEXT_TRACK, VK_MEDIA_PLAY_PAUSE, VK_MEDIA_PREV_TRACK, VK_MENU, VK_NEXT,
+    VK_OEM_PERIOD, VK_PRIOR, VK_RETURN, VK_RIGHT, VK_SHIFT, VK_SNAPSHOT, VK_T, VK_TAB, VK_UP, VK_V,
+    VK_VOLUME_DOWN, VK_VOLUME_MUTE, VK_VOLUME_UP, VK_W, VK_Z,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetCursorPos, GetSystemMetrics, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_SWAPBUTTON, SM_XVIRTUALSCREEN,
-    SM_YVIRTUALSCREEN,
+    GWL_STYLE, GetClassNameW, GetCursorPos, GetForegroundWindow, GetSystemMetrics, GetWindowLongW,
+    GetWindowRect, IsZoomed, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_SWAPBUTTON, SM_XVIRTUALSCREEN,
+    SM_YVIRTUALSCREEN, SW_RESTORE, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOZORDER, SetWindowPos,
+    ShowWindow, WS_THICKFRAME,
 };
 
 /// Marks what this app sends, so it can tell its own strokes from others.
@@ -27,7 +30,20 @@ const FROM_THIS_APP: usize = 0x5041_4431;
 #[derive(Default)]
 pub struct WindowsOutlet {
     ready: Vec<INPUT>,
+    carried: Option<Carried>,
 }
+
+/// A window that is being moved. Its program may take a moment to follow, so
+/// what counts is where it was sent last and not where it is.
+#[derive(Clone, Copy)]
+struct Carried {
+    window: HWND,
+    to: RECT,
+    when: Instant,
+}
+
+/// After this long it may have gone elsewhere by itself.
+const CARRIED_FOR: Duration = Duration::from_millis(400);
 
 impl std::fmt::Debug for WindowsOutlet {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -52,6 +68,68 @@ impl Outlet for WindowsOutlet {
         // SAFETY: `at` is valid for writing.
         unsafe { GetCursorPos(&raw mut at) }.ok().map(|()| (at.x, at.y))
     }
+
+    fn carry_window(&mut self, by: (i32, i32), grow: (i32, i32)) {
+        // SAFETY: a plain question.
+        let window = unsafe { GetForegroundWindow() };
+        let now = Instant::now();
+        let before = self.carried.filter(|c| c.window == window && now.duration_since(c.when) < CARRIED_FOR);
+        let Some(at) = before.map(|c| c.to).or_else(|| can_be_carried(window)) else { return };
+        // SAFETY: plain questions about a window.
+        let sizes = unsafe { GetWindowLongW(window, GWL_STYLE) } as u32 & WS_THICKFRAME.0 != 0;
+        let to = carry(at, by, if sizes { grow } else { (0, 0) }, whole_desktop());
+        self.carried = Some(Carried { window, to, when: now });
+        let flags = SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS;
+        let (width, height) = (to.right - to.left, to.bottom - to.top);
+        // SAFETY: a window that has closed since only gives an error.
+        if unsafe { SetWindowPos(window, None, to.left, to.top, width, height, flags) }.is_err() {
+            // It belongs to an administrator, or is gone.
+            self.carried = None;
+        }
+    }
+}
+
+/// Where a window is, if a person would call it one. The desktop and the
+/// taskbar stay where they are.
+fn can_be_carried(window: HWND) -> Option<RECT> {
+    let mut name = [0_u16; 64];
+    let mut at = RECT::default();
+    // SAFETY: the answers go to locals; a window that is gone gives none.
+    unsafe {
+        let long = GetClassNameW(window, &mut name) as usize;
+        let name = String::from_utf16_lossy(name.get(..long)?);
+        if long == 0 || ["Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd"].contains(&&*name) {
+            return None;
+        }
+        if IsZoomed(window).as_bool() {
+            // As with a mouse: it leaves the edges when it is moved.
+            let _was_visible = ShowWindow(window, SW_RESTORE);
+        }
+        GetWindowRect(window, &raw mut at).ok()?;
+    }
+    Some(at)
+}
+
+fn whole_desktop() -> RECT {
+    // SAFETY: always callable.
+    let [left, top, width, height] =
+        [SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN]
+            .map(|what| unsafe { GetSystemMetrics(what) });
+    RECT { left, top, right: left + width, bottom: top + height }
+}
+
+/// Moves and sizes a place, and keeps enough of it on the desktop to get it
+/// back.
+fn carry(at: RECT, by: (i32, i32), grow: (i32, i32), desktop: RECT) -> RECT {
+    const LEAST: (i32, i32) = (320, 200);
+    const SEEN: i32 = 120;
+    let width = at.right - at.left;
+    let height = at.bottom - at.top;
+    let wide = (width + grow.0).clamp(LEAST.0.min(width), (desktop.right - desktop.left).max(width));
+    let high = (height + grow.1).clamp(LEAST.1.min(height), (desktop.bottom - desktop.top).max(height));
+    let left = (at.left + by.0).clamp(desktop.left - wide + SEEN, (desktop.right - SEEN).max(desktop.left));
+    let top = (at.top + by.1).clamp(desktop.top, (desktop.bottom - SEEN / 2).max(desktop.top));
+    RECT { left, top, right: left + wide, bottom: top + high }
 }
 
 fn input(stroke: Stroke) -> INPUT {
@@ -154,6 +232,8 @@ fn key_code(key: PcKey) -> (VIRTUAL_KEY, bool) {
         PcKey::F11 => (VK_F11, false),
         PcKey::Forward => (VK_BROWSER_FORWARD, true),
         PcKey::F => (VK_F, false),
+        PcKey::PageUp => (VK_PRIOR, true),
+        PcKey::PageDown => (VK_NEXT, true),
         PcKey::NextTrack => (VK_MEDIA_NEXT_TRACK, true),
         PcKey::PreviousTrack => (VK_MEDIA_PREV_TRACK, true),
     }

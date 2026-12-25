@@ -28,7 +28,9 @@ pub(crate) fn home(w: &mut Window, facts: &Facts) {
     let there = facts.pad.name.is_some();
     let (says, under) = match (there, facts.on) {
         (true, true) => ("Ready when you are", "Your controller moves the pointer."),
-        (true, false) => ("Taking a break", facts.why_off.unwrap_or("Switched off. The controller does nothing.")),
+        (true, false) => {
+            ("Taking a break", facts.why_off.unwrap_or("Switched off. The controller does nothing."))
+        }
         (false, _) => ("Connect your controller", "With a cable, or over Bluetooth."),
     };
     ui.enters("home", 0, |ui| {
@@ -36,7 +38,8 @@ pub(crate) fn home(w: &mut Window, facts: &Facts) {
         if !there {
             // There is nothing to switch, but something to do.
             let place = Area::new(RIGHT - 206.0, 30.0, RIGHT, 68.0);
-            if ui.button(id("home bluetooth", 0), place, Some("bluetooth"), "Bluetooth settings", Kind::Main) {
+            if ui.button(id("home bluetooth", 0), place, Some("bluetooth"), "Bluetooth settings", Kind::Main)
+            {
                 w.wants.push(Want::WayOut(WayOut::Bluetooth));
             }
             return;
@@ -106,7 +109,8 @@ fn fixed_rows(ui: &mut Ui, facts: &Facts, card: Area) {
         ("Right stick", "Pointer", pushed(pad.sticks[1])),
         ("", "Flick to jump", false),
     ];
-    for (rows, x, align) in [(left, card.min.x + 22.0, Align::Left), (right, card.max.x - 22.0, Align::Right)] {
+    for (rows, x, align) in [(left, card.min.x + 22.0, Align::Left), (right, card.max.x - 22.0, Align::Right)]
+    {
         for (i, (name, does, lit)) in rows.into_iter().enumerate() {
             let y = card.min.y + 52.0 + i as f32 * 56.0;
             let lit = ui.m.fade(id(name, 41 + i), lit);
@@ -193,8 +197,18 @@ pub(crate) fn aim(w: &mut Window, facts: &Facts) {
     });
     let mut y = 284.0;
     for (i, (switch, icon, name, says)) in [
-        (Switch::LockOn, "zap", "Jump with a flick", "Flick the right stick and let go. The pointer lands on a button."),
-        (Switch::Frame, "square", "Show where it lands", "A thin, faint line around the button, for a moment."),
+        (
+            Switch::LockOn,
+            "zap",
+            "Jump with a flick",
+            "Flick the right stick and let go. The pointer lands on a button.",
+        ),
+        (
+            Switch::Frame,
+            "square",
+            "Show where it lands",
+            "A thin, faint line around the button, for a moment.",
+        ),
     ]
     .into_iter()
     .enumerate()
@@ -228,7 +242,13 @@ pub(crate) fn aim(w: &mut Window, facts: &Facts) {
 /// A few things to try the pointer on.
 fn try_here(ui: &mut Ui, card: Area, tries: &mut u32) {
     let theme = ui.t;
-    let spots = [(96.0, 52.0, 92.0), (268.0, 106.0, 120.0), (404.0, 46.0, 72.0), (560.0, 104.0, 104.0), (674.0, 50.0, 84.0)];
+    let spots = [
+        (96.0, 52.0, 92.0),
+        (268.0, 106.0, 120.0),
+        (404.0, 46.0, 72.0),
+        (560.0, 104.0, 104.0),
+        (674.0, 50.0, 84.0),
+    ];
     let names = ["Inbox", "New folder", "Save", "Downloads", "Send"];
     for (i, ((x, y, wide), name)) in spots.into_iter().zip(names).enumerate() {
         let middle = card.min + at(x, y);
@@ -238,7 +258,11 @@ fn try_here(ui: &mut Ui, card: Area, tries: &mut u32) {
             *tries = tries.wrapping_add(1);
         }
         ui.giving(touch, area, |ui| {
-            ui.c.fill(area, 10.0, theme.raised.mix(theme.raised_over, touch.over).mix(theme.accent, touch.down));
+            ui.c.fill(
+                area,
+                10.0,
+                theme.raised.mix(theme.raised_over, touch.over).mix(theme.accent, touch.down),
+            );
             let ink = theme.text.mix(theme.on_accent, touch.down);
             ui.c.text(name, area.middle() + at(0.0, 4.5), t::LABEL, Align::Center, ink);
         });
@@ -251,13 +275,28 @@ fn try_here(ui: &mut Ui, card: Area, tries: &mut u32) {
     ui.c.text(&says, at(card.min.x + 20.0, card.max.y - 16.0), t::SMALL, Align::Left, theme.faint);
 }
 
-pub(crate) fn switch_row(ui: &mut Ui, id: u64, area: Area, icon: &str, name: &str, says: &str, on: bool) -> bool {
+pub(crate) fn switch_row(
+    ui: &mut Ui,
+    id: u64,
+    area: Area,
+    icon: &str,
+    name: &str,
+    says: &str,
+    on: bool,
+) -> bool {
     let theme = ui.t;
     let y = area.middle().y;
     let lit = ui.m.fade(id ^ 0x55, on);
     ui.c.icon(icon, at(area.min.x + 30.0, y), 19.0, theme.soft.mix(theme.accent, lit));
     ui.c.text(name, at(area.min.x + 58.0, y - 3.0), t::NAME, Align::Left, theme.text);
-    ui.c.short(says, at(area.min.x + 58.0, y + 16.0), t::SMALL, area.size().x - 140.0, Align::Left, theme.soft);
+    ui.c.short(
+        says,
+        at(area.min.x + 58.0, y + 16.0),
+        t::SMALL,
+        area.size().x - 140.0,
+        Align::Left,
+        theme.soft,
+    );
     ui.switch(id, area, at(area.max.x - 62.0, y - 13.0), on)
 }
 
@@ -296,18 +335,78 @@ struct Extra {
 }
 
 const EXTRAS: [Extra; 12] = [
-    Extra { switch: Switch::Hop, icon: "move-diagonal-2", name: "Hop with the arrows", says: "The arrows go from button to button. In a text they stay arrows." },
-    Extra { switch: Switch::GlideScroll, icon: "wind", name: "Gliding pages", says: "Let go of the stick and the page glides on, as on a phone." },
-    Extra { switch: Switch::FindPointer, icon: "radar", name: "Find the pointer", says: "Shake the right stick and a ring closes in on it." },
-    Extra { switch: Switch::Wheel, icon: "circle-dot", name: "Quick wheel", says: "Hold {L1}, point with the right stick, let go. You choose the slices." },
-    Extra { switch: Switch::Carry, icon: "move", name: "Carry a window", says: "A slice on the wheel. One stick moves the window, one sizes it." },
-    Extra { switch: Switch::Laser, icon: "presentation", name: "Laser dot", says: "A slice on the wheel. A red dot on the pointer, for talks." },
-    Extra { switch: Switch::Video, icon: "clapperboard", name: "Buttons for video", says: "Play, skip and full screen while a video fills the screen." },
-    Extra { switch: Switch::Gestures, icon: "hand", name: "Touchpad gestures", says: "Two fingers zoom, and swipe back and forward." },
-    Extra { switch: Switch::Swipes, icon: "chevrons-up", name: "Very fast flicks", says: "Straight up shows all windows, straight down the taskbar." },
-    Extra { switch: Switch::SleepLight, icon: "moon", name: "Sleeping light", says: "The light goes out when you put the controller down." },
-    Extra { switch: Switch::Rumble, icon: "vibrate", name: "Ticks", says: "A small tick when the pointer lands." },
-    Extra { switch: Switch::Light, icon: "sun", name: "Light shows the mode", says: "Blue for pointing, green for speaking, red for off." },
+    Extra {
+        switch: Switch::Hop,
+        icon: "move-diagonal-2",
+        name: "Hop with the arrows",
+        says: "The arrows go from button to button. In a text they stay arrows.",
+    },
+    Extra {
+        switch: Switch::GlideScroll,
+        icon: "wind",
+        name: "Gliding pages",
+        says: "Let go of the stick and the page glides on, as on a phone.",
+    },
+    Extra {
+        switch: Switch::FindPointer,
+        icon: "radar",
+        name: "Find the pointer",
+        says: "Shake the right stick and a ring closes in on it.",
+    },
+    Extra {
+        switch: Switch::Wheel,
+        icon: "circle-dot",
+        name: "Quick wheel",
+        says: "Hold {L1}, point with the right stick, let go. You choose the slices.",
+    },
+    Extra {
+        switch: Switch::Carry,
+        icon: "move",
+        name: "Carry a window",
+        says: "A slice on the wheel. One stick moves the window, one sizes it.",
+    },
+    Extra {
+        switch: Switch::Laser,
+        icon: "presentation",
+        name: "Laser dot",
+        says: "A slice on the wheel. A red dot on the pointer, for talks.",
+    },
+    Extra {
+        switch: Switch::Video,
+        icon: "clapperboard",
+        name: "Buttons for video",
+        says: "Play, skip and full screen while a video fills the screen.",
+    },
+    Extra {
+        switch: Switch::Gestures,
+        icon: "hand",
+        name: "Touchpad gestures",
+        says: "Two fingers zoom, and swipe back and forward.",
+    },
+    Extra {
+        switch: Switch::Swipes,
+        icon: "chevrons-up",
+        name: "Very fast flicks",
+        says: "Straight up shows all windows, straight down the taskbar.",
+    },
+    Extra {
+        switch: Switch::SleepLight,
+        icon: "moon",
+        name: "Sleeping light",
+        says: "The light goes out when you put the controller down.",
+    },
+    Extra {
+        switch: Switch::Rumble,
+        icon: "vibrate",
+        name: "Ticks",
+        says: "A small tick when the pointer lands.",
+    },
+    Extra {
+        switch: Switch::Light,
+        icon: "sun",
+        name: "Light shows the mode",
+        says: "Blue for pointing, green for speaking, red for off.",
+    },
 ];
 
 pub(crate) fn extras(w: &mut Window, facts: &Facts) {
@@ -372,7 +471,12 @@ pub(crate) fn settings(w: &mut Window, facts: &Facts) {
         }
     });
     let rows = [
-        (Switch::Calm, "wind", "Less movement", "Things fade and no longer slide. Windows' own setting counts too."),
+        (
+            Switch::Calm,
+            "wind",
+            "Less movement",
+            "Things fade and no longer slide. Windows' own setting counts too.",
+        ),
         (Switch::Games, "gamepad-2", "Leave games alone", "Switches itself off while a game is in front."),
         (Switch::AutoStart, "rocket", "Start with Windows", "Without opening this window."),
     ];
@@ -394,12 +498,33 @@ pub(crate) fn settings(w: &mut Window, facts: &Facts) {
         let area = Area::new(LEFT, 362.0, RIGHT, 662.0);
         ui.card(area);
         let speech = facts.speech_needs.map(|way| ("Open", Some(way)));
-        let rows: [(&str, &str, &str, Option<(&str, Option<WayOut>)>); 5] = [
+        type Row<'a> = (&'a str, &'a str, &'a str, Option<(&'a str, Option<WayOut>)>);
+        let rows: [Row<'_>; 5] = [
             ("mic", "Speak to type", &facts.speech, speech),
-            ("rotate-ccw", "Pointer moves by itself", "Put the controller on a table and let the app measure it.", Some(("Measure", None))),
-            ("graduation-cap", "Show me around", "The guide from the first start, on your own controller.", Some(("Start", None))),
-            ("brain", "What it learned about you", "Only numbers, and only on this PC.", (facts.learned.known > 0.0).then_some(("Forget", None))),
-            ("folder-open", "Settings file", "Everything here as plain text, and more.", Some(("Open", None))),
+            (
+                "rotate-ccw",
+                "Pointer moves by itself",
+                "Put the controller on a table and let the app measure it.",
+                Some(("Measure", None)),
+            ),
+            (
+                "graduation-cap",
+                "Show me around",
+                "The guide from the first start, on your own controller.",
+                Some(("Start", None)),
+            ),
+            (
+                "brain",
+                "What it learned about you",
+                "Only numbers, and only on this PC.",
+                (facts.learned.known > 0.0).then_some(("Forget", None)),
+            ),
+            (
+                "folder-open",
+                "Settings file",
+                "Everything here as plain text, and more.",
+                Some(("Open", None)),
+            ),
         ];
         for (i, (icon, name, says, action)) in rows.into_iter().enumerate() {
             let top = 362.0 + i as f32 * 60.0;

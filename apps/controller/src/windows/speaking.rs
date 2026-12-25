@@ -1,5 +1,6 @@
 //! What to tell the person while Windows types what they say.
 
+use crate::troubles::{Trouble, signs};
 use desktop::{Hears, Listening, Missing, who_listens};
 use screen::Mood;
 use std::io;
@@ -7,10 +8,6 @@ use std::sync::Arc;
 use std::sync::mpsc::{Sender, channel};
 use std::time::{Duration, Instant};
 use support::Newest;
-
-/// When it does not stop.
-pub const STILL_LISTENS: &str =
-    "Windows is still listening. Say \"stop listening\", or click its microphone.";
 
 /// How often to ask Windows.
 pub const ASK_EVERY: Duration = Duration::from_millis(250);
@@ -115,7 +112,7 @@ impl Speaking {
     pub fn says(&self, missing: Option<Missing>, button: &str) -> (String, Mood) {
         let text = match (self.last, missing) {
             (Some(Hears::Yes), _) => "Listening. Say what you want to type.".to_owned(),
-            (Some(Hears::Never), Some(missing)) => return (explain(missing).to_owned(), Mood::Warning),
+            (Some(Hears::Never), Some(missing)) => return (trouble(missing).in_words(), Mood::Warning),
             (Some(Hears::Never), None) => {
                 let text = format!("Windows isn't listening. Click into a text box, then press {button}.");
                 return (text, Mood::Warning);
@@ -123,7 +120,7 @@ impl Speaking {
             (Some(Hears::NoLonger), _) => format!("Stopped listening. {button} starts it again."),
             (Some(Hears::Unknown), _) => "Speak when Windows shows its microphone.".to_owned(),
             (Some(Hears::Still), _) => {
-                return (STILL_LISTENS.to_owned(), Mood::Warning);
+                return (signs::STILL_LISTENS.to_owned(), Mood::Warning);
             }
             (Some(Hears::NotYet) | None, _) if self.ending => "Stopping.".to_owned(),
             (Some(Hears::NotYet) | None, _) if self.round.is_some() => "Starting voice typing.".to_owned(),
@@ -134,12 +131,12 @@ impl Speaking {
     }
 }
 
-/// What is missing, and what to do about it.
-pub const fn explain(missing: Missing) -> &'static str {
+/// What is missing, as the window says it.
+pub const fn trouble(missing: Missing) -> Trouble {
     match missing {
-        Missing::NewerWindows => "This Windows is too old for voice typing. It needs Windows 10 or 11.",
-        Missing::Microphone => "No microphone found. Connect one, then try again.",
-        Missing::Permission => "Windows blocks the microphone. Allow it in its privacy settings.",
-        Missing::OnlineSpeech => "Online speech recognition is off. Switch it on in Windows settings.",
+        Missing::NewerWindows => Trouble::SpeechTooOld,
+        Missing::Microphone => Trouble::SpeechMicrophone,
+        Missing::Permission => Trouble::SpeechPermission,
+        Missing::OnlineSpeech => Trouble::SpeechOnline,
     }
 }

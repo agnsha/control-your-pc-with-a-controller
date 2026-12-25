@@ -13,12 +13,12 @@ mod voice;
 use events::note;
 pub use events::{Desktop, Happening, Waker, show_the_other};
 pub use front::{Front, Screen, front, screen_at};
-pub use layer::Layer;
-pub use panel::{PanelKey, PanelWindow, Used};
+pub use layer::{Layer, wait_for_picture};
+pub use panel::{PanelKey, PanelWindow, TextBox, Used};
 pub use registry::{start_with_windows, starts_with_windows};
 pub use start::{
-    AlreadyRunning, OnlyOne, SettingsPage, documents, open_file, open_settings, running_programs, say,
-    see_real_pixels,
+    AlreadyRunning, OnlyOne, SettingsPage, Taste, documents, open_file, open_settings, running_programs, say,
+    see_real_pixels, taste, today,
 };
 pub use tray::{Entry, Tray};
 pub use voice::{speech_misses, who_listens};

@@ -3,11 +3,12 @@
 //! Everything here runs on the input thread, and nothing here waits.
 
 use crate::settings::Settings;
+use crate::troubles::signs;
 use brain::{Brain, Decision, Desk, Does, Habits, Mode, News, OffReason, View};
 use model::tuning::{reading, showing as tune};
 use model::{Action, Area, ButtonSet, Feel, Link, PadEvent, PadId, PadInfo, PadRecord, PcKey, Vec2};
 use motion::{HoldStillState, Motion};
-use screen::{ButtonNames, Mood};
+use screen::{ButtonNames, Learned, Mood};
 use sender::{Outlet, Sender};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Arc;
@@ -38,6 +39,8 @@ pub struct Show {
     pub quick: bool,
     /// Counted from the top, clockwise.
     pub slice: Option<usize>,
+    /// What the slices do.
+    pub slices: [Does; 8],
     /// A line for the person.
     pub sign: Option<(String, Mood)>,
     /// The screen to show it on.
@@ -52,6 +55,14 @@ pub struct Show {
     pub device: Option<Device>,
     /// What is pressed and pushed, while the app's window wants to know.
     pub live: Option<Live>,
+    /// What was learned, for the same window.
+    pub learned: Option<Learned>,
+    /// Where the pointer is, while something floats on it.
+    pub pointer: Option<Vec2>,
+    /// The dot of light is on it.
+    pub laser: bool,
+    /// Goes up when the person asks where the pointer is.
+    pub searches: u32,
 }
 
 /// A controller, as the window shows it.
@@ -120,6 +131,8 @@ pub enum Told {
     Window(bool),
     /// What was learned earlier, or nothing, to start over.
     Habits(Box<Habits>),
+    /// Which day it is, counted since 1970.
+    Day(u32),
 }
 
 /// What the session wants from the thread around it.
@@ -196,6 +209,11 @@ pub struct Session<O: Outlet> {
     /// When the person clicked something, until what was learned is kept.
     learned_us: Option<u64>,
     shows_low: bool,
+    rest: Rest,
+    /// Until when something floats on the pointer.
+    found: (u32, u64),
+    /// For the window. Counting it anew for each picture would be a waste.
+    knows: Option<Learned>,
 }
 
 impl<O: Outlet> Session<O> {
@@ -231,6 +249,9 @@ impl<O: Outlet> Session<O> {
             window_open: false,
             learned_us: None,
             shows_low: false,
+            rest: Rest::default(),
+            found: (0, 0),
+            knows: None,
         }
     }
 
@@ -263,8 +284,7 @@ impl<O: Outlet> Session<O> {
             Told::OutOfReach(is) => {
                 self.sender.out_of_reach(is);
                 if is {
-                    let text = "This window runs as administrator, so Windows blocks the controller there.";
-                    self.say(text, Mood::Warning);
+                    self.say(signs::OUT_OF_REACH, Mood::Warning);
                 }
             }
             Told::ScreensChanged => self.find_screen(),
@@ -290,9 +310,14 @@ impl<O: Outlet> Session<O> {
             }
             Told::Say(text, mood) => self.say(text, mood),
             Told::Program(program) => self.program = program,
-            Told::Window(open) => self.window_open = open,
+            Told::Window(open) => {
+                self.window_open = open;
+                self.knows = None;
+            }
+            Told::Day(day) => self.brain.set_day(day),
             Told::Habits(habits) => {
                 self.brain.set_habits(*habits);
+                self.knows = None;
                 self.learned_us = None;
             }
         }
@@ -322,6 +347,13 @@ impl<O: Outlet> Session<O> {
             self.now_us = now_us;
             self.say(text, mood);
         }
+        if self.found.0 != self.brain.searches() {
+            self.found = (self.brain.searches(), now_us + tune::FOUND_US);
+        }
+        let on_pointer = self.brain.laser() || now_us < self.found.1;
+        if self.window_open && self.knows.is_none() {
+            self.knows = Some(learned(self.brain.habits()));
+        }
         let pad = self.active.and_then(|id| self.pads.get(&id));
         let quick = self.quick_since_us.is_some_and(|t| now_us.saturating_sub(t) >= tune::QUICK_AFTER_US);
         Show {
@@ -330,6 +362,7 @@ impl<O: Outlet> Session<O> {
             names: ButtonNames(pad.map_or(model::PadFamily::Other, |p| p.info.family)),
             quick,
             slice: self.brain.slice(),
+            slices: self.settings.brain.slices,
             sign: self.sign.as_ref().map(|s| (s.text.clone(), s.mood)),
             place: self.place,
             at_top: self.at_top,
@@ -342,6 +375,10 @@ impl<O: Outlet> Session<O> {
                 gyro: p.info.abilities.gyro,
             }),
             live: self.before.as_ref().filter(|_| self.window_open).map(Live::of),
+            learned: self.knows.clone().filter(|_| self.window_open),
+            pointer: on_pointer.then(|| self.sender.pointer()),
+            laser: self.brain.laser(),
+            searches: self.brain.searches(),
         }
     }
 
@@ -419,7 +456,7 @@ impl<O: Outlet> Session<O> {
         self.before = None;
         let decision = self.brain.happened(News::PadLost);
         self.carry_out(decision, wishes);
-        self.say("The controller is gone. Nothing is held down.", Mood::Off);
+        self.say(signs::GONE, Mood::Off);
         if let Some(other) = self.pads.keys().next().copied() {
             self.use_pad(other, wishes);
         }
@@ -448,10 +485,11 @@ impl<O: Outlet> Session<O> {
         self.check_mouse(pointer, wishes);
         self.check_hands(record, wishes);
         self.check_stillness();
+        self.check_rest(record, wishes);
         let wireless = self.pads.get(&record.pad).is_some_and(|p| p.info.link != model::Link::Cable);
         if wireless && self.signal.is_weak(record) {
             wishes.push(Wish::Log("weak signal".into()));
-            self.say("The controller's signal is weak. Move closer, or use a cable.", Mood::Warning);
+            self.say(signs::WEAK, Mood::Warning);
         }
     }
 
@@ -512,7 +550,7 @@ impl<O: Outlet> Session<O> {
         let (text, mood) = match self.motion.hold_still_state() {
             HoldStillState::Idle | HoldStillState::Measuring => return,
             HoldStillState::Done => ("Done. The pointer should stay where it is now.", Mood::Typing),
-            HoldStillState::Moved => ("It moved, so nothing was changed. Please try again.", Mood::Warning),
+            HoldStillState::Moved => (signs::MOVED, Mood::Warning),
         };
         self.stillness = Stillness::Known;
         self.say(text, mood);
@@ -534,10 +572,20 @@ impl<O: Outlet> Session<O> {
         let is_off = matches!(self.brain.mode(), Mode::Off(_));
         let low = self.active.and_then(|id| self.pads.get(&id)).is_some_and(Pad::is_low);
         match feel {
+            Feel::Light(..) if self.rest.sleeps && self.settings.sleep_light => Feel::Light(0, 0, 0),
             Feel::Light(..) if is_off => feel,
             Feel::Light(..) if !self.settings.light => PLAIN_LIGHT,
             Feel::Light(..) if low => LOW_LIGHT,
             Feel::Light(..) | Feel::Tick | Feel::Buzz => feel,
+        }
+    }
+
+    /// The light goes out when the controller lies on the table, and comes
+    /// back when somebody picks it up.
+    fn check_rest(&mut self, record: &PadRecord, wishes: &mut Vec<Wish>) {
+        if self.rest.changes(record) && self.settings.sleep_light {
+            let light = self.colour(self.brain.light());
+            wishes.push(Wish::Feel(record.pad, light));
         }
     }
 
@@ -598,6 +646,7 @@ impl<O: Outlet> Session<O> {
                     self.when.changed(self.now_us);
                     if matches!(key, PcKey::MouseLeft | PcKey::MouseRight) {
                         self.learned_us.get_or_insert(self.now_us);
+                        self.knows = None;
                     }
                 }
                 Action::Up(_) => self.when.changed(self.now_us),
@@ -607,6 +656,11 @@ impl<O: Outlet> Session<O> {
                     if let (Some(pad), true) = (self.active, wanted) {
                         wishes.push(Wish::Feel(pad, self.colour(*feel)));
                     }
+                }
+                Action::Window { .. } => {
+                    // Everything in it is somewhere else now.
+                    self.board.wipe();
+                    self.when.changed(self.now_us);
                 }
                 Action::Edit(_) | Action::MoveBy(_) | Action::MoveTo(_) => {}
             }
@@ -621,7 +675,8 @@ impl<O: Outlet> Session<O> {
         match mode {
             Mode::Typing => self.choose_side(),
             Mode::Quick => self.quick_since_us = Some(self.now_us),
-            Mode::Writing { .. } | Mode::Picking(_) => {}
+            // The line at the foot of the screen tells about these.
+            Mode::Writing { .. } | Mode::Picking(_) | Mode::Carrying => {}
             Mode::Moving => {
                 if !was_quick {
                     self.when.changed(self.now_us);
@@ -639,11 +694,40 @@ impl<O: Outlet> Session<O> {
                 );
             }
             Mode::Off(OffReason::Game) => {
-                self.say("A game is in front, so the controller is left to it.", Mood::Off);
+                self.say(signs::GAME, Mood::Off);
             }
             Mode::Off(OffReason::PadLost | OffReason::Locked) => {}
         }
     }
+}
+
+/// Is the controller in somebody's hands?
+#[derive(Clone, Copy, Debug, Default)]
+struct Rest {
+    before: Option<PadRecord>,
+    since_us: Option<u64>,
+    sleeps: bool,
+}
+
+impl Rest {
+    /// True when it has just been put down for a while, or picked up.
+    fn changes(&mut self, record: &PadRecord) -> bool {
+        let before = self.before.replace(*record);
+        let turns = record.motion.is_some_and(|m| m.gyro.length() > tune::PICKED_UP);
+        let used = turns || before.is_none_or(|before| is_touched(record, &before));
+        if used {
+            self.since_us = None;
+            return std::mem::take(&mut self.sleeps);
+        }
+        let since = *self.since_us.get_or_insert(record.time_us);
+        let long = record.time_us.saturating_sub(since) >= tune::SLEEPS_AFTER_US;
+        long && !std::mem::replace(&mut self.sleeps, true)
+    }
+}
+
+/// What the window shows about learning.
+pub fn learned(habits: &Habits) -> Learned {
+    Learned { known: habits.known(), days: habits.days().iter().map(|d| (d.meant, d.first)).collect() }
 }
 
 /// Notices readings that come in with holes, as over a weak Bluetooth link.
