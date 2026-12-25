@@ -187,7 +187,7 @@ impl Does {
             Self::Copy => "Copy",
             Self::Paste => "Paste",
             Self::Undo => "Undo",
-            Self::Middle => "Pointer to the middle",
+            Self::Middle => "Next move, or the middle",
             Self::StartMenu => "Start menu",
             Self::Windows => "Open windows",
             Self::Taskbar => "Taskbar",

@@ -18,7 +18,7 @@ FROM THE FIRST START (blue light)
                        (without a gyro, L2 makes the right stick slow)
   Touchpad             One finger moves the pointer.
   Left stick, pressed  Middle click *
-  Right stick, pressed Pointer to the middle of the screen *
+  Right stick, pressed The next move, or else the middle of the screen *
   Options (Menu)       Start menu *
   Share (View)         Screenshot *
   PS (Xbox, Home)      Quick menu *
