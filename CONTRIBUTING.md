@@ -1,38 +1,37 @@
 # Working on it
 
-Thank you for looking inside. This is what helps.
+Thank you for looking inside. This is what helps. What you need to build is in the [README](README.md).
 
 ## Before you send something
 
-    cargo fmt
-    cargo clippy --workspace --all-targets -- -D warnings
-    cargo test --workspace
+    cargo fmt --all
+    cargo clippy --release --workspace --all-targets -- -D warnings
+    cargo test --release --workspace --exclude sender --exclude desktop
 
-All of that runs on Linux, without a controller. If you touched a part that talks to Windows, also run its tests there, or with Wine:
+None of this needs a controller. One test in `targets` opens a window for a few seconds.
 
-    cargo test --target x86_64-pc-windows-gnu -p sender -p desktop
-    cargo test --target x86_64-pc-windows-gnu -p targets -- --ignored
+The other tests type and click for real, so only run them if you touched those parts, and then leave mouse and keyboard alone for a minute:
 
-These press real keys and click, so leave the mouse alone for a minute.
+    cargo test --release -p sender -p desktop
+    cargo test --release -p targets -- --ignored
 
 ## Rules that a test or the compiler watches
 
 - Only `reader`, `sender`, `desktop` and `targets` may talk to the system. `crates/model/tests/walls.rs` fails otherwise.
 - `brain` gets the time and the controller as plain data. So every decision can be played again.
-- Nothing goes online.
+- Nothing about the person goes online.
 - No `unwrap`, `expect` or `panic` outside tests. A thing that can fail has an answer: see `docs/errors.md`. A new trouble goes into that table, and a test compares the table with the app.
 - Every number that was tuned is in `crates/model/src/tuning.rs`, with its unit and its reason.
 
 ## Useful
 
-    cargo test -p screen --lib -- --ignored
-                 draws every page, light and dark, into /tmp
-    cargo test -p brain measure -- --nocapture
+    cargo test --release -p screen --lib -- --ignored
+                 draws every page, light and dark, into \tmp on the current drive
+                 (make that folder first)
+    cargo test --release -p brain measure -- --nocapture
                  how often a flick finds the right thing, for made-up people
     controller --play FILE
                  plays a recording instead of a controller
-    cargo test -p reader --test dualshock_4
-                 a DualShock 4 made of bytes, by cable and Bluetooth, on Linux
 
 ## Words in the app
 

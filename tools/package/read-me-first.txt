@@ -1,8 +1,9 @@
-CONTROLLER APP
+CONTROL YOUR PC WITH A CONTROLLER (CYPWAC)
 
 Use your whole PC with a game controller: pointer, clicks, scrolling, music and
-typing by voice, in any program. The app itself sends nothing anywhere. When
-you speak to type, Windows sends your voice to Microsoft to turn it into text.
+typing by voice, in any program. Nothing you do or say is sent anywhere.
+
+https://github.com/agnsha/control-your-pc-with-a-controller
 
 
 START IT
@@ -20,10 +21,6 @@ START IT
    "Show me around".
 7. Close the window whenever you like: the app keeps running, and its icon near
    the clock (maybe behind the little arrow) opens it again.
-
-Had version 0.3 before? Quit it first, then use the new folder. Your buttons
-stay. Everything else starts calm: most extras are off now, and you switch on
-what you want.
 
 Keep a mouse close by the first time.
 
@@ -43,7 +40,7 @@ THE FIRST FIVE MINUTES
   Square          Right click
   Left stick      Scroll
   Hold L2, tilt   Aim exactly
-  Triangle        Speak, and Windows types it. Click into a text box first.
+  Triangle        Speak, and it is typed. Click into a text box first.
                   Triangle again stops.
 
 Everything else is off. Look at the page "Extras" when you want more.
@@ -54,6 +51,12 @@ change "Jump distance" on the page "Aim". The faint line that shows where it
 landed can be switched off there as well.
 
 All buttons are in "What the buttons do".
+
+
+SPEAKING
+
+Voice typing runs on your PC (Whisper). It needs a voice model of about 190 MB,
+which you download once. The app never starts that download by itself.
 
 
 CONNECT A DUALSHOCK 4
@@ -68,14 +71,16 @@ Both do the same: tilt, touchpad, rumble and light work over Bluetooth too.
 Later on, press the PS button to connect it again. Holding the PS button for
 ten seconds switches it off. You can plug the cable in at any time to charge.
 
+Only the DualShock 4 has been used for real, over Bluetooth. Other controllers
+are read through SDL and have not been tried with this app.
+
 
 IF SOMETHING IS OFF
 
 It does not lock on to buttons:  some programs do not say where their buttons
                                  are. There the stick only moves the pointer.
-Speaking does not start:         click into a text box first. Windows needs a
-                                 microphone, the internet, and "Online speech
-                                 recognition" switched on. The app's window
+Speaking does not start:         click into a text box first. A microphone and
+                                 the voice model are needed. The app's window
                                  says what is missing, under Settings.
 Nothing happens in one window:   it runs as administrator, and Windows blocks
                                  other programs there. The app says so.
@@ -105,8 +110,8 @@ holds your settings, "notes for problems.txt", "what it learned.txt" and, after
 a crash, "crash.txt".
 The notes say which controller was used and how fast things went. They never
 hold what you typed or the names of windows. What it learned is only numbers:
-how far your pushes go, and which places you click often. "Forget" under Settings deletes
-it.
+how far your pushes go, and which places you click often. "Forget" under
+Settings deletes it.
 
 To remove everything, switch "Start with Windows" off, quit, then delete this
 folder and that one. Nothing is installed.

@@ -1,28 +1,57 @@
-# Controller app
+# Control your PC with a controller (CYPWAC)
 
-Use your whole Windows PC with a game controller. Point, click, scroll, jump from button to button with a flick of the stick, and speak to type. It is made for the DualShock 4. SDL also reads the DualSense, Xbox, Switch Pro and many other controllers; those have had less testing.
+A Windows app that lets you use your whole PC with a game controller: point, click, scroll, jump from button to button with a flick of the stick, and speak to type.
 
-- **A small push is small.** The pointer goes slowly and exactly. Push to the edge and it hurries.
-- **Flick to jump.** Flick the stick towards a button and let go. The pointer lands on it, and it learns how your thumb does that.
-- **Speak to type.** One button starts Windows' own voice typing.
-- **Everything else is off** until you want it: a quick wheel, a laser dot for talks, moving windows by stick, gliding pages and more.
-- **Nothing is sent anywhere.** The app has no way to go online. What it learns is a small file of numbers on your PC.
+## What it does
 
-The first start shows you around, one thing at a time, on your own controller.
+- A small push of the stick moves the pointer slowly and exactly; a push to the edge hurries.
+- Flick the stick towards a button and let go, and the pointer lands on it. It learns how your thumb does that.
+- Predicts your next click, shows it with a faint outline, and a right-stick press goes there.
+- Voice typing with Whisper that runs on your PC.
+- Hold actions: a button can do a second thing when it is held.
+- Your own keyboard shortcuts on buttons.
+- More actions to put on buttons, ready-made sets for browser, reading, slides and video, and other buttons for one program.
+- Can also learn from your mouse, if you switch that on.
+- Extras that are off until you want them: a quick wheel, a laser dot for talks, moving windows by stick, gliding pages, a keyboard on the screen with swipe typing.
+- Stays out of the way while a game is in front.
 
-## Build it
+The first start shows you around on your own controller.
 
-You need [Rust](https://rustup.rs) 1.100 or newer, CMake and a C compiler (SDL is built from its source).
+## Download and first start
 
-The Windows zip from Linux, which is how the releases are made:
+1. Get `controller-app.zip` from [Releases](https://github.com/agnsha/control-your-pc-with-a-controller/releases).
+2. Extract it, connect the controller, and start "Controller app".
+3. Windows may show "Windows protected your PC", because the program has no paid signature. Click "More info", then "Run anyway". If you would rather not, build it yourself (below).
 
-    rustup target add x86_64-pc-windows-gnu
-    sudo apt install mingw-w64 cmake jq zip python3
-    tools/package/make-zip.sh out
+To switch it off at any moment, hold Share and Options together for one second, or press Ctrl, Alt, Shift and P. `READ ME FIRST.txt` in the zip has the rest.
 
-On Windows, with the C++ build tools from Visual Studio, `cargo build --release -p controller` should do the same. Nobody has tried that yet, so tell us how it went.
+Close Steam and DS4Windows first. They can hide the controller or move the pointer a second time.
 
-Windows warns about programs without a paid signature. Click "More info" and "Run anyway".
+## Controllers
+
+| Controller | Tested |
+| --- | --- |
+| DualShock 4 | Used for real by the author, over Bluetooth |
+| DualSense, Xbox, Switch Pro and others | Not tried with real hardware. They are read through [SDL](https://libsdl.org), which knows them |
+
+Tilt, touchpad and light need a controller that has them. Reports about other controllers are welcome.
+
+## Privacy
+
+- Nothing you do, type or say leaves your PC. Voice typing runs locally. The one download is the Whisper model (about 190 MB), once, and only when you start it yourself.
+- To find buttons, the app asks Windows what is on the screen (the same description screen readers get).
+- What it learns is a small file of numbers in your Documents, in the folder "Controller app". It holds no titles and no typed text. "Forget" in the settings deletes it.
+- Learning from the mouse is off until you switch it on.
+
+## Build it from source (Windows)
+
+You need [Rust](https://rustup.rs) 1.100 or newer, CMake, and the Visual Studio C++ Build Tools. SDL is built from its source.
+
+    cargo build --release -p controller
+
+The program is `target\release\controller.exe`. To make the zip as in a release:
+
+    python tools\package\make-zip.py out
 
 ## How it fits together
 
@@ -34,15 +63,16 @@ Windows warns about programs without a paid signature. Click "More info" and "Ru
 | `crates/brain` | Decides what every press, tilt and push means, and learns |
 | `crates/targets` | Finds what can be clicked on the screen |
 | `crates/sender` | The only part that types, clicks and moves the pointer or a window |
+| `crates/hears` | Turns speech into text on this PC |
 | `crates/screen` | Draws the window and what floats; decides nothing |
 | `crates/desktop` | Windows, the icon near the clock, and news from Windows |
 | `crates/guard` | Lets go of held keys when the app crashes or hangs |
-| `crates/support` | Files, threads and recordings |
-| `crates/recorder` | Saves controller readings and plays them back |
+| `crates/support` | Files, threads and where readings come from |
+| `crates/recorder` | Reads and writes recordings of controller readings |
 | `crates/keys`, `crates/words` | The keyboard on the screen, and guessing words from swipes |
 | `crates/pretend` | A pretend player, for tests only |
 | `apps/controller` | Joins the parts, on two processes |
-| `tools/` | Makes the word list, trains the small network, makes the zip |
+| `tools/` | Makes the word list, the pictures and the small network, and the zip |
 
 One reading's way through the app, all on the input thread:
 
@@ -51,9 +81,7 @@ One reading's way through the app, all on the input thread:
                                       |  +-- word guesser (its own thread)
                                       +----- what is on the screen (its own thread)
 
-Pictures are drawn on another thread, so nothing that moves on the screen ever makes the pointer wait. The program that is started first is only the guard: it runs the app as a second process, hears five times a second which keys are down, and lets go of them when the app goes quiet.
-
-`crates/model/tests/walls.rs` checks the walls on every test run: only the reader may use the controller library, only the sender may type or click, the brain has no clock, no chance and no way out, and nothing goes online.
+Pictures are drawn on another thread, so nothing that moves on the screen makes the pointer wait. The program that is started first is only the guard: it runs the app as a second process, hears five times a second which keys are down, and lets go of them when the app goes quiet.
 
 ## Read on
 
@@ -72,15 +100,19 @@ Pictures are drawn on another thread, so nothing that moves on the screen ever m
 | `tiny-skia` 0.12.0 | Drawing shapes | BSD-3-Clause |
 | `ab_glyph` 0.2.33 | Drawing letters | Apache-2.0 |
 | `windows` 0.62.2 | Talking to Windows | MIT or Apache-2.0 |
+| [whisper.cpp](https://github.com/ggml-org/whisper.cpp) | Running the voice model | MIT |
+| [Whisper](https://github.com/openai/whisper) model, downloaded separately | Voice typing | MIT |
 | `proptest` 1.12.0 | Random input, tests only | MIT or Apache-2.0 |
 | [Inter](https://rsms.me/inter/) | The letters | SIL Open Font License 1.1 |
 | [Lucide](https://lucide.dev) | The icons | ISC, some MIT |
 | [SCOWL](http://wordlist.aspell.net) | Spellings | Its own free licence |
 | [Google Books Ngrams](https://books.google.com/ngrams) | How common words are | CC BY 3.0 |
-| [Android in the Wild](https://arxiv.org/abs/2307.10088) by Google Research | 47,603 taps that trained the 86 numbers in `crates/targets/src/likely.txt` | CC BY 4.0 |
+| [Android in the Wild](https://arxiv.org/abs/2307.10088) by Google Research | 47,603 taps that trained the numbers in `crates/targets/src/likely.txt` | CC BY 4.0 |
 
-All of them allow free and paid use, with their notices. `tools/package/licences.py` puts those into the zip, and stops it if a library arrives whose terms do not fit. The taps themselves are not in this repository.
+`tools/package/licences.py` puts the notices into the zip, and stops it if a library arrives whose terms do not fit. The taps themselves are not in this repository.
 
-The names DualShock, DualSense, PlayStation, Xbox and Windows belong to their owners and only say what the app works with.
+The names DualShock, DualSense, PlayStation, Xbox, Switch and Windows belong to their owners and only say what the app works with.
 
-**The project itself has no licence yet**, so nobody else may use the code until its owner picks one. [docs/licence-choice.md](docs/licence-choice.md) compares two.
+## Licence
+
+[MIT](LICENSE).
