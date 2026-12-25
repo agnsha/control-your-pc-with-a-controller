@@ -47,8 +47,11 @@ pub fn writable_folder(folder: PathBuf) -> io::Result<PathBuf> {
 /// If the file can't be written.
 pub fn replace_file(path: &Path, text: &str) -> io::Result<()> {
     let draft = path.with_extension("new");
-    fs::write(&draft, text)?;
-    fs::rename(draft, path)
+    let done = fs::write(&draft, text).and_then(|()| fs::rename(&draft, path));
+    if done.is_err() && fs::remove_file(&draft).is_err() {
+        // There may be none, for example on a full disk.
+    }
+    done
 }
 
 /// A crash in any thread leaves a note of where it happened. The note holds

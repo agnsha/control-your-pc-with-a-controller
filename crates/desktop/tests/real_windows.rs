@@ -239,6 +239,29 @@ fn a_real_text_box_comes_takes_words_and_goes() {
 }
 
 #[test]
+fn idle_messages_do_not_keep_the_app_from_looking_around() {
+    let _alone = ALONE.lock();
+    let mut desktop = Desktop::open(&ICON, "Test").unwrap();
+    all_that_happens(&mut desktop);
+    // SAFETY: a constant name.
+    let window: HWND = unsafe { FindWindowW(w!("ControllerAppHidden"), None) }.unwrap();
+    let there = window.0.expose_provenance();
+    let chatter = std::thread::spawn(move || {
+        for _ in 0..60 {
+            let window = HWND(std::ptr::with_exposed_provenance_mut(there));
+            // SAFETY: a message without meaning, to a window that may be gone.
+            _ = unsafe { PostMessageW(Some(window), WM_NULL, WPARAM(0), LPARAM(0)) };
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    });
+    let began = Instant::now();
+    assert_eq!(desktop.next(Duration::from_millis(200)), Happening::Quiet);
+    let took = began.elapsed().as_millis();
+    assert!((190..600).contains(&took), "it took {took} ms");
+    chatter.join().unwrap();
+}
+
+#[test]
 fn moving_pictures_keep_a_steady_pace() {
     let _alone = ALONE.lock();
     let began = Instant::now();

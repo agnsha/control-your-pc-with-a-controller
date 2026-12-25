@@ -1,7 +1,7 @@
 use super::{Tray, Used, either_way, panel, tray};
 use std::cell::RefCell;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::RemoteDesktop::{
@@ -221,11 +221,15 @@ impl Desktop {
 
     /// Waits for the next thing to happen, but not longer than `patience`.
     pub fn next(&mut self, patience: Duration) -> Happening {
+        let began = Instant::now();
         loop {
             if let Some(next) = self.waiting.pop_front() {
                 return next;
             }
-            let ms = u32::try_from(patience.as_millis()).unwrap_or(u32::MAX - 1);
+            // Messages that mean nothing to the app must not make it wait
+            // for longer.
+            let left = patience.saturating_sub(began.elapsed());
+            let ms = u32::try_from(left.as_micros().div_ceil(1_000)).unwrap_or(u32::MAX - 1);
             // SAFETY: the handle is open as long as `self`.
             let woken = unsafe {
                 MsgWaitForMultipleObjectsEx(
@@ -243,9 +247,10 @@ impl Desktop {
             match woken.0 {
                 0 => self.waiting.push_back(Happening::Woken),
                 1 => self.waiting.push_back(Happening::ShowPanel),
-                2 => {}
+                2 if left > Duration::ZERO => {}
                 // Time is up, or waiting is impossible.
-                _ => self.waiting.push_back(Happening::Quiet),
+                _ if self.waiting.is_empty() => self.waiting.push_back(Happening::Quiet),
+                _ => {}
             }
         }
     }
