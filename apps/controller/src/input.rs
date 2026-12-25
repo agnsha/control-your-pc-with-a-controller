@@ -4,7 +4,6 @@ use crate::session::{Session, Show, Told, Wish};
 use guard::Heart;
 use model::PadEvent;
 use model::tuning::showing;
-use screen::Mood;
 use sender::Outlet;
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::{Duration, Instant};
@@ -17,7 +16,7 @@ pub struct Around<'a> {
     /// The word guesser.
     pub guessing: Guessing,
     /// Signs of life for the guard.
-    pub heart: Option<Heart>,
+    pub heart: Heart,
     /// Where the desktop thread picks up what to show.
     pub show: &'a Newest<Show>,
     /// Tells it that there is something.
@@ -26,8 +25,18 @@ pub struct Around<'a> {
     pub log: Option<Log>,
 }
 
-/// Runs until the desktop thread hangs up.
-pub fn run<O: Outlet>(mut session: Session<O>, mut source: Source, mut around: Around<'_>) {
+/// Why the thread ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ending {
+    /// The desktop thread hung up.
+    Quit,
+    /// The other process is no longer there.
+    GuardIsGone,
+}
+
+/// Runs until one of these happens. The session, and with it every held key,
+/// is let go before this returns.
+pub fn run<O: Outlet>(mut session: Session<O>, mut source: Source, mut around: Around<'_>) -> Ending {
     let mut events: Vec<PadEvent> = Vec::new();
     let mut shown: Option<Show> = None;
     let mut last_look = Instant::now();
@@ -51,18 +60,15 @@ pub fn run<O: Outlet>(mut session: Session<O>, mut source: Source, mut around: A
                     around.grant(wishes, &source);
                 }
                 Err(TryRecvError::Empty) => break,
-                Err(TryRecvError::Disconnected) => return,
+                Err(TryRecvError::Disconnected) => return Ending::Quit,
             }
         }
         session.look_around(now_us);
-        if around.heart.as_mut().is_some_and(|heart| !heart.beat(session.held(), now_us)) {
-            // Somebody has ended the guard. Without it a crash could leave
-            // keys stuck, so say it, and go on.
-            around.heart = None;
-            session.take(
-                Told::Say("The safety watch has stopped. Please start the app again.".into(), Mood::Warning),
-                now_us,
-            );
+        if !around.heart.beat(session.held(), now_us) {
+            // Somebody has ended the guard, and that means the app. Without a
+            // guard a crash could leave keys stuck, and a second copy could
+            // be started.
+            return Ending::GuardIsGone;
         }
         // Showing comes last, and never while the last picture waits.
         let due = last_look.elapsed() >= Duration::from_micros(showing::PICTURE_EVERY_US);
@@ -90,6 +96,96 @@ impl Around<'_> {
                     }
                 }
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::settings::Settings;
+    use model::{Button, PcKey};
+    use pretend::PadScript;
+    use recorder::Entry;
+    use sender::Stroke;
+    use std::io::{self, Write};
+    use std::sync::mpsc::channel;
+    use std::sync::{Arc, Mutex};
+    use std::thread;
+    use words::Guesser;
+
+    #[derive(Clone, Default)]
+    struct Pretend(Arc<Mutex<Vec<Stroke>>>);
+
+    impl Outlet for Pretend {
+        fn send(&mut self, strokes: &[Stroke]) {
+            self.0.lock().unwrap().extend_from_slice(strokes);
+        }
+        fn pointer(&self) -> Option<(i32, i32)> {
+            Some((10, 10))
+        }
+    }
+
+    /// A line to the guard that can be cut.
+    #[derive(Clone, Default)]
+    struct Line(Arc<Mutex<(Vec<u8>, bool)>>);
+
+    impl Write for Line {
+        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+            let mut line = self.0.lock().unwrap();
+            if line.1 {
+                return Err(io::ErrorKind::BrokenPipe.into());
+            }
+            line.0.extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    /// Holds the trigger for good, then ends the thread in one of two ways.
+    fn run_and_end(cut_the_line: bool) -> (Ending, Vec<Stroke>, String) {
+        let mut script = PadScript::new();
+        script.wait_ms(20).down(Button::Bottom).wait_ms(20_000);
+        let played = script.take().into_iter().map(Entry::Reading).collect();
+        let (outlet, line) = (Pretend::default(), Line::default());
+        let (tell, told) = channel();
+        let thread = {
+            let (outlet, line) = (outlet.clone(), line.clone());
+            thread::spawn(move || {
+                let session = Session::new(outlet, Settings::default(), Arc::default(), |_| None);
+                let around = Around {
+                    told,
+                    guessing: Guessing::start(Guesser::english().unwrap()).unwrap(),
+                    heart: Heart::start(line).unwrap(),
+                    show: &Newest::new(),
+                    wake: &|| {},
+                    log: None,
+                };
+                run(session, Source::open(Some(played)).unwrap(), around)
+            })
+        };
+        thread::sleep(Duration::from_millis(300));
+        if cut_the_line {
+            line.0.lock().unwrap().1 = true;
+        } else {
+            drop(tell);
+        }
+        let ending = thread.join().unwrap();
+        let said = String::from_utf8(line.0.lock().unwrap().0.clone()).unwrap();
+        let sent = outlet.0.lock().unwrap().clone();
+        (ending, sent, said)
+    }
+
+    #[test]
+    fn however_it_ends_the_mouse_button_is_let_go() {
+        for (cut, wanted) in [(false, Ending::Quit), (true, Ending::GuardIsGone)] {
+            let (ending, sent, said) = run_and_end(cut);
+            assert_eq!(ending, wanted);
+            let click = |down| Stroke::Key(PcKey::MouseLeft, down);
+            assert_eq!(sent, [click(true), click(false)]);
+            assert!(said.contains("holding 0\n"), "the guard knew what was held: {said}");
         }
     }
 }

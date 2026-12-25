@@ -9,6 +9,9 @@ use std::time::{Duration, Instant};
 /// How long to wait before looking again when there is nothing to read.
 const PAUSE: Duration = Duration::from_millis(2);
 
+/// The number of the controller that a recording stands in for.
+const PLAYED: PadId = PadId(0);
+
 /// A stream of controller news.
 pub enum Source {
     /// Real controllers.
@@ -38,7 +41,9 @@ impl Source {
         };
         let readings: Vec<PadRecord> = entries
             .into_iter()
-            .filter_map(|e| if let Entry::Reading(r) = e { Some(r) } else { None })
+            .filter_map(
+                |e| if let Entry::Reading(r) = e { Some(PadRecord { pad: PLAYED, ..r }) } else { None },
+            )
             .collect();
         let first_us = readings.first().map_or(0, |r| r.time_us);
         Ok(Self::Recording(Replay {
@@ -89,7 +94,7 @@ impl Replay {
         if !self.connected {
             self.connected = true;
             out.push(PadEvent::Connected(PadInfo {
-                id: PadId(0),
+                id: PLAYED,
                 name: "Recording".into(),
                 family: PadFamily::DualShock4,
                 abilities: PadAbilities {

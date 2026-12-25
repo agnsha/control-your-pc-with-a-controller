@@ -8,6 +8,9 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+/// The parts that touch the system.
+const SYSTEM: [&str; 4] = ["reader", "sender", "desktop", "targets"];
+
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
@@ -57,6 +60,23 @@ fn only_the_reader_uses_the_controller_library() {
 }
 
 #[test]
+fn only_parts_that_touch_the_system_talk_to_windows() {
+    for (name, manifest, _) in parts() {
+        let talks = manifest.lines().any(|line| line.starts_with("windows = "));
+        assert!(!talks || SYSTEM.contains(&name.as_str()), "{name}");
+    }
+}
+
+#[test]
+fn nothing_goes_online() {
+    for (name, _, source) in parts() {
+        for way in ["std::net", "TcpStream", "UdpSocket", "WinHttp", "Networking"] {
+            assert!(!source.contains(way), "{name} uses {way}");
+        }
+    }
+}
+
+#[test]
 fn only_the_sender_can_type_or_click() {
     for (name, _, source) in parts() {
         for call in ["SendInput", "keybd_event", "mouse_event", "PostMessageW"] {
@@ -77,7 +97,7 @@ fn the_brain_knows_only_plain_data() {
 #[test]
 fn unsafe_code_stays_in_the_parts_that_touch_the_system() {
     for (name, _, source) in parts() {
-        let allowed = ["reader", "sender"].contains(&name.as_str());
+        let allowed = SYSTEM.contains(&name.as_str());
         assert!(allowed || !source.contains("allow(unsafe_code)"), "{name}");
     }
 }

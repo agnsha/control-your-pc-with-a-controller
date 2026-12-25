@@ -1,6 +1,7 @@
 use super::*;
 use model::{Button, Link, PadAbilities, PadFamily, Target, TargetKind};
-use pretend::PadScript;
+use pretend::{Chance, Hand, PadScript, swipe};
+use recorder::Entry;
 use sender::Stroke;
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -57,6 +58,8 @@ struct Rig {
     script: PadScript,
     finder: Finder,
     wishes: Vec<Wish>,
+    /// Every reading that was played.
+    played: Vec<Entry>,
     now_us: u64,
 }
 
@@ -86,8 +89,15 @@ impl Rig {
         let place = Place { all: area, free: area, zoom: 1.0 };
         let board = Arc::clone(finder.board());
         let session = Session::new(screen.clone(), settings, board, move |_| Some(place));
-        let mut rig =
-            Self { session, screen, script: PadScript::new(), finder, wishes: Vec::new(), now_us: 0 };
+        let mut rig = Self {
+            session,
+            screen,
+            script: PadScript::new(),
+            finder,
+            wishes: Vec::new(),
+            played: Vec::new(),
+            now_us: 0,
+        };
         rig.play(|s| s.wait_ms(4));
         rig
     }
@@ -111,10 +121,29 @@ impl Rig {
         write(&mut self.script);
         for record in self.script.take() {
             self.now_us = record.time_us;
+            self.played.push(Entry::Reading(record));
             self.tell(Told::Pad(PadEvent::Record(record)));
             self.session.look_around(record.time_us);
         }
         self
+    }
+
+    /// Swipes a word by tilting, from wherever the pointer is.
+    fn swipe(&mut self, word: &str, chance: &mut Chance) {
+        let degrees = model::tuning::typing::DEGREES_PER_KEY[model::tuning::typing::DEFAULT_AIM_SPEED];
+        let path: Vec<Vec2> = swipe(word, Hand::CAREFUL, chance).iter().map(|p| *p * degrees).collect();
+        let from = self.show().keyboard.unwrap().pointer.unwrap() * degrees;
+        self.play(|s| {
+            s.wait_ms(200)
+                .aim_by(path[0] - from, 250)
+                .wait_ms(120)
+                .pull_right()
+                .aim_along(&path)
+                .wait_ms(60)
+                .release_right()
+        });
+        // The guesser would have answered by now.
+        self.play(|s| s.wait_ms(200));
     }
 
     fn show(&mut self) -> Show {
@@ -258,9 +287,48 @@ fn switching_off_is_said_and_signs_go_away_by_themselves() {
 }
 
 #[test]
+fn a_warning_is_not_covered_by_good_news() {
+    let mut rig = Rig::new(Settings::default());
+    rig.tell(Told::Say("Started again".into(), Mood::Warning));
+    rig.tell(Told::Pad(PadEvent::Connected(info(1, "Pretend"))));
+    assert_eq!(rig.sign(), "Started again");
+}
+
+#[test]
 fn nothing_typed_ever_reaches_the_log() {
     let mut rig = Rig::with_pad();
     rig.play(|s| s.tap(Button::Top).tap(Button::Bottom).tap(Button::Top));
     let logged: Vec<&Wish> = rig.wishes.iter().filter(|w| matches!(w, Wish::Log(_))).collect();
     assert_eq!(logged.len(), 1, "only the controller: {logged:?}");
+}
+
+/// Not a check: writes a session that the finished app can play with `--play`,
+/// to try it on a text editor.
+/// `PLAY_FILE=demo.txt cargo test -p controller save_a_session -- --ignored`
+#[test]
+#[ignore = "only for making a recording"]
+fn save_a_session() {
+    let mut rig = Rig::with_pad();
+    rig.play(|s| s.wait_ms(3_000).tap(Button::RightStick).wait_ms(300).tap(Button::Bottom).wait_ms(500));
+    rig.play(|s| s.tap(Button::Top).wait_ms(800));
+    let mut chance = Chance::new(5);
+    for word in ["the", "controller", "works"] {
+        rig.swipe(word, &mut chance);
+    }
+    rig.play(|s| s.wait_ms(1_500).tap(Button::Options).wait_ms(300));
+    // Two sticks: the keys the thumbs rest on, D and K.
+    rig.play(|s| s.sticks(Vec2::new(-1.0, 0.0), Vec2::ZERO).pull_left().release_left());
+    rig.play(|s| {
+        s.sticks(Vec2::ZERO, Vec2::ZERO).tap(Button::Top).wait_ms(1_000).tap(Button::Right).wait_ms(500)
+    });
+    rig.play(|s| s.down(Button::L1).wait_ms(1_500).up(Button::L1).wait_ms(500));
+    // A drag from right to left marks text.
+    rig.play(|s| {
+        s.sticks(Vec2::ZERO, Vec2::new(0.6, 0.0)).wait_ms(400).sticks(Vec2::ZERO, Vec2::ZERO).wait_ms(1_000)
+    });
+    rig.play(|s| {
+        s.down(Button::Share).down(Button::Options).wait_ms(1_300).up(Button::Options).up(Button::Share)
+    });
+    rig.play(|s| s.wait_ms(4_000));
+    std::fs::write(std::env::var_os("PLAY_FILE").unwrap(), recorder::write(&rig.played)).unwrap();
 }

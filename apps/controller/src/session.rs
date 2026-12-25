@@ -201,6 +201,11 @@ impl<O: Outlet> Session<O> {
     }
 
     fn say(&mut self, text: impl Into<String>, mood: Mood) {
+        let is_warning = |sign: &Sign| sign.mood == Mood::Warning && self.now_us < sign.until_us;
+        if mood == Mood::Moving && self.sign.as_ref().is_some_and(is_warning) {
+            // Good news can wait until the warning has been read.
+            return;
+        }
         let text = text.into();
         // Longer lines stay longer, so they can be read to the end.
         let until_us = self.now_us + tune::SIGN_US + text.len() as u64 * tune::SIGN_LETTER_US;

@@ -1,6 +1,6 @@
 //! A made-up DualShock 4 and a made-up Xbox pad, plugged into the real
 //! controller library, read by the real reader.
-#![allow(unsafe_code)]
+#![allow(unsafe_code, clippy::unwrap_used)] // Helpers of a test.
 
 use model::{Button, Feel, PadEvent, PadFamily, PadRecord, Vec2};
 use reader::Reader;
@@ -161,7 +161,7 @@ fn pads_are_found_read_and_lost() {
 
     let mut news = SDL_Event::default();
     news.jbattery = SDL_JoyBatteryEvent {
-        r#type: SDL_EVENT_JOYSTICK_BATTERY_UPDATED.into(),
+        r#type: SDL_EVENT_JOYSTICK_BATTERY_UPDATED,
         which: sony.id,
         state: SDL_POWERSTATE_ON_BATTERY,
         percent: 15,

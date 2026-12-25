@@ -2,7 +2,7 @@
 
 use super::{AGAIN, NAME};
 use crate::files::Files;
-use crate::input::{self, Around};
+use crate::input::{self, Around, Ending};
 use crate::session::{Place, Session, Show, Told};
 use crate::settings::Settings;
 use brain::{Mode, News, OffReason};
@@ -84,9 +84,12 @@ pub fn run(words: &[OsString]) -> Result<(), Box<dyn Error>> {
                     Source::Nothing
                 });
                 let wake = || waker.wake();
-                let around = Around { told, guessing, heart: Some(heart), show: &show, wake: &wake, log };
-                input::run(session, source, around);
+                let around = Around { told, guessing, heart, show: &show, wake: &wake, log };
+                input::run(session, source, around)
             }));
+            if ran.as_ref().is_ok_and(|ending| *ending == Ending::GuardIsGone) {
+                std::process::exit(0);
+            }
             if ran.is_err() {
                 // The session is gone, and it let go of every key. The guard
                 // starts the app again.
