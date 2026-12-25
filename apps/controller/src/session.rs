@@ -366,7 +366,7 @@ impl<O: Outlet> Session<O> {
                 );
             }
             Mode::Off(OffReason::Game) => {
-                self.say("A game is in front, so the controller is left to it.", Mood::Off)
+                self.say("A game is in front, so the controller is left to it.", Mood::Off);
             }
             Mode::Off(OffReason::PadLost | OffReason::Locked) => {}
         }

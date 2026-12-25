@@ -1,20 +1,46 @@
-CONTROLLER TYPING TEST
+CONTROLLER APP
 
-It measures how fast you can type with a controller, in five ways.
-It never types or clicks in other programs, and nothing leaves your PC.
+Use your whole PC with a game controller: pointer, clicks, scrolling and
+typing, in any program. Nothing leaves your PC.
 
 
 START IT
 
 1. Right-click the zip, choose "Extract All", and open the new folder.
-2. Close Steam and DS4Windows first. They can hide the controller or its
-   tilt sensor from other programs.
+2. Close Steam and DS4Windows first. They can hide the controller from other
+   programs, or move the pointer a second time.
 3. Connect the controller, see below.
-4. Double-click "Controller typing test".
+4. Double-click "Controller app".
 5. Windows may show a blue box, "Windows protected your PC", because the
    program is new and has no paid signature. Click "More info", then
    "Run anyway".
-6. Put the controller on a table for two seconds when the program asks.
+6. A small controller appears near the clock, maybe behind the little arrow.
+   Click it for switches, settings and Quit.
+
+Keep a mouse close by the first time.
+
+
+SWITCH IT OFF AT ANY MOMENT
+
+  On the controller:  hold Share and Options together for one second.
+  On a keyboard:      Ctrl, Alt, Shift and P together.
+  Or click the icon near the clock.
+
+
+THE FIRST FIVE MINUTES
+
+  Right stick     A quick flick jumps to a button. A faster flick goes
+                  further. Keep holding it to move freely.
+  Cross or R2     Click
+  Square          Right click
+  Left stick      Scroll
+  Hold L2, tilt   Aim exactly
+  Triangle        Opens the keyboard. Tilt to a letter and tap R2, or hold R2
+                  and tilt over a whole word.
+  Circle          Closes the keyboard. Elsewhere it is Esc.
+  Hold L1         More: switch windows, volume, close a tab
+
+All of them are in "What the buttons do".
 
 
 CONNECT A DUALSHOCK 4
@@ -28,35 +54,31 @@ By Bluetooth:  hold Share and the PS button until the light bar flashes
 Try the cable first. It is the surest way.
 
 
-WHAT TO TRY FIRST
-
-1. "Tilt and swipe", one minute. Do it three times. The first is always slow.
-2. "Key by key", one minute. This is the slow way to compare with.
-3. The other ways, if you like them.
-4. "Today's test" does all five ways in about 13 minutes. Once a day for
-   five days gives the real answer.
-
-THE NUMBER TO LOOK AT is words a minute. The goal is 20 or more after five
-days, with at most 2 letters in 100 left wrong, and at least one and a half
-times your key-by-key speed.
-
-
 IF SOMETHING IS OFF
 
-The pointer creeps by itself:    choose "Fix a pointer that creeps".
-You have to tilt too far:        raise "Aim speed".
-The pointer goes the wrong way:  change "Flip aiming".
-It says "Connect your controller" though it is connected: close Steam and
-DS4Windows, unplug it and plug it in again.
+It does not lock on to buttons:  some programs do not say where their buttons
+                                 are. There the stick only moves the pointer.
+Nothing happens in one window:   it runs as administrator, and Windows blocks
+                                 other programs there. The app says so.
+It switches itself off:          a game is in front. Hold Share and Options
+                                 to use it there anyway, or untick "Leave
+                                 games alone".
+An Xbox controller does things twice in the Start menu or Settings: Windows
+                                 reads Xbox controllers there by itself.
+The controller is not found:     close Steam and DS4Windows, unplug it and
+                                 plug it in again.
+Speeds and more:                 click the icon, "More settings".
 
 
 WHERE THINGS ARE
 
-Your scores:  Documents \ Controller typing test \ results.csv
-              (it opens in Excel, and holds numbers only)
-"Save my movements" is off. Switched on, it keeps a file of how the
-controller moved while you copied the test phrases. That helps to make the
-word guessing better, if you choose to share it.
-To remove the program, delete its folder. It installs nothing.
+Documents \ Controller app holds your settings, "notes for problems.txt" and,
+after a crash, "crash.txt". The notes say which controller was used and how
+fast things went. They never hold what you typed or the names of windows.
+
+"Controller typing test" is the test from before, for measuring your speed.
+
+To remove everything, quit, then delete this folder and that one. Nothing is
+installed.
 
 The licences of the parts inside are in LICENCES.txt.

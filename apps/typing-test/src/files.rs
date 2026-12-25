@@ -46,6 +46,7 @@ impl Files {
     ///
     /// # Errors
     /// If it can't be made.
+    #[cfg(test)]
     pub fn at(folder: PathBuf) -> io::Result<Self> {
         support::writable_folder(folder).map(|folder| Self { folder })
     }
