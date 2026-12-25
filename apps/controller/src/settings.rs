@@ -274,8 +274,10 @@ impl Choices {
         lines.push(
             "A button can do a second thing when it is held: begin the line with \"hold \".".to_owned(),
         );
-        let held = brain.layout.each_held().filter(|(_, does)| *does != Does::Nothing);
-        lines.extend(held.map(|(b, does)| format!("{HOLD}{} = {}", place(b), does.name())));
+        // All nine, so that a line that is changed back counts.
+        lines.extend(
+            brain.layout.each_held().map(|(b, does)| format!("{HOLD}{} = {}", place(b), does.name())),
+        );
         lines.push(String::new());
         lines.push("The slices of the quick wheel, clockwise.".to_owned());
         lines.extend(SLICES.iter().zip(brain.slices).map(|(name, does)| format!("{name} = {}", does.name())));
