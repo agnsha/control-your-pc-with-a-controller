@@ -61,7 +61,11 @@ fn only_things_that_can_be_used_are_found_and_where_they_are() {
     let mut found: Vec<(TargetKind, Area)> = seen.iter().map(|t| (t.kind, t.area)).collect();
     // Wine can't tell which buttons can't be used, so there one more shows.
     let on_wine = std::env::var_os("WINEPREFIX").is_some();
-    found.retain(|(_, area)| area.min.x < 700.0 && area.min.y < if on_wine { 280.0 } else { 400.0 });
+    // Only its own window counts: other windows and icons may be there too.
+    let own = Area::new(100.0, 100.0, 700.0, if on_wine { 280.0 } else { 400.0 });
+    found.retain(|(_, area)| {
+        area.min.x >= own.min.x && area.min.y >= own.min.y && area.min.x < own.max.x && area.min.y < own.max.y
+    });
     assert_eq!(
         found,
         [
