@@ -1,16 +1,15 @@
 //! How likely somebody wants each thing, going by what it looks like.
 //!
-//! A very small network, trained on 47,603 real taps that Google Research
-//! published ("Android in the Wild", CC BY 4.0). It knows seven numbers about
-//! a thing, all of them compared with the other things on the screen, and it
-//! never sees a word or a picture. It is only a first guess for programs that
-//! nobody has used here yet: the person's own clicks soon weigh more.
-//! `tools/training` makes `likely.txt` and says how well it does.
+//! Trained on 5,664 Mind2Web actions (Deng and others, 2023, CC BY 4.0,
+//! https://arxiv.org/abs/2306.06070). Seven geometry facts and whether a
+//! thing takes text improved first-flick accuracy by 2.07 to 3.18 points
+//! over the phone model on held-out websites. No words or pictures.
+//! The person's own clicks soon weigh more. See `tools/training`.
 
-use model::{Area, Target, TargetKind};
+use model::{Target, TargetKind};
 use std::sync::LazyLock;
 
-const FACTS: usize = 7;
+const FACTS: usize = 8;
 const HIDDEN: usize = 8;
 /// More things than this are not compared, so that it stays quick.
 const MOST: usize = 400;
@@ -41,11 +40,12 @@ fn read(text: &str) -> Option<Net> {
 /// Without a network everything is as likely as anything else.
 static NET: LazyLock<Option<Net>> = LazyLock::new(|| read(include_str!("likely.txt")));
 
-/// Seven numbers about each thing, compared with all the others.
-fn facts(areas: &[Area]) -> Vec<[f32; FACTS]> {
-    let boxes: Vec<(f32, f32, f32, f32, f32)> = areas
+/// Relative geometry and whether the control takes text.
+fn facts(things: &[&mut Target]) -> Vec<[f32; FACTS]> {
+    let boxes: Vec<(f32, f32, f32, f32, f32)> = things
         .iter()
-        .map(|a| {
+        .map(|thing| {
+            let a = thing.area;
             let (size, middle) = (a.size(), a.middle());
             (middle.x, middle.y, size.x.max(2.0), size.y.max(2.0), a.min.x)
         })
@@ -53,30 +53,46 @@ fn facts(areas: &[Area]) -> Vec<[f32; FACTS]> {
     let mut heights: Vec<f32> = boxes.iter().map(|b| b.3).collect();
     heights.sort_by(f32::total_cmp);
     let usual = heights.get(heights.len() / 2).copied().unwrap_or(1.0);
-    let of = |(i, (x, y, w, h, left)): (usize, &(f32, f32, f32, f32, f32))| {
-        let (mut gap, mut row, mut column, mut same) = (f32::MAX, 0.0_f32, 0.0_f32, 0.0_f32);
-        for (j, (ox, oy, ow, oh, other_left)) in boxes.iter().enumerate() {
-            if i == j {
-                continue;
-            }
+    // Each pair contributes the same distance and counts to both things.
+    let mut neighbours = vec![(f32::MAX, 0_u16, 0_u16, 0_u16); boxes.len()];
+    for (i, &(x, y, w, h, left)) in boxes.iter().enumerate() {
+        let (earlier, rest) = neighbours.split_at_mut(i);
+        let mut here = (f32::MAX, 0, 0, 0);
+        for (&(ox, oy, ow, oh, other_left), other) in boxes.iter().zip(earlier) {
             let dx = ((x - ox).abs() - (w + ow) / 2.0).max(0.0);
             let dy = ((y - oy).abs() - (h + oh) / 2.0).max(0.0);
-            gap = gap.min(dx * dx + dy * dy);
-            row += f32::from(u8::from((y - oy).abs() < usual * 0.5));
-            column += f32::from(u8::from((left - other_left).abs() < usual * 0.25));
-            same += f32::from(u8::from((h - oh).abs() < usual * 0.15));
+            let gap = dx * dx + dy * dy;
+            let row = u16::from((y - oy).abs() < usual * 0.5);
+            let column = u16::from((left - other_left).abs() < usual * 0.25);
+            let same = u16::from((h - oh).abs() < usual * 0.15);
+            here.0 = here.0.min(gap);
+            here.1 += row;
+            here.2 += column;
+            here.3 += same;
+            other.0 = other.0.min(gap);
+            other.1 += row;
+            other.2 += column;
+            other.3 += same;
         }
-        [
-            (h / usual).ln(),
-            (w / h).ln(),
-            (w * h / (usual * usual)).ln() / 2.0,
-            (gap.sqrt() / usual).min(50.0).ln_1p(),
-            row.ln_1p(),
-            column.ln_1p(),
-            same.ln_1p(),
-        ]
-    };
-    boxes.iter().enumerate().map(of).collect()
+        rest[0] = here;
+    }
+    boxes
+        .iter()
+        .zip(neighbours)
+        .enumerate()
+        .map(|(i, (&(_, _, w, h, _), (gap, row, column, same)))| {
+            [
+                (h / usual).ln(),
+                (w / h).ln(),
+                (w * h / (usual * usual)).ln() / 2.0,
+                (gap.sqrt() / usual).min(50.0).ln_1p(),
+                f32::from(row).ln_1p(),
+                f32::from(column).ln_1p(),
+                f32::from(same).ln_1p(),
+                f32::from(u8::from(things[i].kind == TargetKind::Text)),
+            ]
+        })
+        .collect()
 }
 
 /// Fills in [`Target::likely`]. Zero is the usual share; one more is about
@@ -88,8 +104,7 @@ pub fn judge(targets: &mut [Target]) {
     if things.len() < 2 || things.len() > MOST {
         return;
     }
-    let areas: Vec<Area> = things.iter().map(|t| t.area).collect();
-    let scores: Vec<f32> = facts(&areas).iter().map(|facts| net.score(facts)).collect();
+    let scores: Vec<f32> = facts(&things).iter().map(|facts| net.score(facts)).collect();
     let usual = (scores.iter().map(|s| s.exp()).sum::<f32>() / scores.len() as f32).ln();
     for (thing, score) in things.iter_mut().zip(scores) {
         thing.likely = score - usual;
@@ -111,6 +126,7 @@ impl Net {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use model::Area;
 
     fn thing(x: f32, y: f32, wide: f32, high: f32) -> Target {
         Target::new(Area::new(x, y, x + wide, y + high), TargetKind::Click)
@@ -125,6 +141,23 @@ mod tests {
         let shares: f32 = row.iter().map(|t| t.likely.exp()).sum::<f32>() / row.len() as f32;
         assert!((shares - 1.0).abs() < 1e-3, "{shares}");
         assert!(row.iter().any(|t| t.likely.abs() > 0.05), "{row:?}");
+    }
+
+    #[test]
+    fn scores_match_python() {
+        let mut targets = [
+            thing(10.0, 20.0, 70.0, 32.0),
+            thing(100.0, 20.0, 240.0, 32.0),
+            thing(10.0, 88.0, 80.0, 40.0),
+            thing(250.0, 190.0, 20.0, 20.0),
+        ];
+        targets[1].kind = TargetKind::Text;
+        judge(&mut targets);
+        // train_likely.score with the exported weights.
+        let expected = [-0.605_149, 0.893_225, -0.255_285, -1.442_59];
+        for (target, score) in targets.iter().zip(expected) {
+            assert!((target.likely - score).abs() < 1e-5, "{target:?}");
+        }
     }
 
     #[test]

@@ -49,11 +49,25 @@ A program is known by a number made from its file name, a thing by a number made
 
 ## The trained part
 
-Before the app knows anybody it still knows what people usually tap. A very small network, 86 numbers in `crates/targets/src/likely.txt`, looks at seven facts about each thing: how high it stands, how wide and large it is, how alone, how many stand in its row and column, and how many are like it.
+Before the app learns your habits, it uses 96 numbers in `crates/targets/src/likely.txt` to rank controls. It looks at height, shape, area, distance to the nearest neighbour, counts in the same row and column, the number of similar heights and whether you can type in the control. It sees no words or pictures.
 
-- **Data:** Android in the Wild by Google Research (CC BY 4.0). 47,603 taps in 14,025 tasks in 123 apps. Made by `tools/training/`.
-- **Test:** always on apps that the training never saw, three times with other apps. The rules alone were right with the first flick in 47.2, 48.9 and 47.4 of 100 cases, with the network in 50.9, 54.6 and 54.3.
-- **Limit:** this is about phone screens. No public set of taps on Windows screens was within reach. On made-up desktop pages with goals drawn by chance, where there is nothing to know, it costs half a point at most.
+We kept 5,664 actions from 1,007 tasks on 73 websites in [Mind2Web](https://huggingface.co/datasets/osunlp/Mind2Web) ([Deng and others, 2023](https://arxiv.org/abs/2306.06070), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). `tools/training/fetch_clicks.py` scales each page to 1,280 pixels wide and samples a 720-pixel-high view containing the chosen control. All candidates pass the same tag or role, size and nesting checks. Each view has 4 to 400 distinct controls.
+
+Each fold tests on different websites withheld from training. The table gives percentages. Flicks use simulated direction and reach errors. Top-1 and top-5 rank the real choice without a flick, sharing credit equally across ties. With no network this is uniform guessing.
+
+| Fold | Model | First flick | Top-1 | Top-5 |
+| --- | --- | ---: | ---: | ---: |
+| 1 | None | 45.45 | 5.46 | 26.94 |
+| 1 | Phone | 47.61 | 6.79 | 34.11 |
+| 1 | Web | 49.68 | 16.37 | 48.96 |
+| 2 | None | 47.80 | 6.04 | 29.96 |
+| 2 | Phone | 48.46 | 7.61 | 33.46 |
+| 2 | Web | 50.68 | 14.72 | 49.11 |
+| 3 | None | 43.67 | 5.04 | 24.95 |
+| 3 | Phone | 44.25 | 6.38 | 26.66 |
+| 3 | Web | 47.43 | 15.93 | 44.45 |
+
+With geometry alone, the web model scored 48.78%, 49.54% and 46.18% on first flicks. The text-field flag helped in every fold. These are web tasks with estimated scroll positions. Native Windows controls and real controller movements may give different results.
 
 ## Was it worth it?
 
