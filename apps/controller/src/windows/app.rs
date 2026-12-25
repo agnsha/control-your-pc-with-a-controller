@@ -1,7 +1,7 @@
 //! The desktop thread: shows what floats, watches the PC, answers the icon.
 
 use super::panel::{Facts, OwnPanel, Wanted, speak_button};
-use super::speaking::{ASK_EVERY, Checker, Speaking, explain};
+use super::speaking::{ASK_EVERY, Checker, STILL_LISTENS, Speaking, explain};
 use super::{AGAIN, NAME, QUIET};
 use crate::files::Files;
 use crate::input::{self, Around, Ending};
@@ -275,8 +275,13 @@ impl App {
                 return Err("the part that reads the controller has stopped".into());
             }
             if let Some(listens) = self.speaking.look() {
-                self.listens = Some(listens);
-                self.tell(Told::News(News::Listening(listens)));
+                if matches!(self.shelf.mode(), Mode::Writing { .. }) {
+                    self.listens = Some(listens);
+                    self.tell(Told::News(News::Listening(listens)));
+                } else if listens {
+                    // The bar is closed, but this has to be known.
+                    self.tell(Told::Say(STILL_LISTENS.into(), Mood::Warning));
+                }
             }
             if self.looked.elapsed() >= LOOK_EVERY {
                 self.looked = Instant::now();
@@ -531,7 +536,8 @@ impl Shelf {
                 None => self.keyboard.hide(),
             }
         }
-        if moved || self.last.as_ref().is_none_or(|l| l.sign != now.sign) {
+        let barred = |show: &Show| has_bar(show.mode);
+        if moved || self.last.as_ref().is_none_or(|l| l.sign != now.sign || barred(l) != barred(&now)) {
             match &now.sign {
                 Some((text, mood)) => {
                     self.floating.sign(text, *mood, now.place.zoom);

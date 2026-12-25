@@ -5,7 +5,7 @@
 //! marks made from a file name or from sizes and places, never by their words.
 
 use model::Vec2;
-use model::tuning::habits as tune;
+use model::tuning::{habits as tune, lock_on};
 use std::collections::BTreeMap;
 
 /// A flick on the way to something.
@@ -38,6 +38,9 @@ pub struct Habits {
     span: f32,
     /// Radians that flicks to the right, down, left and up are turned.
     turns: [f32; 4],
+    /// Stick travel a second of this person's fast pushes, as a power of e
+    /// times the usual one.
+    fast: f32,
     programs: BTreeMap<u64, Program>,
     /// The program and thing clicked last.
     last: Option<(u64, u64)>,
@@ -72,6 +75,27 @@ impl Habits {
     /// The direction this person most likely meant.
     pub(crate) fn straighten(&self, toward: Vec2) -> Vec2 {
         turned(toward, self.turns.get(quarter(toward)).copied().unwrap_or(0.0))
+    }
+
+    /// Stick travel a second of a very fast flick by this person.
+    pub(crate) fn swipe_speed(&self) -> f32 {
+        let (least, most) = lock_on::SWIPE_SPEEDS;
+        (tune::FAST_PUSH * self.fast.exp() * lock_on::SWIPE_TIMES).clamp(least, most)
+    }
+
+    /// An ordinary push went all the way to the rim at this speed.
+    pub(crate) fn pushed(&mut self, speed: f32) {
+        // Steps up are larger than steps down, so this settles where the
+        // wanted share of the pushes is slower.
+        let faster = speed > tune::FAST_PUSH * self.fast.exp();
+        let step = if faster { tune::FAST_SHARE } else { tune::FAST_SHARE - 1.0 };
+        self.fast = (self.fast + step * tune::FAST_LEARNS).clamp(-1.0, 1.0);
+    }
+
+    /// A push that was taken for a very fast flick was an ordinary one.
+    pub(crate) fn not_a_swipe(&mut self, speed: f32) {
+        let wanted = (speed * 1.03 / lock_on::SWIPE_TIMES / tune::FAST_PUSH).ln();
+        self.fast = self.fast.max(self.fast + (wanted - self.fast) * 0.5).clamp(-1.0, 1.0);
     }
 
     /// How likely a thing is from habit alone. Zero means nothing is known.
@@ -145,7 +169,8 @@ impl Habits {
     #[must_use]
     pub fn to_text(&self) -> String {
         let turns: String = self.turns.iter().map(|turn| format!(" {turn}")).collect();
-        let mut lines = vec!["habits 1".to_owned(), format!("pushes {} {}{turns}", self.gain, self.span)];
+        let mut lines =
+            vec!["habits 1".to_owned(), format!("pushes {} {}{turns} {}", self.gain, self.span, self.fast)];
         for (program, known) in &self.programs {
             lines.push(format!("program {program:x}"));
             lines.extend(known.often.iter().map(|(mark, times)| format!("often {mark:x} {times}")));
@@ -176,6 +201,7 @@ impl Habits {
                     for turn in &mut all.turns {
                         *turn = number(words.next())?.clamp(-tune::TURN_MOST, tune::TURN_MOST);
                     }
+                    all.fast = number(words.next())?.clamp(-1.0, 1.0);
                 }
                 "program" => {
                     program = mark(words.next())?;
@@ -229,6 +255,20 @@ mod tests {
     }
 
     #[test]
+    fn what_very_fast_means_follows_the_hand() {
+        for usual in [25.0, 60.0] {
+            let mut habits = Habits::default();
+            for i in 0..200 {
+                habits.pushed(usual * (0.8 + (i % 10) as f32 * 0.04));
+            }
+            let needs = habits.swipe_speed();
+            assert!((1.2..1.6).contains(&(needs / usual)), "{usual}: {needs}");
+            habits.not_a_swipe(needs * 1.2);
+            assert!(habits.swipe_speed() > needs, "a mistake makes it more careful");
+        }
+    }
+
+    #[test]
     fn a_click_somewhere_else_teaches_nothing() {
         let mut habits = Habits::default();
         let start = Start { from: Vec2::ZERO, toward: RIGHT, wanted: 200.0, share: 0.5 };
@@ -267,7 +307,7 @@ mod tests {
         habits.last = None;
         assert_eq!(Habits::from_text(&text), Some(habits));
         for damaged in
-            ["", "habits 2", "habits 1\npushes NaN 0 0 0 0 0", "habits 1\noften 1 1", "habits 1\n\n"]
+            ["", "habits 2", "habits 1\npushes NaN 0 0 0 0 0 0", "habits 1\noften 1 1", "habits 1\n\n"]
         {
             assert_eq!(Habits::from_text(damaged), None, "{damaged:?}");
         }

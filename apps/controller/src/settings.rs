@@ -163,6 +163,7 @@ impl Choices {
             String::new(),
             "1 is the usual speed or distance, 2 is twice as much.".to_owned(),
             format!("jump distance = {}", brain.reach),
+            format!("speed of a very fast flick = {}", brain.swipe_speed),
             format!("pointer speed = {}", brain.pointer_speed),
             format!("scroll speed = {}", brain.scroll_speed),
             String::new(),
@@ -248,6 +249,7 @@ impl Settings {
             "light shows the mode" => self.light = switch(value)?,
             "stickiness" => self.brain.stickiness = number(value, PERCENT)? / 100.0,
             "jump distance" => self.brain.reach = number(value, SPEEDS)?,
+            "speed of a very fast flick" => self.brain.swipe_speed = number(value, SPEEDS)?,
             "pointer speed" => self.brain.pointer_speed = number(value, SPEEDS)?,
             "scroll speed" => self.brain.scroll_speed = number(value, SPEEDS)?,
             "aim speed when typing" => {
@@ -285,6 +287,7 @@ mod tests {
                 stickiness: 0.35,
                 reach: 1.5,
                 swipes: false,
+                swipe_speed: 0.7,
                 wheel: false,
                 gestures: false,
                 layout,

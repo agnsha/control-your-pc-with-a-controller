@@ -8,6 +8,10 @@ use std::sync::mpsc::{Sender, channel};
 use std::time::{Duration, Instant};
 use support::Newest;
 
+/// When it does not stop.
+pub const STILL_LISTENS: &str =
+    "Windows is still listening. Say \"stop listening\", or click its microphone.";
+
 /// How often to ask Windows.
 pub const ASK_EVERY: Duration = Duration::from_millis(250);
 
@@ -61,14 +65,22 @@ pub struct Speaking {
     round: Option<Listening>,
     asked: Option<Instant>,
     last: Option<Hears>,
+    ending: bool,
 }
 
 impl Speaking {
     /// The person wants to be heard, or no longer.
     pub fn want(&mut self, listen: bool, before: Option<Vec<String>>) {
+        let ending =
+            self.round.take().filter(|_| !listen && matches!(self.last, Some(Hears::Yes | Hears::Still)));
         *self = Self::default();
         if listen {
             self.round = Some(Listening::begin(before, Instant::now()));
+        } else if let Some(mut round) = ending {
+            // Windows has to be believed only when it has really stopped.
+            round.end(Instant::now());
+            self.round = Some(round);
+            self.ending = true;
         }
     }
 
@@ -90,7 +102,7 @@ impl Speaking {
             return None;
         }
         match hears {
-            Hears::Yes => Some(true),
+            Hears::Yes | Hears::Still => Some(true),
             Hears::Never | Hears::NoLonger => {
                 self.round = None;
                 Some(false)
@@ -110,6 +122,10 @@ impl Speaking {
             }
             (Some(Hears::NoLonger), _) => format!("Stopped listening. {button} starts it again."),
             (Some(Hears::Unknown), _) => "Speak when Windows shows its microphone.".to_owned(),
+            (Some(Hears::Still), _) => {
+                return (STILL_LISTENS.to_owned(), Mood::Warning);
+            }
+            (Some(Hears::NotYet) | None, _) if self.ending => "Stopping.".to_owned(),
             (Some(Hears::NotYet) | None, _) if self.round.is_some() => "Starting voice typing.".to_owned(),
             (Some(Hears::NotYet) | None, _) => format!("Not listening. {button} starts it."),
         };

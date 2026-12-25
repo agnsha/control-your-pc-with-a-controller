@@ -54,6 +54,7 @@ pub enum Switch {
 pub enum Slide {
     Stickiness,
     Reach,
+    Swipe,
     Pointer,
     Scroll,
 }
@@ -500,17 +501,18 @@ impl PanelPainter {
         for (i, (switch, name, about)) in rows.into_iter().enumerate() {
             self.switch_row(y + i as f32 * ROW, (name, about), switch, panel);
         }
-        y = self.group(y + 2.0 * ROW + 12.0, 4);
+        y = self.group(y + 2.0 * ROW + 12.0, 5);
         let rows = [
             (Slide::Stickiness, "Stickiness", "How hard you push to leave a button"),
             (Slide::Reach, "Jump distance", "How far the same push goes"),
+            (Slide::Swipe, "Very fast flick", "How fast up or down has to be for windows and taskbar"),
             (Slide::Pointer, "Pointer speed", "When you keep holding the stick"),
             (Slide::Scroll, "Scroll speed", "With the left stick"),
         ];
         for (i, (slide, name, about)) in rows.into_iter().enumerate() {
             self.slide_row(y + i as f32 * ROW, (name, about), slide, panel);
         }
-        y += 4.0 * ROW + 20.0;
+        y += 5.0 * ROW + 14.0;
         self.say(
             "Try it here",
             at(RAIL + 12.0, y + 25.0),
@@ -709,6 +711,7 @@ mod tests {
             slides: vec![
                 (Slide::Stickiness, 0.6, "60 %".into()),
                 (Slide::Reach, 0.5, "1x".into()),
+                (Slide::Swipe, 0.5, "1x".into()),
                 (Slide::Pointer, 0.5, "1x".into()),
                 (Slide::Scroll, 0.7, "1.9x".into()),
             ],

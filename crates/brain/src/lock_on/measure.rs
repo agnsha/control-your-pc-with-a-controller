@@ -225,7 +225,7 @@ impl Run<'_> {
         match steer {
             Some(Steer::To(at) | Steer::Landed(at)) => self.pointer = at,
             Some(Steer::By(by)) => self.pointer = self.screen.size.keep_inside(self.pointer + by),
-            Some(Steer::Swipe(_)) => self.swipes += 1,
+            Some(Steer::Swipe(..)) => self.swipes += 1,
             None => {}
         }
     }
@@ -423,11 +423,20 @@ fn it_slips_off_far_less_than_before() {
 }
 
 /// Very fast flicks on purpose, and ordinary ones that look like them.
+/// Everybody's thumb has its own speed. "As fast as they can" is somewhat
+/// faster than how they push for the far side of the screen.
 #[test]
 fn very_fast_flicks_are_told_from_long_jumps() {
     let screen = &screens()[0];
     let mut dice = Dice(5);
-    let run = |stick: Vec<Vec2>| {
+    let (mut meant, mut mistaken, mut ordinary) = (0, 0, 0);
+    for _ in 0..150 {
+        let mut person = Person::new(&mut dice);
+        person.rise_ms.1 = dice.between(24.0, 60.0);
+        let mut rushed = person.clone();
+        rushed.rise_ms.0 = person.rise_ms.1 * dice.between(0.55, 0.75);
+        rushed.rise_ms.1 = rushed.rise_ms.0;
+        rushed.tilt = (1.0, 1.0);
         let mut run = Run {
             engine: Engine::New(Box::default()),
             wishes: Preferences::default(),
@@ -436,21 +445,32 @@ fn very_fast_flicks_are_told_from_long_jumps() {
             time_us: 1_000_000,
             swipes: 0,
         };
-        stick.into_iter().for_each(|s| run.feed(s));
-        run.swipes
-    };
-    let (mut meant, mut mistaken) = (0, 0);
-    for _ in 0..2_000 {
-        let mut person = Person::new(&mut dice);
-        let up = Vec2::new(0.0, if dice.share() < 0.5 { -1.0 } else { 1.0 });
-        // An ordinary one, to something far above or below.
-        let way = crate::habits::turned(up * dice.between(300.0, 1_000.0), dice.between(-0.6, 0.6));
-        mistaken += run(person.flick(way, 1_920.0, &mut dice));
-        // As fast as they can.
-        person.rise_ms = (dice.between(14.0, 28.0), 14.0);
-        person.tilt = (1.0, 1.0);
-        meant += run(person.flick(up * 400.0, 1_920.0, &mut dice));
+        for turn in 0..90 {
+            run.pointer = screen.size.middle();
+            run.time_us += 2_000_000;
+            let up = Vec2::new(0.0, if dice.share() < 0.5 { -1.0 } else { 1.0 });
+            let before = run.swipes;
+            let on_purpose = turn % 6 == 5;
+            let flick = if on_purpose {
+                rushed.flick(up * 400.0, 1_920.0, &mut dice)
+            } else {
+                let way = crate::habits::turned(up * dice.between(60.0, 1_000.0), dice.between(-3.0, 3.0));
+                person.flick(way, 1_920.0, &mut dice)
+            };
+            flick.into_iter().for_each(|s| run.feed(s));
+            // The first ones are for getting to know each other.
+            if turn >= 30 {
+                let seen = run.swipes - before;
+                if on_purpose {
+                    meant += seen;
+                } else {
+                    (mistaken, ordinary) = (mistaken + seen, ordinary + 1);
+                }
+            }
+        }
     }
-    println!("very fast flicks: {meant} of 2000 seen, {mistaken} of 2000 ordinary ones mistaken for one");
-    assert!(meant > 1_700 && mistaken < 60);
+    println!(
+        "very fast flicks: {meant} of 1500 seen, {mistaken} of {ordinary} ordinary ones mistaken for one"
+    );
+    assert!(meant > 1_100 && mistaken * 100 < ordinary * 3, "{meant} {mistaken}");
 }

@@ -5,7 +5,7 @@ use crate::layout::{Does, Layout, WHEEL, Way};
 use crate::moving::{Arrows, Asked, Moment, Moving, Pick, Picking, Quick, chord};
 use crate::trigger::{Edge, Trigger};
 use crate::typist::{Method, Output, Typist, View};
-use model::tuning::moving as tune;
+use model::tuning::{habits as habit, moving as tune};
 use model::{Action, Area, Button, ButtonSet, Feel, PadAbilities, PadRecord, PcKey, Target, Vec2};
 use words::{Guess, Request};
 
@@ -101,6 +101,8 @@ pub struct Preferences {
     pub reach: f32,
     /// Very fast flicks up and down open the windows and the taskbar.
     pub swipes: bool,
+    /// Times the speed that such a flick needs.
+    pub swipe_speed: f32,
     /// Holding L1 opens the quick wheel.
     pub wheel: bool,
     /// Two fingers on the touchpad also zoom and go back and forward.
@@ -119,6 +121,7 @@ impl Default for Preferences {
             stickiness: 0.6,
             reach: 1.0,
             swipes: true,
+            swipe_speed: 1.0,
             wheel: true,
             gestures: true,
             layout: Layout::default(),
@@ -150,6 +153,8 @@ pub struct Brain {
     /// When writing or picking was last used, or began.
     used_us: u64,
     began_us: u64,
+    /// How fast the flick was that opened the row, if one did.
+    swiped: Option<f32>,
     typing: Typing,
     before: Option<Before>,
     rested: Rested,
@@ -225,6 +230,7 @@ impl Brain {
             picking: Picking::default(),
             used_us: 0,
             began_us: 0,
+            swiped: None,
             typing: Typing {
                 typist: Typist::new(Method::TwoSticks, preferences.aim_speed),
                 arrows: Arrows::default(),
@@ -469,6 +475,7 @@ impl Brain {
         self.moving = Moving::default();
         self.quick = Quick::default();
         self.picking = Picking::default();
+        self.swiped = None;
         let now_us = self.before.map_or(0, |b| b.time_us);
         (self.used_us, self.began_us) = (now_us, now_us);
         self.typing.arrows = Arrows::default();
@@ -510,8 +517,9 @@ impl Brain {
             Some(Asked::Keyboard) => {
                 self.enter(Mode::Typing, out);
             }
-            Some(Asked::Row(row)) => {
+            Some(Asked::Row(row, speed)) => {
                 self.open_row(row, out);
+                self.swiped = speed;
             }
             Some(Asked::Done) => {
                 self.enter(Mode::Moving, out);
@@ -579,7 +587,14 @@ impl Brain {
                 self.used_us = now.record.time_us;
                 out.actions.push(Action::Feel(Feel::Tick));
             }
-            Pick::Over => self.enter(Mode::Moving, out),
+            Pick::Picked => self.enter(Mode::Moving, out),
+            Pick::Left => {
+                let soon = now.record.time_us.saturating_sub(self.began_us) < habit::MISTAKE_US;
+                if let Some(speed) = self.swiped.filter(|_| soon) {
+                    self.habits.not_a_swipe(speed);
+                }
+                self.enter(Mode::Moving, out);
+            }
             Pick::Waits if now.record.time_us.saturating_sub(self.used_us) >= tune::ROW_CLOSES_US => {
                 self.enter(Mode::Moving, out);
             }

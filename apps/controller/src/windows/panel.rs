@@ -215,6 +215,7 @@ impl OwnPanel {
                     (brain.stickiness, format!("{} %", (brain.stickiness * 100.0).round())),
                 ),
                 slide(Slide::Reach, times(brain.reach)),
+                slide(Slide::Swipe, times(brain.swipe_speed)),
                 slide(Slide::Pointer, times(brain.pointer_speed)),
                 slide(Slide::Scroll, times(brain.scroll_speed)),
             ],
@@ -366,6 +367,7 @@ fn set_slide(slide: Slide, share: f32, choices: &mut Choices) {
     match slide {
         Slide::Stickiness => brain.stickiness = (share * 100.0).round() / 100.0,
         Slide::Reach => brain.reach = times(),
+        Slide::Swipe => brain.swipe_speed = times(),
         Slide::Pointer => brain.pointer_speed = times(),
         Slide::Scroll => brain.scroll_speed = times(),
     }

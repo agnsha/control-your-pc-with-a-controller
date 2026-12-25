@@ -2,15 +2,16 @@
 #![cfg(windows)]
 #![allow(unsafe_code, clippy::unwrap_used)]
 
-use desktop::{Desktop, Happening, Layer, Waker};
-use model::Vec2;
+use desktop::{Desktop, Happening, Layer, PanelKey, PanelWindow, Used, Waker};
+use model::{Area, Vec2};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{HWND, LPARAM, POINT, WPARAM};
+use windows::Win32::System::Registry::{HKEY_CURRENT_USER, REG_QWORD, RegDeleteTreeW, RegSetKeyValueW};
 use windows::Win32::System::Threading::GetCurrentProcess;
 use windows::Win32::System::Threading::{GR_GDIOBJECTS, GR_USEROBJECTS, GetGuiResources};
 use windows::Win32::UI::WindowsAndMessaging::*;
-use windows::core::w;
+use windows::core::{PCWSTR, w};
 
 /// Both tests count things that belong to the whole process.
 static ALONE: Mutex<()> = Mutex::new(());
@@ -138,4 +139,87 @@ fn questions_about_the_pc_have_answers() {
     assert!(desktop::documents().unwrap().is_absolute());
     let me = std::env::current_exe().unwrap().file_name().unwrap().to_string_lossy().into_owned();
     assert!(desktop::running_programs().contains(&me));
+}
+
+#[test]
+fn the_window_shows_its_picture_and_tells_what_is_done_with_it() {
+    let _alone = ALONE.lock();
+    let mut desktop = Desktop::open(&ICON, "Test").unwrap();
+    let mut panel = PanelWindow::new("Panel test", &ICON).unwrap();
+    assert!(!panel.is_open());
+    panel.open(Area::new(0.0, 0.0, 1200.0, 780.0), 400, 300, 1.0);
+    assert!(panel.is_open());
+    panel.show(|pixels| pixels.fill(0x0022_4466)).unwrap();
+    all_that_happens(&mut desktop);
+    let window = HWND(std::ptr::with_exposed_provenance_mut(panel.id()));
+    let mut inside = windows::Win32::Foundation::RECT::default();
+    // SAFETY: the window is alive, and the answer goes to a local.
+    unsafe { GetClientRect(window, &raw mut inside) }.unwrap();
+    assert_eq!((inside.right, inside.bottom), (400, 300), "the inside has the size that was asked for");
+
+    let at = |x: i32, y: i32| ((y << 16) | (x & 0xFFFF)) as isize;
+    for (message, about, more, wanted) in [
+        (WM_MOUSEMOVE, 0, at(10, 20), Used::Over(10, 20)),
+        (WM_LBUTTONDOWN, 1, at(30, 40), Used::Down(30, 40)),
+        (WM_MOUSEMOVE, 1, at(-5, 40), Used::Over(-5, 40)),
+        (WM_LBUTTONUP, 0, at(31, 41), Used::Up(31, 41)),
+        (WM_KEYDOWN, 0x09, 0, Used::Key(PanelKey::Next)),
+        (WM_KEYDOWN, 0x0D, 0, Used::Key(PanelKey::Press)),
+        (WM_CLOSE, 0, 0, Used::Closed),
+    ] {
+        // SAFETY: the window is alive, and these messages carry only numbers.
+        unsafe { SendMessageW(window, message, Some(WPARAM(about)), Some(LPARAM(more))) };
+        let heard = all_that_happens(&mut desktop);
+        assert!(heard.contains(&Happening::Panel(wanted)), "{wanted:?} is not in {heard:?}");
+    }
+    assert!(!panel.is_open(), "closing hides it");
+    panel.open(Area::new(0.0, 0.0, 1200.0, 780.0), 400, 300, 1.0);
+    assert!(panel.is_open(), "and it can come back");
+}
+
+#[test]
+fn a_second_start_shows_the_window_of_the_first() {
+    let _alone = ALONE.lock();
+    assert!(!desktop::show_the_other(), "there is none yet");
+    let mut desktop = Desktop::open(&ICON, "Test").unwrap();
+    all_that_happens(&mut desktop);
+    assert!(desktop::show_the_other());
+    assert_eq!(all_that_happens(&mut desktop), [Happening::ShowPanel]);
+}
+
+#[test]
+fn starting_with_windows_comes_and_goes() {
+    let program = std::env::current_exe().unwrap();
+    desktop::start_with_windows(None, "").unwrap();
+    assert!(!desktop::starts_with_windows());
+    desktop::start_with_windows(Some(&program), "--quiet").unwrap();
+    assert!(desktop::starts_with_windows());
+    desktop::start_with_windows(None, "").unwrap();
+    desktop::start_with_windows(None, "").unwrap();
+    assert!(!desktop::starts_with_windows());
+}
+
+#[test]
+fn whoever_uses_the_microphone_is_found() {
+    const USERS: PCWSTR =
+        w!("Software\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\microphone");
+    const VOICE: PCWSTR = w!(
+        "Software\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\microphone\\Voice"
+    );
+    let stopped = |when: u64| {
+        // SAFETY: names that end with a zero, and a local of the size given.
+        unsafe {
+            let to = Some((&raw const when).cast());
+            RegSetKeyValueW(HKEY_CURRENT_USER, VOICE, w!("LastUsedTimeStop"), REG_QWORD.0, to, 8)
+        }
+        .ok()
+        .unwrap();
+    };
+    stopped(0);
+    assert_eq!(desktop::who_listens(), Some(vec!["Voice".to_owned()]));
+    stopped(133_000_000_000);
+    assert_eq!(desktop::who_listens(), Some(vec![]));
+    // SAFETY: a constant name.
+    unsafe { RegDeleteTreeW(HKEY_CURRENT_USER, USERS) }.ok().unwrap();
+    assert_eq!(desktop::who_listens(), None, "an older Windows does not tell");
 }

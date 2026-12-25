@@ -125,11 +125,12 @@ impl Pair {
 }
 
 /// Something that the pointer and keys alone can't do.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Asked {
     Speak,
     Keyboard,
-    Row(Row),
+    /// With the speed of the flick that asked for it.
+    Row(Row, Option<f32>),
     /// Speaking is over.
     Done,
 }
@@ -267,8 +268,8 @@ impl Moving {
         [
             (Does::Speak, Asked::Speak),
             (Does::Keyboard, Asked::Keyboard),
-            (Does::Windows, Asked::Row(Row::Windows)),
-            (Does::Taskbar, Asked::Row(Row::Taskbar)),
+            (Does::Windows, Asked::Row(Row::Windows, None)),
+            (Does::Taskbar, Asked::Row(Row::Taskbar, None)),
         ]
         .into_iter()
         .find_map(|(what, asked)| (what == does).then_some(asked))
@@ -323,8 +324,8 @@ impl Moving {
         let jumps = wishes.lock_on && !self.clicks.any() && !now.left_down;
         let stick = now.record.right_stick;
         match self.lock.step(stick, now.record.time_us, now.dt, desk, wishes, habits, share, jumps) {
-            Some(Steer::Swipe(up)) => {
-                return Some(Asked::Row(if up { Row::Windows } else { Row::Taskbar }));
+            Some(Steer::Swipe(up, speed)) => {
+                return Some(Asked::Row(if up { Row::Windows } else { Row::Taskbar }, Some(speed)));
             }
             Some(Steer::To(at)) => out.push(Action::MoveTo(at)),
             Some(Steer::Landed(at)) => out.extend([Action::MoveTo(at), Action::Feel(Feel::Tick)]),
@@ -555,8 +556,10 @@ pub(crate) enum Pick {
     Waits,
     /// The person moved along.
     Moved,
-    /// Picked, or left without picking.
-    Over,
+    /// Something was picked.
+    Picked,
+    /// Left without picking.
+    Left,
 }
 
 impl Picking {
@@ -579,12 +582,12 @@ impl Picking {
         }
         if now.press == Some(true) || now.pressed.has(Button::R1) {
             chord(&[], PcKey::Enter, out);
-            return Pick::Over;
+            return Pick::Picked;
         }
         let others = [Button::Right, Button::Left, Button::Top, Button::LeftStick, Button::RightStick];
         if now.left_pressed || others.into_iter().any(|b| now.pressed.has(b)) {
             chord(&[], PcKey::Escape, out);
-            return Pick::Over;
+            return Pick::Left;
         }
         Pick::Waits
     }

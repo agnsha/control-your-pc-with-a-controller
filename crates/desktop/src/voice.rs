@@ -47,10 +47,15 @@ pub struct Listening {
     others: Vec<String>,
     asked: Instant,
     heard: bool,
+    /// Since when it should be over.
+    ending: Option<Instant>,
 }
 
 /// How long Windows may take to begin.
 const PATIENCE: Duration = Duration::from_millis(3_500);
+
+/// How long it may take to end.
+const ENDS_WITHIN: Duration = Duration::from_millis(1_800);
 
 /// What to believe about it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -63,6 +68,8 @@ pub enum Hears {
     Never,
     /// It has ended.
     NoLonger,
+    /// It was told to stop and goes on.
+    Still,
     /// Windows does not tell.
     Unknown,
 }
@@ -71,13 +78,25 @@ impl Listening {
     /// Voice typing was just asked for. `others` use the microphone already.
     #[must_use]
     pub fn begin(others: Option<Vec<String>>, now: Instant) -> Self {
-        Self { others: others.unwrap_or_default(), asked: now, heard: false }
+        Self { others: others.unwrap_or_default(), asked: now, heard: false, ending: None }
+    }
+
+    /// The person wants it to end.
+    pub const fn end(&mut self, now: Instant) {
+        self.ending = Some(now);
     }
 
     /// Takes in who uses the microphone now.
     pub fn look(&mut self, users: Option<&[String]>, now: Instant) -> Hears {
         let Some(users) = users else { return Hears::Unknown };
         let listens = users.iter().any(|user| !self.others.contains(user));
+        if let Some(since) = self.ending {
+            return match (listens, now.duration_since(since) < ENDS_WITHIN) {
+                (false, _) => Hears::NoLonger,
+                (true, true) => Hears::NotYet,
+                (true, false) => Hears::Still,
+            };
+        }
         match (listens, self.heard) {
             (true, _) => {
                 self.heard = true;
@@ -113,6 +132,12 @@ mod tests {
         assert_eq!(round.look(Some(&users(&["Teams"])), after(100)), Hears::NotYet);
         assert_eq!(round.look(Some(&users(&["Teams", "Windows"])), after(900)), Hears::Yes);
         assert_eq!(round.look(Some(&users(&["Teams"])), after(9_000)), Hears::NoLonger);
+        let mut round = Listening::begin(Some(vec![]), start);
+        assert_eq!(round.look(Some(&users(&["Windows"])), after(500)), Hears::Yes);
+        round.end(after(1_000));
+        assert_eq!(round.look(Some(&users(&["Windows"])), after(1_200)), Hears::NotYet);
+        assert_eq!(round.look(Some(&users(&["Windows"])), after(4_000)), Hears::Still);
+        assert_eq!(round.look(Some(&[]), after(5_000)), Hears::NoLonger);
         let mut round = Listening::begin(None, start);
         assert_eq!(round.look(None, after(9_000)), Hears::Unknown);
         assert_eq!(round.look(Some(&[]), after(9_000)), Hears::Never);

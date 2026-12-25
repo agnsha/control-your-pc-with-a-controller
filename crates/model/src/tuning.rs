@@ -432,9 +432,11 @@ pub mod lock_on {
     /// Shares of the screen. Larger things do not hold the pointer.
     pub const HOLDS_UP_TO: f32 = 0.3;
 
-    /// Stick travel a second of a very fast flick, for the taskbar and the
-    /// open windows. Clearly faster than the longest jump needs.
-    pub const SWIPE_SPEED: f32 = 72.0;
+    /// How much faster than this person's fast pushes a very fast flick is, the
+    /// kind that opens the windows or the taskbar.
+    pub const SWIPE_TIMES: f32 = 1.05;
+    /// Stick travel a second. Whatever was learned, it is between these.
+    pub const SWIPE_SPEEDS: (f32, f32) = (36.0, 110.0);
     /// Cosine of 16 degrees. Such a flick has to be this straight.
     pub const SWIPE_STRAIGHT: f32 = 0.961;
 }
@@ -454,6 +456,15 @@ pub mod habits {
     pub const TURN_MOST: f32 = 0.25;
     /// Radians. A click further off says nothing about the flick.
     pub const TURN_COUNTS: f32 = 0.6;
+    /// Stick travel a second of a fast push, before anything is known.
+    pub const FAST_PUSH: f32 = 46.0;
+    /// Share of the pushes to the rim that are slower than what counts as this
+    /// person's fast push.
+    pub const FAST_SHARE: f32 = 0.88;
+    /// How much of the way one push changes that.
+    pub const FAST_LEARNS: f32 = 0.05;
+    /// Microseconds. Leaving a row this soon means that it opened by mistake.
+    pub const MISTAKE_US: u64 = 1_500_000;
     /// Weight of things that are clicked often.
     pub const OFTEN: f32 = 0.35;
     /// Weight of things that are usually clicked after the last one.

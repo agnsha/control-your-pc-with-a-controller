@@ -60,7 +60,7 @@ impl Rig {
             1.0,
             self.jumps,
         ) {
-            Some(Steer::Swipe(up)) => self.swipes.push(up),
+            Some(Steer::Swipe(up, _)) => self.swipes.push(up),
             Some(Steer::To(at)) => self.pointer = at,
             Some(Steer::Landed(at)) => {
                 self.pointer = at;

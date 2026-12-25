@@ -231,7 +231,7 @@ mod tests {
 
         // What was learned comes and goes.
         assert!(files.habits().is_empty());
-        let learned = Habits::from_text("habits 1\npushes 0.5 0 0 0 0 0\nprogram a\noften b 2\n").unwrap();
+        let learned = Habits::from_text("habits 1\npushes 0.5 0 0 0 0 0 0\nprogram a\noften b 2\n").unwrap();
         files.keep_habits(&learned).unwrap();
         assert_eq!(files.habits(), learned);
         files.keep_habits(&Habits::default()).unwrap();

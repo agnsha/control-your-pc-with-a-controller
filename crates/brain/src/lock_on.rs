@@ -29,8 +29,8 @@ pub(crate) enum Steer {
     Landed(Vec2),
     /// Move it by this much.
     By(Vec2),
-    /// A very fast flick straight up (true) or down.
-    Swipe(bool),
+    /// A very fast flick straight up (true) or down, and how fast.
+    Swipe(bool, f32),
 }
 
 /// A push whose strength is still being measured.
@@ -279,10 +279,18 @@ impl LockOn {
             return None;
         }
         let straight = rising.most.y.abs() / most.max(f32::EPSILON) >= tune::SWIPE_STRAIGHT;
-        if wishes.swipes && straight && most >= tune::RIM && rising.speed >= tune::SWIPE_SPEED {
-            self.push = Push::Over;
-            self.glide = None;
-            return Some(Steer::Swipe(rising.most.y < 0.0));
+        if most >= tune::RIM {
+            let needs = habits.swipe_speed() * wishes.swipe_speed;
+            if wishes.swipes && straight && rising.speed >= needs {
+                self.push = Push::Over;
+                self.glide = None;
+                return Some(Steer::Swipe(rising.most.y < 0.0, rising.speed));
+            }
+            // One that nearly was a very fast flick may have been meant as one,
+            // so it says nothing about ordinary pushes.
+            if !(straight && rising.speed >= needs * 0.85) {
+                habits.pushed(rising.speed);
+            }
         }
         if desk.targets.is_empty() {
             self.push = Push::Free { since_us: rising.since_us };
