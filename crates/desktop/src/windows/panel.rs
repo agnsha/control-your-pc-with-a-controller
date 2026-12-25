@@ -8,7 +8,7 @@ use windows::Win32::Graphics::Dwm::{
 };
 use windows::Win32::Graphics::Gdi::{
     BeginPaint, BitBlt, CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, ClientToScreen, CreateFontW,
-    CreateSolidBrush, DEFAULT_CHARSET, DeleteObject, EndPaint, HBRUSH, HDC, HFONT, InvalidateRect,
+    CreateSolidBrush, DEFAULT_CHARSET, DeleteObject, EndPaint, GdiFlush, HBRUSH, HDC, HFONT, InvalidateRect,
     OUT_DEFAULT_PRECIS, PAINTSTRUCT, SRCCOPY, SetBkColor, SetTextColor, UpdateWindow,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -393,6 +393,9 @@ impl PanelWindow {
         // SAFETY: the window is alive. Without this Windows would paint only
         // once nothing else is left to do.
         either_way(unsafe { UpdateWindow(self.window) });
+        // SAFETY: a plain call. Drawing may be saved up, and must not be when
+        // this was the last picture for a while.
+        either_way(unsafe { GdiFlush() });
         Ok(())
     }
 }

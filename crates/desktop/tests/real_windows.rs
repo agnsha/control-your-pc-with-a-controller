@@ -7,6 +7,7 @@ use model::{Area, Vec2};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{HWND, LPARAM, POINT, WPARAM};
+use windows::Win32::Graphics::Gdi::{GetDC, GetPixel, ReleaseDC};
 use windows::Win32::System::Registry::{
     HKEY_CURRENT_USER, REG_DWORD, REG_QWORD, RegDeleteTreeW, RegSetKeyValueW,
 };
@@ -168,6 +169,25 @@ fn the_window_shows_its_picture_and_tells_what_is_done_with_it() {
             .unwrap();
     }
     assert_eq!(was_new, [true, false]);
+    let window = HWND(std::ptr::with_exposed_provenance_mut(panel.id()));
+    let pixel = |x: i32, y: i32| {
+        // SAFETY: the window is alive, and its drawing place is given back.
+        unsafe {
+            let on = GetDC(Some(window));
+            let colour = GetPixel(on, x, y);
+            ReleaseDC(Some(window), on);
+            colour.0
+        }
+    };
+    // At once, without another message. Windows keeps red in the low byte.
+    assert_eq!(pixel(200, 150), 0x0066_4422);
+    panel
+        .show(|pixels, _| {
+            pixels.fill(0x00FF_FFFF);
+            vec![[100, 100, 120, 120]]
+        })
+        .unwrap();
+    assert_eq!((pixel(110, 110), pixel(130, 110)), (0x00FF_FFFF, 0x0066_4422), "only what changed");
     for (dark, back) in [(true, [20, 20, 22]), (false, [240, 240, 244])] {
         panel.colour(dark, back);
     }
