@@ -73,7 +73,12 @@ impl Files {
         if self.settings_from.replace(from) == Some(from) {
             return None;
         }
-        let Some(text) = as_text(&fs::read(self.settings()).ok()?) else {
+        let Ok(bytes) = fs::read(self.settings()) else {
+            // Another program holds it for a moment. Try again next time.
+            self.settings_from = None;
+            return None;
+        };
+        let Some(text) = as_text(&bytes) else {
             return Some((
                 self.last_good,
                 Some("settings.txt can't be read, so nothing has changed.".into()),
@@ -126,6 +131,7 @@ mod tests {
         let quiet = Settings { rumble: false, ..Settings::default() };
         files.keep_settings(quiet).unwrap();
         assert_eq!(files.new_settings(), None, "its own change is no news");
+        assert!(fs::read_to_string(files.settings()).unwrap().contains("rumble = off"));
 
         let later = SystemTime::now() + std::time::Duration::from_secs(5);
         fs::write(files.settings(), "rumble = maybe\r\nscroll speed = 2\r\n").unwrap();
@@ -147,11 +153,30 @@ mod tests {
         write(&utf16, 5);
         let mut files = files.clone();
         assert_eq!(files.new_settings().unwrap().0.brain.scroll_speed, 3.0);
+        let the_other: Vec<u8> = [0xFE, 0xFF]
+            .into_iter()
+            .chain("scroll speed = 4".encode_utf16().flat_map(u16::to_be_bytes))
+            .collect();
+        write(&the_other, 7);
+        assert_eq!(files.new_settings().unwrap().0.brain.scroll_speed, 4.0);
         write(&[0x80, 0xFE, 0x00, 0x9F], 10);
         let (settings, complaint) = files.new_settings().unwrap();
-        assert_eq!(settings.brain.scroll_speed, 3.0, "garbage changes nothing");
+        assert_eq!(settings.brain.scroll_speed, 4.0, "garbage changes nothing");
         assert!(complaint.is_some());
         write(b"rumble = maybe", 15);
+
+        // Another program can hold the file for a moment.
+        let aside = folder.join("aside");
+        fs::rename(files.settings(), &aside).unwrap();
+        let when = fs::metadata(&aside).unwrap().modified().unwrap();
+        fs::create_dir(files.settings()).unwrap();
+        fs::File::open(files.settings()).unwrap().set_modified(when).unwrap();
+        assert_eq!(files.new_settings(), None);
+        fs::remove_dir(files.settings()).unwrap();
+        fs::rename(&aside, files.settings()).unwrap();
+        files.settings_from =
+            files.settings_from.and(fs::metadata(files.settings()).unwrap().modified().ok());
+        assert!(files.new_settings().is_some(), "it is read as soon as that works");
 
         // A second start leaves the person's settings alone.
         drop(Files::at(folder.clone()));

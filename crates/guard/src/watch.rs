@@ -140,6 +140,8 @@ mod tests {
     fn a_pause_lets_go_once_and_listening_goes_on() {
         let (_, all) = released(&[(0, b"holding 0\n"), (150, b"holding 0\n"), (10, b"holding\n")]);
         assert_eq!(all.len(), 1);
+        let (ending, all) = released(&[(0, b"holding 0\n"), (150, b"holding 0\n"), (150, b"holding 1\n")]);
+        assert_eq!((ending, all.len()), (Ending::Gone, 3), "a hiccup is not the end");
     }
 
     #[test]

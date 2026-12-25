@@ -232,6 +232,11 @@ fn another_controller_takes_over_only_when_it_asks() {
     assert!(rig.sign().contains("Second is here too"), "{}", rig.sign());
     second(&mut rig, |s| s.wait_ms(8).tap(Button::Bottom));
     assert_eq!(rig.show().pad, "Pretend", "a bump is no request");
+    second(&mut rig, |s| s.down(Button::Options).wait_ms(3_000).up(Button::Options).wait_ms(20));
+    assert_eq!(rig.show().pad, "Pretend", "both are needed");
+    second(&mut rig, |s| s.down(Button::Share).down(Button::Options).wait_ms(800).up(Button::Share));
+    second(&mut rig, |s| s.up(Button::Options).wait_ms(3_000));
+    assert_eq!(rig.show().pad, "Pretend", "and for a full second");
     second(&mut rig, |s| s.down(Button::Share).down(Button::Options).wait_ms(3_000));
     assert_eq!(rig.show().pad, "Second");
     assert_eq!(rig.show().mode, Mode::Moving, "the same hold does not switch it off as well");
@@ -432,4 +437,43 @@ fn a_real_mouse_moved_while_typing_means_the_text_is_another_one() {
         rig.screen.0.borrow().text.clone()
     };
     assert_eq!(other(200), typed, "a word from before the click replaces nothing");
+}
+
+#[test]
+fn it_looks_for_buttons_only_while_somebody_can_use_them() {
+    #[derive(Clone, Default)]
+    struct Count(Arc<std::sync::atomic::AtomicUsize>);
+    impl Look for Count {
+        fn look(&mut self, _: Area) -> Vec<Target> {
+            self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Vec::new()
+        }
+    }
+    let count = Count::default();
+    let mut rig = Rig::with_pad();
+    let finder = Finder::start({
+        let count = count.clone();
+        move || Some(count)
+    })
+    .unwrap();
+    rig.session.board = Arc::clone(finder.board());
+    let looks = |rig: &mut Rig, write: &dyn Fn(&mut PadScript) -> &mut PadScript| {
+        let before = count.0.load(std::sync::atomic::Ordering::SeqCst);
+        for _ in 0..8 {
+            rig.play(|s| write(s));
+            std::thread::sleep(std::time::Duration::from_millis(15));
+        }
+        count.0.load(std::sync::atomic::Ordering::SeqCst) - before
+    };
+    assert!(looks(&mut rig, &|s| s.sticks(Vec2::ZERO, Vec2::new(0.5, 0.0)).wait_ms(800)) >= 5);
+    rig.play(|s| s.sticks(Vec2::ZERO, Vec2::ZERO).wait_ms(5_000));
+    // The last one may still be under way.
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    assert_eq!(looks(&mut rig, &|s| s.wait_ms(800)), 0, "it lies on the table");
+    rig.play(|s| s.tap(Button::Top));
+    assert_eq!(looks(&mut rig, &|s| s.pull_left().wait_ms(400).release_left().wait_ms(400)), 0, "typing");
+    rig.play(|s| s.tap(Button::Right));
+    let without = brain::Preferences { lock_on: false, ..Settings::default().brain };
+    rig.tell(Told::Settings(Settings { brain: without, ..Settings::default() }));
+    assert_eq!(looks(&mut rig, &|s| s.sticks(Vec2::ZERO, Vec2::new(0.5, 0.0)).wait_ms(800)), 0, "not wanted");
 }
