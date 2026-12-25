@@ -7,6 +7,7 @@ mod events;
 mod front;
 mod layer;
 mod panel;
+mod reader;
 mod registry;
 mod start;
 mod tray;
@@ -18,6 +19,7 @@ pub use events::{Desktop, Happening, Waker, show_the_other};
 pub use front::{Front, Screen, front, screen_after, screen_at};
 pub use layer::{Layer, wait_for_picture};
 pub use panel::{PanelKey, PanelWindow, TextBox, Used};
+pub use reader::Reader;
 pub use registry::{start_with_windows, starts_with_windows};
 pub use start::{
     AlreadyRunning, OnlyOne, SettingsPage, Taste, documents, open_file, open_settings, running_programs, say,
