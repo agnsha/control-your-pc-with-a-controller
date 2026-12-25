@@ -371,3 +371,66 @@ fn a_working_day_needs_no_more_memory_at_the_end() {
     println!("{early} kB after 48 minutes, {late} kB after 8 hours");
     assert!(late < early + 2_000);
 }
+
+/// Lines from pieces that could mean something, and pieces that can't.
+fn garbage(chance: &mut Chance) -> String {
+    const PIECES: [&str; 24] = [
+        "=",
+        " ",
+        "\n",
+        "\r\n",
+        "-",
+        "#",
+        "nan",
+        "inf",
+        "-1",
+        "1e39",
+        "4294967296",
+        "99999999999999999999",
+        "pointer speed",
+        "aim speed when typing",
+        "flip aiming",
+        "rumble",
+        "on",
+        "both",
+        "holding",
+        "problem",
+        "0",
+        "\u{feff}",
+        "é日",
+        "\0",
+    ];
+    (0..chance.below(60)).map(|_| PIECES[chance.below(PIECES.len())]).collect()
+}
+
+#[test]
+fn damaged_files_and_lines_are_only_refused() {
+    let mut chance = Chance::new(3);
+    let script = pretend::PadScript::new().wait_ms(40).take();
+    let good = recorder::write(&script.into_iter().map(recorder::Entry::Reading).collect::<Vec<_>>());
+    for _ in 0..3_000 {
+        let text = garbage(&mut chance);
+        let (settings, _) = Settings::from_text(&text, Settings::default());
+        let brain = settings.brain;
+        assert!((0.2..=5.0).contains(&brain.pointer_speed) && (0.2..=5.0).contains(&brain.scroll_speed));
+        assert_eq!(Settings::from_text(&settings.to_text(), Settings::default()), (settings, vec![]));
+
+        let mut bytes = good.clone().into_bytes();
+        for _ in 0..=chance.below(4) {
+            let at = chance.below(bytes.len());
+            bytes[at] = b" -.0123456789efxz\n#"[chance.below(19)];
+        }
+        bytes.truncate(1 + chance.below(good.len() * 2));
+        if let Ok(entries) = recorder::read(&String::from_utf8(bytes).unwrap()) {
+            assert_eq!(recorder::read(&recorder::write(&entries)).unwrap(), entries);
+        }
+        let _ = recorder::read(&text);
+    }
+    for _ in 0..300 {
+        let text = garbage(&mut chance);
+        let mut let_go = 0;
+        let heard = guard::watch(std::io::Cursor::new(text.into_bytes()), |_| let_go += 1).unwrap();
+        assert_eq!(heard.ending, guard::Ending::Gone);
+        assert!(let_go <= 1);
+    }
+}

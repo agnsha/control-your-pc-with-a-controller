@@ -58,6 +58,7 @@ impl Settings {
     pub fn from_text(text: &str, last_good: Self) -> (Self, Vec<usize>) {
         let mut settings = last_good;
         let wrong = text
+            .to_lowercase()
             .lines()
             .enumerate()
             .filter_map(|(i, line)| line.split_once('=').map(|(name, value)| (i, name.trim(), value.trim())))
@@ -128,5 +129,11 @@ mod tests {
         assert_eq!(settings.brain.scroll_speed, 1.5);
         assert_eq!(settings, Settings { brain: settings.brain, ..Settings::default() });
         assert_eq!(wrong, [2, 4, 5, 6]);
+    }
+
+    #[test]
+    fn capital_letters_make_no_difference() {
+        let (settings, wrong) = Settings::from_text("Rumble = Off\nFLIP AIMING = Both", Settings::default());
+        assert_eq!((settings.rumble, settings.flip, wrong), (false, Flip::Both, vec![]));
     }
 }
