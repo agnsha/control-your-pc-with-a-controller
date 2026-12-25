@@ -33,16 +33,7 @@ impl Files {
     /// # Errors
     /// If neither works.
     pub fn in_usual_place() -> io::Result<Self> {
-        let documents = std::env::home_dir().map(|home| home.join("Documents"));
-        let program_data = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
-        let mut last = io::Error::other("there is no folder to keep results in");
-        for place in [documents, program_data].into_iter().flatten() {
-            match Self::at(place.join(FOLDER)) {
-                Ok(files) => return Ok(files),
-                Err(e) => last = e,
-            }
-        }
-        Err(last)
+        support::usual_folder(FOLDER).map(|folder| Self { folder })
     }
 
     /// Where it is, for the screen.
@@ -56,12 +47,7 @@ impl Files {
     /// # Errors
     /// If it can't be made.
     pub fn at(folder: PathBuf) -> io::Result<Self> {
-        fs::create_dir_all(&folder)?;
-        // Being allowed to make a folder does not mean being allowed to write.
-        let probe = folder.join("writing-works");
-        fs::write(&probe, "")?;
-        fs::remove_file(probe)?;
-        Ok(Self { folder })
+        support::writable_folder(folder).map(|folder| Self { folder })
     }
 
     fn results(&self) -> PathBuf {
@@ -131,9 +117,7 @@ impl Files {
     /// # Errors
     /// If the file can't be written.
     pub fn keep_settings(&self, settings: Settings) -> io::Result<()> {
-        let draft = self.folder.join("settings.new");
-        fs::write(&draft, settings.to_text())?;
-        fs::rename(draft, self.settings())
+        support::replace_file(&self.settings(), &settings.to_text())
     }
 
     /// Starts a recording with the date and time in its name.

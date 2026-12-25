@@ -310,3 +310,26 @@ pub mod lock_on {
     /// the pointer instead of in their middle.
     pub const WIDE: f32 = 4.0;
 }
+
+/// Sending to Windows.
+pub mod sending {
+    /// What Windows calls one notch of the wheel.
+    pub const NOTCH: f32 = 120.0;
+    /// The wheel is sent in quarter notches: smooth in new programs, and old
+    /// ones still add them up.
+    pub const WHEEL_STEP: f32 = 30.0;
+}
+
+/// Watching over the app from a second process.
+pub mod guarding {
+    /// Milliseconds between signs of life.
+    pub const BEAT_MS: u64 = 200;
+    /// Milliseconds without one until held keys are let go.
+    pub const SILENCE_MS: u64 = 1_000;
+    /// So many silences in a row mean that the app hangs for good. Long,
+    /// because opening a controller over Bluetooth can take seconds.
+    pub const HANGS_AFTER: u32 = 20;
+    /// Seconds. An app that crashes sooner than this after a restart is not
+    /// started again.
+    pub const RAN_WELL_S: u64 = 60;
+}

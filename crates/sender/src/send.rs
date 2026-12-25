@@ -1,0 +1,353 @@
+//! Turns decisions into single key strokes. No Windows here, so all of it
+//! can be tested anywhere.
+
+use model::tuning::sending as tune;
+use model::{Action, PcKey, TextEdit, Vec2};
+use std::collections::BTreeSet;
+
+/// The smallest things that can be sent.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stroke {
+    /// A key or mouse button goes down (`true`) or up.
+    Key(PcKey, bool),
+    /// Half or all of a letter, as Windows counts letters.
+    Letter(u16, bool),
+    /// The Backspace key.
+    Backspace(bool),
+    /// The pointer goes to this pixel of the desktop.
+    MoveTo(i32, i32),
+    /// The wheel turns; 120 is a notch, and up is positive.
+    Wheel(i32),
+    /// The wheel is pushed sideways; right is positive.
+    WheelSideways(i32),
+}
+
+/// Where strokes go.
+pub trait Outlet {
+    /// Sends all of them at once, with nothing from elsewhere in between.
+    fn send(&mut self, strokes: &[Stroke]);
+    /// Where the pointer is, in pixels of the desktop.
+    fn pointer(&self) -> Option<(i32, i32)>;
+}
+
+/// Carries out decisions and remembers what is down.
+#[derive(Debug)]
+pub struct Sender<O: Outlet> {
+    outlet: O,
+    held: BTreeSet<PcKey>,
+    /// The pixel the pointer was put on last, and the part of a pixel that
+    /// was left over, so slow movements add up.
+    put: Option<((i32, i32), Vec2)>,
+    /// The pixel before that. Windows can take a moment to follow.
+    before: Option<(i32, i32)>,
+    wheel: Vec2,
+    batch: Vec<Stroke>,
+}
+
+impl<O: Outlet> Sender<O> {
+    /// Nothing is down at the start.
+    pub const fn new(outlet: O) -> Self {
+        Self { outlet, held: BTreeSet::new(), put: None, before: None, wheel: Vec2::ZERO, batch: Vec::new() }
+    }
+
+    /// Where the pointer is, down to parts of a pixel.
+    pub fn pointer(&mut self) -> Vec2 {
+        let is = self.outlet.pointer();
+        match (is, self.put) {
+            (Some(is), Some((put, rest))) if is == put || Some(is) == self.before => middle(put) + rest,
+            // A real mouse moved it, or a screen edge stopped it.
+            (Some(is), _) => {
+                self.put = Some((is, Vec2::ZERO));
+                self.before = None;
+                middle(is)
+            }
+            // Windows can't say, as while the PC is locked.
+            (None, put) => put.map_or(Vec2::ZERO, |(p, rest)| middle(p) + rest),
+        }
+    }
+
+    /// Keys and mouse buttons that are down.
+    #[must_use]
+    pub const fn held(&self) -> &BTreeSet<PcKey> {
+        &self.held
+    }
+
+    /// Does everything asked for, in order.
+    pub fn carry_out(&mut self, actions: &[Action]) {
+        let mut at = None;
+        for action in actions {
+            match action {
+                Action::Edit(edit) => self.edit(edit),
+                Action::MoveBy(by) => {
+                    let from = at.unwrap_or_else(|| self.pointer());
+                    at = Some(from + *by);
+                }
+                Action::MoveTo(to) => at = Some(*to),
+                Action::Scroll(by) => self.scroll(*by),
+                Action::Down(key) => {
+                    self.put_pointer(at.take());
+                    if self.held.insert(*key) {
+                        self.batch.push(Stroke::Key(*key, true));
+                    }
+                }
+                Action::Up(key) => {
+                    self.put_pointer(at.take());
+                    if self.held.remove(key) {
+                        self.batch.push(Stroke::Key(*key, false));
+                    }
+                }
+                Action::ReleaseAll => self.let_go(),
+                // The reader does this one.
+                Action::Feel(_) => {}
+            }
+        }
+        self.put_pointer(at);
+        self.flush();
+    }
+
+    /// Lets go of everything.
+    pub fn release_all(&mut self) {
+        self.let_go();
+        self.flush();
+    }
+
+    fn let_go(&mut self) {
+        let held = std::mem::take(&mut self.held);
+        self.batch.extend(held.into_iter().map(|key| Stroke::Key(key, false)));
+        self.wheel = Vec2::ZERO;
+    }
+
+    fn put_pointer(&mut self, to: Option<Vec2>) {
+        let Some(to) = to.filter(|p| p.is_finite()) else { return };
+        let pixel = (to.x.floor() as i32, to.y.floor() as i32);
+        let before = self.put;
+        let moved = before.is_none_or(|(before, _)| before != pixel);
+        self.put = Some((pixel, to - middle(pixel)));
+        if moved {
+            self.before = before.map(|(pixel, _)| pixel);
+            self.batch.push(Stroke::MoveTo(pixel.0, pixel.1));
+        }
+    }
+
+    fn scroll(&mut self, notches: Vec2) {
+        if !notches.is_finite() {
+            return;
+        }
+        let full = notches * tune::NOTCH;
+        // Turning back must not first undo the part that was left over.
+        let add = |left: f32, new: f32| if left * new < 0.0 { new } else { left + new };
+        self.wheel = Vec2::new(add(self.wheel.x, full.x), add(self.wheel.y, full.y));
+        let steps = |left: f32| (left / tune::WHEEL_STEP).trunc() * tune::WHEEL_STEP;
+        let (x, y) = (steps(self.wheel.x), steps(self.wheel.y));
+        self.wheel = Vec2::new(self.wheel.x - x, self.wheel.y - y);
+        if y != 0.0 {
+            // Windows counts up as positive.
+            self.batch.push(Stroke::Wheel(-y as i32));
+        }
+        if x != 0.0 {
+            self.batch.push(Stroke::WheelSideways(x as i32));
+        }
+    }
+
+    fn edit(&mut self, edit: &TextEdit) {
+        match edit {
+            TextEdit::Type(text) => {
+                for unit in text.encode_utf16() {
+                    self.batch.extend([Stroke::Letter(unit, true), Stroke::Letter(unit, false)]);
+                }
+            }
+            TextEdit::Erase(count) => {
+                for _ in 0..*count {
+                    self.batch.extend([Stroke::Backspace(true), Stroke::Backspace(false)]);
+                }
+            }
+            TextEdit::Enter => {
+                self.batch.extend([Stroke::Key(PcKey::Enter, true), Stroke::Key(PcKey::Enter, false)]);
+            }
+        }
+    }
+
+    fn flush(&mut self) {
+        if !self.batch.is_empty() {
+            self.outlet.send(&self.batch);
+            self.batch.clear();
+        }
+    }
+}
+
+impl<O: Outlet> Drop for Sender<O> {
+    fn drop(&mut self) {
+        self.release_all();
+    }
+}
+
+fn middle(pixel: (i32, i32)) -> Vec2 {
+    Vec2::new(pixel.0 as f32 + 0.5, pixel.1 as f32 + 0.5)
+}
+
+/// Windows wants pointer places as a share of the desktop, 0 to 65535. This
+/// is the smallest share that Windows turns back into the same pixel.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn share_of(pixel: i32, start: i32, length: i32) -> i32 {
+    let length = i64::from(length.max(1));
+    let from_start = (i64::from(pixel) - i64::from(start)).clamp(0, length - 1);
+    ((from_start * 65_536 + length - 1) / length) as i32
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    #[derive(Default)]
+    struct Desk {
+        sent: Vec<Stroke>,
+        batches: usize,
+        pointer: (i32, i32),
+    }
+
+    #[derive(Clone, Default)]
+    struct Pretend(Rc<RefCell<Desk>>);
+
+    impl Outlet for Pretend {
+        fn send(&mut self, strokes: &[Stroke]) {
+            let mut desk = self.0.borrow_mut();
+            desk.batches += 1;
+            desk.sent.extend_from_slice(strokes);
+            for stroke in strokes {
+                if let Stroke::MoveTo(x, y) = stroke {
+                    // The screen ends at 100.
+                    desk.pointer = (*x.min(&99), *y);
+                }
+            }
+        }
+        fn pointer(&self) -> Option<(i32, i32)> {
+            Some(self.0.borrow().pointer)
+        }
+    }
+
+    fn rig() -> (Sender<Pretend>, Pretend) {
+        let desk = Pretend::default();
+        (Sender::new(desk.clone()), desk)
+    }
+
+    fn sent(desk: &Pretend) -> Vec<Stroke> {
+        std::mem::take(&mut desk.0.borrow_mut().sent)
+    }
+
+    #[test]
+    fn slow_movements_add_up_to_whole_pixels() {
+        let (mut sender, desk) = rig();
+        for _ in 0..100 {
+            sender.carry_out(&[Action::MoveBy(Vec2::new(0.1, 0.0))]);
+        }
+        assert_eq!(desk.0.borrow().pointer.0, 10);
+        assert!(sent(&desk).len() <= 11, "nothing is sent for less than a pixel");
+    }
+
+    #[test]
+    fn windows_being_a_moment_behind_does_not_slow_the_pointer() {
+        let (mut sender, desk) = rig();
+        sender.carry_out(&[Action::MoveBy(Vec2::new(5.0, 0.0))]);
+        desk.0.borrow_mut().pointer = (0, 0);
+        sender.carry_out(&[Action::MoveBy(Vec2::new(5.0, 0.0))]);
+        assert_eq!(desk.0.borrow().pointer.0, 10);
+    }
+
+    #[test]
+    fn a_real_mouse_and_the_screen_edge_are_respected() {
+        let (mut sender, desk) = rig();
+        sender.carry_out(&[Action::MoveBy(Vec2::new(500.0, 0.0))]);
+        assert_eq!(sender.pointer().x, 99.5);
+        // Straight back, without first undoing what went past the edge.
+        sender.carry_out(&[Action::MoveBy(Vec2::new(-1.0, 0.0))]);
+        assert_eq!(desk.0.borrow().pointer.0, 98);
+        desk.0.borrow_mut().pointer = (40, 7);
+        sender.carry_out(&[Action::MoveBy(Vec2::new(1.0, 0.0))]);
+        assert_eq!(desk.0.borrow().pointer, (41, 7));
+    }
+
+    #[test]
+    fn the_pointer_is_in_place_before_the_click() {
+        let (mut sender, desk) = rig();
+        sender.carry_out(&[
+            Action::MoveTo(Vec2::new(30.0, 20.0)),
+            Action::Down(PcKey::MouseLeft),
+            Action::Up(PcKey::MouseLeft),
+        ]);
+        let click = |down| Stroke::Key(PcKey::MouseLeft, down);
+        assert_eq!(sent(&desk), [Stroke::MoveTo(30, 20), click(true), click(false)]);
+        assert_eq!(desk.0.borrow().batches, 1);
+    }
+
+    #[test]
+    fn letters_go_out_as_windows_counts_them() {
+        let (mut sender, desk) = rig();
+        sender.carry_out(&[Action::Edit(TextEdit::Type("é😀".into()))]);
+        let units: Vec<u16> = sent(&desk)
+            .iter()
+            .filter_map(|s| if let Stroke::Letter(unit, true) = s { Some(*unit) } else { None })
+            .collect();
+        assert_eq!(String::from_utf16(&units).unwrap(), "é😀");
+        sender.carry_out(&[Action::Edit(TextEdit::Erase(3)), Action::Edit(TextEdit::Enter)]);
+        assert_eq!(sent(&desk).len(), 8);
+    }
+
+    #[test]
+    fn the_wheel_turns_in_small_steps_and_loses_nothing() {
+        let (mut sender, desk) = rig();
+        for _ in 0..100 {
+            sender.carry_out(&[Action::Scroll(Vec2::new(0.0, 0.07))]);
+        }
+        let turned: Vec<i32> = sent(&desk)
+            .iter()
+            .filter_map(|s| if let Stroke::Wheel(by) = s { Some(*by) } else { None })
+            .collect();
+        assert!(turned.iter().all(|t| *t < 0 && t % 30 == 0), "{turned:?}");
+        assert!((-840..=-810).contains(&turned.iter().sum::<i32>()), "{turned:?}");
+        sender.carry_out(&[Action::Scroll(Vec2::new(1.0, -0.25))]);
+        assert_eq!(sent(&desk), [Stroke::Wheel(30), Stroke::WheelSideways(120)]);
+    }
+
+    #[test]
+    fn everything_is_let_go_at_the_end() {
+        let (mut sender, desk) = rig();
+        sender.carry_out(&[Action::Down(PcKey::Alt), Action::Down(PcKey::Alt), Action::Down(PcKey::Shift)]);
+        assert_eq!(sent(&desk).len(), 2, "a held key is not pressed again");
+        drop(sender);
+        let up: BTreeSet<PcKey> = sent(&desk)
+            .iter()
+            .filter_map(|s| if let Stroke::Key(k, false) = s { Some(*k) } else { None })
+            .collect();
+        assert_eq!(up, BTreeSet::from([PcKey::Alt, PcKey::Shift]));
+    }
+
+    #[test]
+    fn letting_go_of_what_is_not_held_sends_nothing() {
+        let (mut sender, desk) = rig();
+        sender.carry_out(&[Action::Up(PcKey::MouseRight), Action::ReleaseAll]);
+        assert_eq!(desk.0.borrow().batches, 0);
+    }
+
+    #[test]
+    fn broken_numbers_are_ignored() {
+        let (mut sender, desk) = rig();
+        sender.carry_out(&[
+            Action::MoveBy(Vec2::new(f32::NAN, 0.0)),
+            Action::Scroll(Vec2::new(0.0, f32::INFINITY)),
+        ]);
+        assert_eq!(desk.0.borrow().batches, 0);
+    }
+
+    #[test]
+    fn every_pixel_survives_the_way_windows_counts() {
+        for (start, length) in [(0, 1366), (0, 1920), (-1920, 4480), (0, 3840), (-2560, 7680), (0, 1)] {
+            for pixel in start..start + length {
+                let share = i64::from(share_of(pixel, start, length));
+                let back = (share * i64::from(length) / 65_536) as i32 + start;
+                assert_eq!(back, pixel, "in {length} from {start}");
+            }
+        }
+    }
+}

@@ -3,68 +3,17 @@
 
 use crate::files::Files;
 use crate::flow::{Effect, Flow, Input};
-use crate::source::Source;
 use model::PadEvent;
 use model::tuning::showing;
 use recorder::{Entry, Recorder};
 use screen::{Message, Scene};
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
-use words::{Guess, Guesser, Request};
-
-/// The newest thing only. Writing replaces what nobody has read yet.
-#[derive(Debug)]
-struct Newest<T> {
-    slot: Mutex<(Option<T>, bool)>,
-    changed: Condvar,
-}
-
-impl<T> Newest<T> {
-    fn new() -> Self {
-        Self { slot: Mutex::new((None, false)), changed: Condvar::new() }
-    }
-
-    fn lock(&self) -> MutexGuard<'_, (Option<T>, bool)> {
-        // The slot is replaced in one step, so a crashed writer can't have
-        // left half a value behind.
-        self.slot.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    fn put(&self, value: T) {
-        self.lock().0 = Some(value);
-        self.changed.notify_one();
-    }
-
-    fn take(&self) -> Option<T> {
-        self.lock().0.take()
-    }
-
-    fn is_empty(&self) -> bool {
-        self.lock().0.is_none()
-    }
-
-    /// Waits for a value. `None` means the app is closing.
-    fn wait(&self) -> Option<T> {
-        let mut slot = self.lock();
-        loop {
-            if slot.1 {
-                return None;
-            }
-            if let Some(value) = slot.0.take() {
-                return Some(value);
-            }
-            slot = self.changed.wait(slot).unwrap_or_else(PoisonError::into_inner);
-        }
-    }
-
-    fn close(&self) {
-        self.lock().1 = true;
-        self.changed.notify_all();
-    }
-}
+use support::{Guessing, Newest, Source};
+use words::Guesser;
 
 /// The window's side of the running test.
 #[derive(Debug)]
@@ -85,36 +34,18 @@ impl Engine {
         replay: Option<Vec<Entry>>,
         wake: impl Fn() + Send + 'static,
     ) -> Result<Self, Box<dyn std::error::Error>> {
-        let guesser = Guesser::english()?;
+        let guessing = Guessing::start(Guesser::english()?)?;
         let pictures = Arc::new(Newest::new());
         let (inputs, from_window) = channel();
         let show = Arc::clone(&pictures);
         let report = files.crash_report().display().to_string();
         let thread = thread::Builder::new().name("input".into()).spawn(move || {
-            let questions = Arc::new(Newest::new());
-            let (answers, from_guesser) = channel();
-            let asked = Arc::clone(&questions);
-            let guessing = thread::Builder::new()
-                .name("guesser".into())
-                .spawn(move || guess_words(&guesser, &asked, &answers));
-            let mut session =
-                Session { flow, files, questions: Arc::clone(&questions), recorder: None, replay };
-            if let Err(e) = &guessing {
-                session.flow.notify(format!("Words can't be guessed: {e}"));
-            }
-            let ran = catch_unwind(AssertUnwindSafe(|| {
-                session.run(&from_window, &from_guesser, &show, &wake);
-            }));
+            let mut session = Session { flow, files, guessing, recorder: None, replay };
+            let ran = catch_unwind(AssertUnwindSafe(|| session.run(&from_window, &show, &wake)));
             if ran.is_err() {
                 // Nothing of the session is used again after a crash.
                 show.put(crashed_page(&report));
                 wake();
-            }
-            questions.close();
-            if let Ok(guessing) = guessing
-                && guessing.join().is_err()
-            {
-                // The crash report has been written already.
             }
         })?;
         Ok(Self { pictures, inputs: Some(inputs), thread: Some(thread) })
@@ -148,30 +79,16 @@ impl Drop for Engine {
     }
 }
 
-fn guess_words(guesser: &Guesser, questions: &Newest<Request>, answers: &Sender<Guess>) {
-    while let Some(request) = questions.wait() {
-        if answers.send(guesser.answer(&request)).is_err() {
-            return;
-        }
-    }
-}
-
 struct Session {
     flow: Flow,
     files: Files,
-    questions: Arc<Newest<Request>>,
+    guessing: Guessing,
     recorder: Option<Recorder>,
     replay: Option<Vec<Entry>>,
 }
 
 impl Session {
-    fn run(
-        &mut self,
-        from_window: &Receiver<Input>,
-        from_guesser: &Receiver<Guess>,
-        show: &Newest<Scene>,
-        wake: &dyn Fn(),
-    ) {
+    fn run(&mut self, from_window: &Receiver<Input>, show: &Newest<Scene>, wake: &dyn Fn()) {
         let mut source = Source::open(self.replay.take()).unwrap_or_else(|e| {
             self.flow.notify(e.to_string());
             Source::Nothing
@@ -185,7 +102,8 @@ impl Session {
             for event in events.drain(..) {
                 self.take(Input::Pad(event), now_us);
             }
-            for guess in from_guesser.try_iter() {
+            let guesses: Vec<_> = self.guessing.answers().collect();
+            for guess in guesses {
                 self.take(Input::Guess(guess), now_us);
             }
             loop {
@@ -221,7 +139,7 @@ impl Session {
 
     fn carry_out(&mut self, effect: Effect) {
         match effect {
-            Effect::Ask(request) => self.questions.put(request),
+            Effect::Ask(request) => self.guessing.ask(request),
             Effect::Save(row) => {
                 if let Err(e) = self.files.add_row(&row) {
                     self.flow.notify(format!("This round could not be saved: {e}"));

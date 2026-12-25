@@ -18,6 +18,7 @@ reader.workspace = true
 recorder.workspace = true
 screen.workspace = true
 softbuffer.workspace = true
+support.workspace = true
 trial.workspace = true
 winit.workspace = true
 words.workspace = true

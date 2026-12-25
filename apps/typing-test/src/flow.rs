@@ -6,7 +6,7 @@
 mod round;
 mod texts;
 
-use crate::settings::{Flip, Settings};
+use crate::settings::Settings;
 use brain::Method;
 use model::tuning::{motion as motion_tune, trial as tune, typing};
 use model::{Button, ButtonSet, PadEvent, PadId, PadInfo, PadRecord, Vec2};
@@ -15,6 +15,7 @@ use recorder::Entry;
 use round::Round;
 use screen::{ButtonNames, Menu, MenuRow, Scene, Score, ScoreLine, Table, TableRow};
 use std::collections::BTreeMap;
+use support::Flip;
 use trial::{Row, Tally};
 use words::{Guess, Request};
 

@@ -7,7 +7,6 @@ mod engine;
 mod files;
 mod flow;
 mod settings;
-mod source;
 mod window;
 
 use files::Files;
@@ -26,7 +25,7 @@ fn main() -> ExitCode {
 
 fn run() -> Result<(), Box<dyn Error>> {
     let files = Files::in_usual_place()?;
-    write_crash_reports_to(files.crash_report());
+    support::write_crash_reports_to(files.crash_report(), env!("CARGO_PKG_VERSION"));
     window::run(files, recording_to_play()?)
 }
 
@@ -43,17 +42,4 @@ fn recording_to_play() -> Result<Option<Vec<recorder::Entry>>, Box<dyn Error>> {
             Err("Start it without anything after its name, or with --play and a recording.".into())
         }
     }
-}
-
-/// A crash in any thread leaves a note of where it happened. The note holds
-/// no typed text, because the app puts none into its error messages.
-fn write_crash_reports_to(path: std::path::PathBuf) {
-    let usual = std::panic::take_hook();
-    std::panic::set_hook(Box::new(move |info| {
-        let report = format!("{}\r\nversion {}\r\n", info, env!("CARGO_PKG_VERSION"));
-        if std::fs::write(&path, report).is_err() {
-            // Nowhere to write to. The window still says that it crashed.
-        }
-        usual(info);
-    }));
 }

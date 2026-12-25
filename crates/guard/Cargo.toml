@@ -1,0 +1,13 @@
+[package]
+name = "guard"
+description = "Lets go of held keys when the app crashes or hangs"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+model.workspace = true

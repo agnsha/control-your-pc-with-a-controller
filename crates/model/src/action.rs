@@ -51,6 +51,35 @@ pub enum PcKey {
     W,
 }
 
+impl PcKey {
+    /// Every key, in the order of their numbers.
+    pub const ALL: [Self; 23] = [
+        Self::MouseLeft,
+        Self::MouseRight,
+        Self::MouseMiddle,
+        Self::Enter,
+        Self::Escape,
+        Self::Tab,
+        Self::Shift,
+        Self::Ctrl,
+        Self::Alt,
+        Self::Windows,
+        Self::Up,
+        Self::Down,
+        Self::Left,
+        Self::Right,
+        Self::PrintScreen,
+        Self::Back,
+        Self::VolumeUp,
+        Self::VolumeDown,
+        Self::Mute,
+        Self::PlayPause,
+        Self::Period,
+        Self::H,
+        Self::W,
+    ];
+}
+
 /// Something to feel or see on the controller.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Feel {
@@ -60,4 +89,17 @@ pub enum Feel {
     Buzz,
     /// Colour of the light bar: red, green, blue.
     Light(u8, u8, u8),
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_key_is_listed_at_its_own_number() {
+        for (i, key) in PcKey::ALL.into_iter().enumerate() {
+            assert_eq!(key as usize, i, "{key:?}");
+        }
+        assert_eq!(PcKey::W as usize + 1, PcKey::ALL.len(), "a new last key belongs in the list too");
+    }
 }
