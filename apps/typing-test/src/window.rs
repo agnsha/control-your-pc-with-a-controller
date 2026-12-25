@@ -25,7 +25,7 @@ const TITLE: &str = "Controller typing test";
 pub fn run(files: Files, replay: Option<Vec<Entry>>) -> Result<(), Box<dyn Error>> {
     let found = files.load();
     let seed = SystemTime::now().duration_since(UNIX_EPOCH).map_or(1, |t| t.as_secs());
-    let mut flow = Flow::new(found.settings, found.rows, files::today(), seed);
+    let mut flow = Flow::new(found.settings, found.rows, files::today(), files.place(), seed);
     if let Some(notice) = found.notice {
         flow.notify(notice);
     }

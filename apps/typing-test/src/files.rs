@@ -27,13 +27,28 @@ pub struct Found {
 }
 
 impl Files {
-    /// Uses the Documents folder, and makes its own folder there.
+    /// Makes a folder in Documents. Windows can forbid that to new programs,
+    /// so the folder for program data is the second choice.
     ///
     /// # Errors
-    /// If there is no such folder and it can't be made.
-    pub fn in_documents() -> io::Result<Self> {
-        let home = std::env::home_dir().ok_or_else(|| io::Error::other("there is no user folder"))?;
-        Self::at(home.join("Documents").join(FOLDER))
+    /// If neither works.
+    pub fn in_usual_place() -> io::Result<Self> {
+        let documents = std::env::home_dir().map(|home| home.join("Documents"));
+        let program_data = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
+        let mut last = io::Error::other("there is no folder to keep results in");
+        for place in [documents, program_data].into_iter().flatten() {
+            match Self::at(place.join(FOLDER)) {
+                Ok(files) => return Ok(files),
+                Err(e) => last = e,
+            }
+        }
+        Err(last)
+    }
+
+    /// Where it is, for the screen.
+    #[must_use]
+    pub fn place(&self) -> String {
+        self.folder.display().to_string()
     }
 
     /// Uses this folder.
@@ -42,6 +57,10 @@ impl Files {
     /// If it can't be made.
     pub fn at(folder: PathBuf) -> io::Result<Self> {
         fs::create_dir_all(&folder)?;
+        // Being allowed to make a folder does not mean being allowed to write.
+        let probe = folder.join("writing-works");
+        fs::write(&probe, "")?;
+        fs::remove_file(probe)?;
         Ok(Self { folder })
     }
 

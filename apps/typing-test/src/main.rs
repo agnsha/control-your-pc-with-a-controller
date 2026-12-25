@@ -25,7 +25,7 @@ fn main() -> ExitCode {
 }
 
 fn run() -> Result<(), Box<dyn Error>> {
-    let files = Files::in_documents()?;
+    let files = Files::in_usual_place()?;
     write_crash_reports_to(files.crash_report());
     window::run(files, recording_to_play()?)
 }

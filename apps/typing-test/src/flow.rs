@@ -107,6 +107,7 @@ pub struct Flow {
     settings: Settings,
     rows: Vec<Row>,
     today: String,
+    kept_in: String,
     seed: u64,
     notice: Option<String>,
     effects: Vec<Effect>,
@@ -144,9 +145,10 @@ const MENU: [Item; 12] = [
 const MOST_PEOPLE: u32 = 20;
 
 impl Flow {
-    /// Starts on the menu. `seed` mixes the phrases.
+    /// Starts on the menu. `kept_in` is the folder to name on the scores page,
+    /// and `seed` mixes the phrases.
     #[must_use]
-    pub fn new(settings: Settings, rows: Vec<Row>, today: String, seed: u64) -> Self {
+    pub fn new(settings: Settings, rows: Vec<Row>, today: String, kept_in: String, seed: u64) -> Self {
         Self {
             pads: BTreeMap::new(),
             active: None,
@@ -158,6 +160,7 @@ impl Flow {
             settings,
             rows,
             today,
+            kept_in,
             seed,
             notice: None,
             effects: Vec::new(),
@@ -591,7 +594,7 @@ impl Flow {
             verdict: texts::verdict(trial::verdict(&standings), standings.is_empty()),
             rows,
             mark: tune::PASS_SPEED,
-            hint: format!("{}: back", names.of(Button::Right)),
+            hint: format!("{}: back     All rounds are in {}", names.of(Button::Right), self.kept_in),
         }
     }
 }

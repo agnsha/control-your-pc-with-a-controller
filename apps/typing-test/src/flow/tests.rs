@@ -39,7 +39,7 @@ fn pad(family: PadFamily) -> PadInfo {
 impl Player {
     fn with(family: PadFamily) -> Self {
         let mut player = Self {
-            flow: Flow::new(Settings::default(), Vec::new(), "2026-12-25".into(), 7),
+            flow: Flow::new(Settings::default(), Vec::new(), "2026-12-25".into(), "Documents".into(), 7),
             script: PadScript::new(),
             guesser: Guesser::english().unwrap(),
             effects: Vec::new(),
@@ -188,7 +188,7 @@ fn ninety_nine_of_a_hundred_readings_take_under_two_milliseconds() {
     let mut chance = Chance::new(3);
     (0..4).for_each(|_| player.swipe_phrase(&mut chance));
     // The same readings again, now only the part between pad and screen.
-    let mut flow = Flow::new(Settings::default(), Vec::new(), "2026-12-25".into(), 7);
+    let mut flow = Flow::new(Settings::default(), Vec::new(), "2026-12-25".into(), "Documents".into(), 7);
     flow.step(Input::Pad(PadEvent::Connected(pad(PadFamily::DualShock4))), 0);
     let mut took: Vec<std::time::Duration> = Vec::new();
     for entry in &player.sent {

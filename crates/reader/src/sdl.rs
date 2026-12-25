@@ -90,7 +90,7 @@ impl Reader {
             let us = |ns: u64| ns / 1_000;
             match SDL_EventType(event.r#type) {
                 SDL_EVENT_GAMEPAD_ADDED => {
-                    self.connect(event.gdevice.which, us(event.gdevice.timestamp), out);
+                    self.connect(event.gdevice.which, out);
                 }
                 SDL_EVENT_GAMEPAD_REMOVED => self.disconnect(event.gdevice.which, out),
                 SDL_EVENT_GAMEPAD_BUTTON_DOWN | SDL_EVENT_GAMEPAD_BUTTON_UP => {
@@ -162,7 +162,7 @@ impl Reader {
         }
     }
 
-    fn connect(&mut self, which: SDL_JoystickID, now_us: u64, out: &mut Vec<PadEvent>) {
+    fn connect(&mut self, which: SDL_JoystickID, out: &mut Vec<PadEvent>) {
         let id = PadId(which.0);
         if self.open.contains_key(&id) {
             return;
@@ -179,7 +179,9 @@ impl Reader {
         self.open.insert(id, pad);
         // SAFETY: `pad` was just opened and stays open until `disconnect`.
         let info = unsafe { describe(id, pad) };
-        self.collector.connect(&info, now_us, out);
+        // Opening a pad over Bluetooth can take longer than the silence that
+        // counts as gone, so its time starts now.
+        self.collector.connect(&info, self.now_us(), out);
     }
 
     fn disconnect(&mut self, which: SDL_JoystickID, out: &mut Vec<PadEvent>) {
