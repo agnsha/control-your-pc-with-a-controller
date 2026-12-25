@@ -1,10 +1,10 @@
 # Controller app
 
 Runs a Windows PC from a game controller. It is built in steps. Version 0 was
-the typing test; this is the first version 1, which runs the whole PC. The
-plan is the document "Run a whole PC from a
-controller: the plan". `docs/pointer-lock-on.md` describes the pointer that
-locks on to buttons.
+the typing test; from 0.2 on it runs the whole PC, and 0.3 has a window of its
+own. The plan is the document "Run a whole PC from a controller: the plan".
+`docs/pointer-lock-on.md` describes the pointer that locks on to buttons, and
+`docs/features.md` ranks everything else.
 
 ## How it fits together
 
@@ -18,7 +18,7 @@ locks on to buttons.
 | `crates/brain` | Decides what every press, tilt and swipe means |
 | `crates/sender` | The only part that types, clicks and moves the pointer |
 | `crates/targets` | Finds the buttons on the screen |
-| `crates/desktop` | The floating keyboard, the tray icon, and news from Windows |
+| `crates/desktop` | The app's window, what floats, the tray icon, and news from Windows |
 | `crates/guard` | Lets go of held keys when the app crashes or hangs |
 | `crates/support` | Files, threads and recordings, for both apps |
 | `crates/recorder` | Saves controller readings and plays them back |
@@ -56,6 +56,10 @@ brain has no clock, no chance and no way out, and nothing goes online.
     cargo test -p reader --test dualshock_4
                                      a DualShock 4 made of bytes, by cable and
                                      over Bluetooth, on Linux
+    cargo test -p brain measure -- --nocapture
+                                     how often a flick finds the right thing
+    cargo test -p screen --lib -- --ignored
+                                     writes every page and picture to /tmp
     cargo mutants -p brain           breaks the code to see if tests notice
     tools/package/make-zip.sh out    the Windows zip, from Linux
 

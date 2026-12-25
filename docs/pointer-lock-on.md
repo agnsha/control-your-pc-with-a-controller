@@ -1,32 +1,85 @@
 # The pointer that locks on
 
 The idea: the pointer does not only roam. It locks on to things that can be
-clicked, typed into or scrolled, and the faster the stick is pushed, the
-further away the target is.
+clicked, typed into or scrolled. How hard and how fast the stick is pushed says
+how far away the wanted one is.
 
 ## What it does
 
-1. A push of the right stick has a speed. It is measured until the stick is
-   nearly at the rim, or for 70 ms at most.
-2. The speed gives a distance: 7 stick widths a second or slower means "the
-   nearest thing", 45 or faster means 0.7 screen widths.
-3. Of all targets within 42 degrees of the push, the one closest to that
-   distance and that direction wins. Being off to the side costs 2.2 times as
-   much as being too near or too far.
-4. The pointer glides there in 80 ms, and the controller ticks. A click during
-   the glide counts for the target.
-5. Another flick goes on from there.
+A push of the right stick has a strength. It is made of how far the stick goes
+and how fast, 45 to 55, both over their whole range. It is known as soon as the
+stick stops rising or reaches the rim, after 90 ms at most.
 
-There is always a way to move freely:
+1. **A small push stays.** Below 64 percent of the way (30 to 86, the slider
+   "Stickiness") the pointer moves slowly and stops at the edge of the button
+   it is on. Large things such as a page do not hold it.
+2. **A clear push goes to another thing.** The strength says how far: the
+   lightest means 0.028 screen widths, the hardest 0.72, and equal steps
+   multiply the distance, as people judge it.
+3. **The choice.** Every target gets a cost, and the cheapest wins. The parts
+   add up, so it can always be said why something won:
+   - how far it is off the direction; a hand is usually off by 0.13 radians,
+   - how much nearer or further it is than the push asks for; usually off by
+     a third,
+   - more room for both when the thing itself is large,
+   - 0.5 for a window that is not in front, 1.6 for a whole page, up to 1 for
+     something tiny, 2 for something left a moment ago without a click,
+   - and up to 1.2 less for habit.
+4. The pointer glides there in 80 ms, the controller ticks, and a thin frame
+   shows the place from the start of the glide. A click during the glide counts
+   for the target.
+5. **While the stick is held, changing the push changes the choice.** Pushing
+   harder goes further, turning the stick goes round.
+6. Held at the rim for about half a second (240 to 650 ms, by stickiness), the
+   pointer moves freely, slower over buttons. Let go near something, and it
+   settles there.
+7. **A very fast flick**, straight up or down, opens the windows or the
+   taskbar. "Very fast" is measured against this person's own fast pushes. A
+   row that is closed again within 1.5 s counts as a mistake, and the next one
+   has to be faster.
 
-- Hold the stick for longer than a quarter of a second.
-- Hold L2 and tilt, or use the touchpad.
-- Let go within 1.4 percent of the screen's width of something, and it settles
-  on it. Further away it stays where it is.
-- While something is dragged, nothing locks on.
-- Switch it off in the menu of the icon near the clock.
+While something is dragged, or L2 is held, nothing locks on.
 
-All numbers are in `crates/model/src/tuning.rs`, under `lock_on`.
+## What it learns
+
+Only from clicks, and only numbers (`crates/brain/src/habits.rs`):
+
+- how far off, and which way, this hand's flicks are: how the distance should
+  be stretched, for light and for hard pushes, and how much each of the four
+  directions should be turned,
+- how often each thing is clicked, and what is usually clicked after what.
+
+A program is known by a number made from its file name, a thing by a number
+made from its kind, size and place in the window. No title and no text is read
+or kept. It is one small file, "what it learned.txt", and "Forget what it
+learned" deletes it.
+
+## Measured
+
+`cargo test -p brain measure -- --nocapture` compares the version of 0.2.2,
+frozen in `lock_on/before.rs`, with this one. 60 made-up people, each with
+their own strength, slant and shakiness, go to 12,000 things on five made-up
+screens: a web page, a folder, the settings, a dialog and a video. The people
+are drawn without looking at what either version expects, and are others than
+those the numbers were tried on.
+
+| | 0.2.2 | 0.3.0 |
+| --- | --- | --- |
+| Right thing with the first flick, places never clicked before | 21 % | 28 % |
+| Within two flicks | 49 % | 64 % |
+| First flick, after 20 clicks in places used again and again | 21 % | 59 % |
+| After 60 such clicks | 21 % | 62 % |
+| Flicks needed for one thing | 3.1 | 1.6 to 2.4 |
+| Small unmeant pushes that left the button | 293 of 391 | 25 of 391 |
+| Very fast flicks seen, after 30 pushes to learn the hand | | 88 % |
+| Ordinary flicks mistaken for one | | 1 in 1,000 |
+
+This says which version is better, not what a real thumb gets: people also see
+the frame and correct a held push, and real screens differ. Most of the gain
+comes from habits, so somebody who never goes to the same place twice gets
+only the smaller part.
+
+All numbers are in `crates/model/src/tuning.rs`, under `lock_on` and `habits`.
 
 ## Where the targets come from
 
@@ -91,7 +144,8 @@ Without a controller and without Windows, on every change:
 
 - Made-up flicks at six speeds along a row of buttons: each faster one must
   land further away.
-- Directions: nothing outside the 42 degrees is ever taken.
+- The same push at 125 to 1000 readings a second reaches the same button.
+- Small pushes stay, clear ones leave, less stickiness lets go sooner.
 - Holding, letting go near and far from something, a second flick during a
   glide, a click during a glide, dragging, a worn stick, broken values.
 - 1,500 runs of random buttons, sticks and targets: the pointer never leaves
