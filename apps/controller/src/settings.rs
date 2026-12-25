@@ -207,6 +207,7 @@ impl Choices {
             String::new(),
             format!("lock on to buttons = {}", on(brain.lock_on)),
             format!("frame around the button = {}", on(all.frame)),
+            format!("show the next move = {}", on(brain.next)),
             String::new(),
             "Extras. All of them can stay off.".to_owned(),
             format!("arrows hop between buttons = {}", on(brain.hop)),
@@ -325,6 +326,7 @@ impl Settings {
         match name {
             "lock on to buttons" => self.brain.lock_on = switch(value)?,
             "frame around the button" => self.frame = switch(value)?,
+            "show the next move" => self.brain.next = switch(value)?,
             "fast flicks up and down" => self.brain.swipes = switch(value)?,
             "quick wheel" => self.brain.wheel = switch(value)?,
             "touchpad gestures" => self.brain.gestures = switch(value)?,
@@ -402,6 +404,7 @@ mod tests {
                 hop: true,
                 glide: true,
                 find: true,
+                next: false,
                 layout,
             },
             flip: Flip::Both,

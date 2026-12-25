@@ -210,6 +210,7 @@ impl Storm {
                     hop: self.one_in(2),
                     glide: self.one_in(2),
                     find: self.one_in(2),
+                    next: self.one_in(2),
                     reach: 0.2 + self.chance.unit() * 4.8,
                     swipes: self.one_in(2),
                     swipe_speed: 0.2 + self.chance.unit() * 4.8,

@@ -247,7 +247,7 @@ proptest! {
                 Ok(Happening::Reading { mut record, moved }) => {
                     time_us += record.time_us;
                     record.time_us = time_us;
-                    let desk = Desk { pointer: pc.pointer, screen, targets: &targets, program: 0 };
+                    let desk = Desk { pointer: pc.pointer, screen, targets: &targets, program: 1 };
                     brain.step(&record, moved, &desk)
                 }
                 Ok(_) => continue,
@@ -258,7 +258,7 @@ proptest! {
             prop_assert!(!matches!(brain.mode(), Mode::Off(_)) || pc.held.is_empty(), "off, but holding keys");
         }
         // With the thumbs off the controller nothing can stay down.
-        let desk = Desk { pointer: pc.pointer, screen, targets: &targets, program: 0 };
+        let desk = Desk { pointer: pc.pointer, screen, targets: &targets, program: 1 };
         let rest = PadRecord::at_rest(PadId(1), time_us + 1);
         let decision = brain.step(&rest, Vec2::ZERO, &desk);
         pc.apply(&decision.actions, brain.mode(), screen);

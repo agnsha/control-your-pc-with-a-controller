@@ -477,17 +477,29 @@ pub mod habits {
     pub const FAST_LEARNS: f32 = 0.05;
     /// Microseconds. Leaving a row this soon means that it opened by mistake.
     pub const MISTAKE_US: u64 = 1_500_000;
-    /// Clicks in one place that weigh as much as what a page usually looks
-    /// like.
-    pub const PARTS_NEED: f32 = 25.0;
-    /// Clicks on one thing that weigh as much as clicks around it.
-    pub const OFTEN_NEEDS: f32 = 6.0;
-    /// Clicks right after another one that weigh as much as all others.
-    pub const NEXT_NEEDS: f32 = 1.5;
+    /// How many clicks weigh as much as what was thought before, for each way
+    /// to guess what comes next: the part of the screen, the thing itself, and
+    /// what came after the click two before the last, the one before the last,
+    /// another program, the last click, and the last two together.
+    pub const NEEDS: [f32; 7] = [80.0, 8.0, 9.0, 3.0, 3.0, 2.0, 3.0];
+    /// How sure a guess about the next click is before it is shown, from 0 to 1.
+    pub const SHOWN_FROM: f32 = 0.55;
+    /// The same to go on showing it, so that it does not come and go.
+    pub const SHOWN_UNTIL: f32 = 0.4;
+    /// Guesses are shown while at least this share of the sure ones was right.
+    /// At first it takes one that was right.
+    pub const RIGHT_LEAST: f32 = 0.6;
+    /// That share before there were any.
+    pub const RIGHT_AT_FIRST: f32 = 0.55;
+    /// How much of it each one is.
+    pub const RIGHT_LEARNS: f32 = 0.15;
     /// What is left of older clicks in a program after each new one.
     pub const FADES: f32 = 0.985;
+    /// The same for things that were not on the screen, and for steps from
+    /// other things.
+    pub const FADES_AWAY: f32 = 0.998;
     /// The same for what comes after one certain thing.
-    pub const NEXT_FADES: f32 = 0.85;
+    pub const NEXT_FADES: f32 = 0.93;
     /// How much less likely a thing gets with each time that a flick went
     /// there and was not meant to, as a power of e.
     pub const NOT: f32 = 0.7;
@@ -512,6 +524,10 @@ pub mod habits {
     pub const PROGRAMS: usize = 60;
     /// Things remembered in each at most.
     pub const THINGS: usize = 250;
+    /// Steps from one thing to the next, remembered in each at most.
+    pub const STEPS: usize = 400;
+    /// The number that version 1.0 gave to the app's own window.
+    pub const OWN_BEFORE: u64 = 0xCBF2_9CE4_8422_2325;
 }
 
 /// Sending to Windows.

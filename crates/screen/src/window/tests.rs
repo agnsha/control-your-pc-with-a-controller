@@ -27,7 +27,11 @@ pub(crate) fn facts() -> Facts {
             (Slide::Magnet, 0.3, "30 %".into()),
             (Slide::Scroll, 0.62, "1.45x".into()),
         ],
-        learned: Learned { known: 0.62, days: vec![(40, 12), (60, 24), (52, 27), (80, 44), (64, 40)] },
+        learned: Learned {
+            known: 0.62,
+            days: vec![(40, 12), (60, 24), (52, 27), (80, 44), (64, 40)],
+            practice: (0, 0),
+        },
         speech: "Ready. Click into some text, press Triangle and talk.".into(),
         speech_needs: None,
         speak: Some(Button::Top),
@@ -173,6 +177,7 @@ fn every_switch_can_be_reached_and_goes_both_ways() {
     let missing: Vec<Switch> = [
         Switch::LockOn,
         Switch::Frame,
+        Switch::NextMove,
         Switch::Swipes,
         Switch::Wheel,
         Switch::Gestures,
@@ -384,7 +389,7 @@ fn wild_clicking_breaks_nothing() {
                 14 => person.facts.programs.truncate(chance.below(3)),
                 15 => {
                     let much = (0..chance.below(40)).map(|i| (i as u32 * 7, i as u32 * 3)).collect();
-                    person.facts.learned = Learned { known: chance.unit(), days: much };
+                    person.facts.learned = Learned { known: chance.unit(), days: much, practice: (0, 0) };
                 }
                 _ => person.click(at),
             }

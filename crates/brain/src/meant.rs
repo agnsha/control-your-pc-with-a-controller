@@ -12,7 +12,7 @@
 //! so the sum is the logarithm of a likelihood. A steady hand gets what it
 //! points at; a shaky one gets more help from what is usual.
 
-use crate::habits::{Habits, turn_between};
+use crate::habits::turn_between;
 use crate::{Desk, Preferences};
 use model::tuning::lock_on as tune;
 use model::{Target, TargetKind, Vec2};
@@ -54,10 +54,15 @@ pub(crate) struct Flick {
     pub(crate) reach: f32,
 }
 
-/// The cheapest target, or `None` when there is nothing that way.
-pub(crate) fn pick(flick: &Flick, passed: &[u64], desk: &Desk<'_>, habits: &Habits) -> Option<Target> {
-    let likely = habits.likely(desk);
-    let off = habits.off();
+/// The cheapest target, or `None` when there is nothing that way. `likely` and
+/// `off` are what [`crate::Habits`] knows about this person.
+pub(crate) fn pick(
+    flick: &Flick,
+    passed: &[u64],
+    desk: &Desk<'_>,
+    likely: &[f32],
+    off: Vec2,
+) -> Option<Target> {
     desk.targets
         .iter()
         .zip(likely)
@@ -147,7 +152,13 @@ mod tests {
         let flick = Flick { from: desk.pointer, toward: Vec2::new(1.0, 0.0), reach: 200.0 };
         for (left, wanted) in [(0, 1), (1, 0)] {
             let marks: Vec<u64> = targets.iter().map(|t| t.mark).collect();
-            let chosen = pick(&flick, &marks[left..=left], &desk, &Habits::default());
+            let chosen = pick(
+                &flick,
+                &marks[left..=left],
+                &desk,
+                &[0.0; 2],
+                Vec2::new(tune::ANGLE_SPREAD, tune::REACH_SPREAD),
+            );
             assert_eq!(chosen.map(|t| t.mark), Some(marks[wanted]));
         }
     }

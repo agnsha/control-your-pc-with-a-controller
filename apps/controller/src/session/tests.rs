@@ -602,7 +602,7 @@ fn the_light_sleeps_with_the_controller_on_the_table_and_wakes_in_the_hand() {
 fn the_window_learns_how_well_it_knows_somebody() {
     let mut desk = Rig::with_pad();
     assert_eq!(desk.show().learned, None);
-    desk.tell(Told::Day(20_000)).tell(Told::Window(true));
+    desk.tell(Told::Day(20_000)).tell(Told::Window(true)).tell(Told::Program(5));
     assert_eq!(desk.show().learned.unwrap().known, 0.0);
     desk.finder.board().ask(Area::new(0.0, 0.0, 1920.0, 1080.0));
     std::thread::sleep(std::time::Duration::from_millis(100));

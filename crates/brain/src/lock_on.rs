@@ -206,10 +206,18 @@ impl LockOn {
         // From where it is going, not from half way there.
         let pointer = self.glide.map_or(desk.pointer, |g| g.to);
         let Some(target) = Self::beside(side, &Desk { pointer, ..*desk }) else { return };
+        self.go_to(target, time_us, desk);
+        self.hopped_us = Some(time_us);
+    }
+
+    /// Glides to this, whatever the stick did before.
+    pub(crate) fn go_to(&mut self, target: Target, time_us: u64, desk: &Desk<'_>) {
+        let pointer = self.glide.map_or(desk.pointer, |g| g.to);
         self.stop();
         self.trail = None;
         self.on = Some((target, time_us));
-        self.hopped_us = Some(time_us);
+        // Pressing the stick often tilts it a little, which means nothing.
+        self.echo_until_us = time_us + tune::ECHO_US;
         let to = meant::landing(&target, pointer);
         self.glide = Some(Glide { from: desk.pointer, to, since_us: time_us, felt: true });
     }
@@ -243,10 +251,10 @@ impl LockOn {
             if trail.flicks > 1 {
                 habits.learn(trail.first, at, 0.5);
             }
-            habits.reached(trail.flicks);
+            habits.reached(desk.program, trail.flicks);
         }
         if let Some(target) = smallest(desk, at) {
-            habits.clicked(desk.program, &target, desk.screen);
+            habits.clicked(desk, &target);
         }
     }
 
@@ -282,7 +290,7 @@ impl LockOn {
             reach: start.wanted * habits.stretch(share),
         };
         let passed = self.trail.map(|t| t.passed).unwrap_or_default();
-        if let Some(target) = meant::pick(&flick, &passed, desk, habits) {
+        if let Some(target) = meant::pick(&flick, &passed, desk, &habits.likely(desk), habits.off()) {
             self.on = Some((target, time_us));
             let to = meant::landing(&target, push.from);
             self.glide = Some(Glide { from: desk.pointer, to, since_us: time_us, felt: true });
@@ -436,8 +444,6 @@ fn holder(desk: &Desk<'_>) -> Option<Target> {
     })
 }
 
-#[cfg(test)]
-mod before;
 #[cfg(test)]
 mod measure;
 #[cfg(test)]

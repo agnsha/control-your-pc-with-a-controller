@@ -49,7 +49,7 @@ impl Rig {
 
     fn feed_every(&mut self, stick: Vec2, every_us: u64) {
         self.time_us += every_us;
-        let desk = Desk { pointer: self.pointer, screen: SCREEN, targets: &self.targets, program: 0 };
+        let desk = Desk { pointer: self.pointer, screen: SCREEN, targets: &self.targets, program: 1 };
         match self.lock.step(
             stick,
             self.time_us,
@@ -290,7 +290,8 @@ fn what_it_learned_decides_between_two_equally_good_ones() {
     let up_and_down = vec![button(600.0, 440.0), button(600.0, 560.0)];
     for (often, wanted) in [(0, 440.0), (1, 560.0)] {
         let mut rig = Rig::new(Vec2::new(300.0, 500.0), up_and_down.clone());
-        (0..5).for_each(|_| rig.habits.clicked(0, &up_and_down[often], SCREEN));
+        let desk = Desk { pointer: rig.pointer, screen: SCREEN, targets: &up_and_down, program: 1 };
+        (0..5).for_each(|_| rig.habits.clicked(&desk, &up_and_down[often]));
         rig.push(RIGHT, 40, 20);
         assert_eq!(rig.pointer.y, wanted);
     }
@@ -308,4 +309,38 @@ fn the_frame_shows_where_a_flick_went_and_nothing_else() {
     assert!(rig.lock.aim(rig.time_us).is_some(), "from the start of the glide");
     (0..300).for_each(|_| rig.feed(Vec2::ZERO));
     assert_eq!(rig.lock.aim(rig.time_us), None, "and not for long");
+}
+
+/// Somebody wants the upper of two things and gets the lower one, corrects it
+/// and clicks.
+#[test]
+fn a_mistake_that_was_corrected_is_not_made_again() {
+    let up_and_down = vec![button(600.0, 455.0), button(600.0, 540.0)];
+    let mut rig = Rig::new(Vec2::new(300.0, 500.0), up_and_down.clone());
+    let mut mistakes = 0;
+    for _ in 0..6 {
+        rig.pointer = Vec2::new(300.0, 500.0);
+        rig.push(RIGHT, 40, 20);
+        if rig.pointer.y > 500.0 {
+            mistakes += 1;
+            rig.push(DOWN * -1.0, 60, 10);
+        }
+        assert_eq!(rig.pointer.y, 455.0);
+        let desk = Desk { pointer: rig.pointer, screen: SCREEN, targets: &up_and_down, program: 1 };
+        rig.lock.clicked(rig.pointer, rig.time_us, &desk, &mut rig.habits);
+        rig.time_us += 1_500_000;
+    }
+    assert_eq!(mistakes, 1);
+}
+
+#[test]
+fn going_to_a_guess_is_not_stopped_by_the_press_that_asked_for_it() {
+    let targets = toolbar();
+    let mut rig = Rig::new(Vec2::new(300.0, 520.0), targets.clone());
+    (0..5).for_each(|_| rig.feed(Vec2::ZERO));
+    let desk = Desk { pointer: rig.pointer, screen: SCREEN, targets: &targets, program: 1 };
+    rig.lock.go_to(targets[11], rig.time_us, &desk);
+    (0..10).for_each(|_| rig.feed(RIGHT * 0.3));
+    (0..30).for_each(|_| rig.feed(Vec2::ZERO));
+    assert_eq!((rig.pointer, rig.landed), (targets[11].area.middle(), 1));
 }

@@ -87,7 +87,7 @@ impl Game {
 }
 
 fn jumps(facts: &Facts) -> (u32, u32) {
-    facts.learned.days.last().copied().unwrap_or_default()
+    facts.learned.practice
 }
 
 pub(crate) fn page(w: &mut Window, facts: &Facts) {
@@ -227,7 +227,7 @@ fn days(ui: &mut Ui, facts: &Facts, area: Area) {
     let days = &facts.learned.days;
     let share = |(meant, first): (u32, u32)| first as f32 / meant.max(1) as f32;
     if days.iter().all(|(meant, _)| *meant == 0) {
-        let says = "Play a round, or just use your PC. Each day gets a bar here.";
+        let says = "Just use your PC. Each day gets a bar here.";
         ui.c.text(says, area.min + at(22.0, 56.0), t::SMALL, Align::Left, theme.soft);
     } else if let Some(today) = days.last() {
         let says = format!("Today {} in 100, out of {} jumps", (share(*today) * 100.0).round(), today.0);
