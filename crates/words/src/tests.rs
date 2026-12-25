@@ -113,6 +113,8 @@ fn a_very_long_swipe_is_answered_quickly() {
 #[test]
 fn guesses_for_ordinary_swipes_take_under_thirty_milliseconds() {
     let mut chance = Chance::new(5);
+    // The apps unpack the word list when they start, not at the first word.
+    swiped(None, pretend::swipe("warm", Hand::NORMAL, &mut chance), true);
     let mut slowest = std::time::Duration::ZERO;
     for word in ["the", "tomorrow", "restarting", "was", "instructions", "we", "poor"] {
         for blind in [false, true] {
